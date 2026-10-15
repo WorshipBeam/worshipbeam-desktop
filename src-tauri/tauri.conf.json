@@ -1,13 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "WorshipBeam",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "identifier": "com.worshipbeam.presenter",
   "build": { "frontendDist": "../src" },
   "app": {
     "withGlobalTauri": true,
     "windows": [
-      { "label": "main", "title": "WorshipBeam 1.0", "width": 1200, "height": 760, "minWidth": 800, "minHeight": 500, "maximized": true }
+      { "label": "main", "title": "WorshipBeam", "width": 1200, "height": 760, "minWidth": 800, "minHeight": 500, "maximized": true }
     ],
     "security": {
       "csp": "default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: asset: http://asset.localhost; media-src 'self' asset: http://asset.localhost; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'",
