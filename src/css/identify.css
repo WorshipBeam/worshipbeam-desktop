@@ -1,0 +1,4 @@
+html, body { background: #0b1d3a; color: #fff; cursor: none; }
+body { display: grid; place-items: center; align-content: center; height: 100%; text-align: center; }
+#number { font-size: 22vw; font-weight: 700; line-height: 1; }
+#caption { font-size: 4vw; opacity: 0.8; }

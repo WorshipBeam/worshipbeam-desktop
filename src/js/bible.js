@@ -1,0 +1,278 @@
+import * as api from './api.js';
+import { createListbox } from './components/listbox.js';
+import { buildColumn } from './columns.js';
+import { renderLines } from './render.js';
+
+// Bible tab: books | chapters | verses | cross references. All data comes from Rust.
+export function createBibleView({ store, setLive, versions, initial }) {
+  const $ = (id) => document.getElementById(id);
+  let translations = initial ? [initial] : [];   // one to three, in display order; the first drives names and cross refs
+  let namesByT = {};                // translation -> { usfm: display name }
+  let booksByT = {};                // translation -> [{ usfm, name, chapters }]
+  let books = [];
+  let book = null;        // usfm
+  let chapter = 1;
+  let verses = [];
+  let ready = false;
+  let chapterToken = 0;
+  let xrefToken = 0;
+
+  const langOf = (t) => versions.find((v) => v.id === t)?.lang ?? '';
+  const primary = () => translations[0];
+  const lang = () => langOf(primary());
+  const bookName = (usfm, t = primary()) => namesByT[t]?.[usfm] ?? usfm;
+  const bookIndex = (usfm) => books.findIndex((b) => b.usfm === usfm);
+
+  const booksList = createListbox({
+    label: 'Books',
+    rowHeight: 28,
+    getLabel: (b) => b.name,
+    renderRow(row, b) {
+      const t = document.createElement('span');
+      t.className = 'grow';
+      t.lang = lang();
+      t.textContent = b.name;
+      row.append(t);
+    },
+    onSelect: (b) => openChapter(b.usfm, 1),
+    onActivate: () => chaptersList.focus(),
+  });
+
+  const chaptersList = createListbox({
+    label: 'Chapters',
+    rowHeight: 28,
+    getLabel: (n) => String(n),
+    renderRow(row, n) {
+      row.classList.add('chapter');
+      row.textContent = String(n);
+    },
+    onSelect: (n) => openChapter(book, n),
+    onActivate: () => versesList.focus(),
+  });
+
+  const versesList = createListbox({
+    label: 'Verses',
+    pageKeys: false,
+    renderRow(row, v) {
+      row.classList.add('verse');
+      const n = document.createElement('span');
+      n.className = 'num';
+      n.textContent = String(v.num);
+      const cols = document.createElement('div');
+      cols.className = 'cols';
+      v.texts.forEach((text, k) => {
+        const c = document.createElement('div');
+        c.className = 'col';
+        const lang = langOf(translations[k] ?? primary());
+        renderLines(c, buildColumn({ text, lang, ref: '' }, store.get().display.translit).lines, { preview: true });
+        cols.append(c);
+      });
+      row.append(n, cols);
+    },
+    onSelect: (v) => loadCrossRefs(v),
+    onPick: (_, i) => { if (store.get().autoLive) goLive(i); },
+    onActivate: (_, i) => goLive(i),
+  });
+
+  const xrefsList = createListbox({
+    label: 'Cross references',
+    renderRow(row, x) {
+      row.classList.add('xref');
+      const head = document.createElement('div');
+      const label = document.createElement('span');
+      label.className = 'label';
+      label.lang = lang();
+      label.textContent = x.label;
+      const votes = document.createElement('span');
+      votes.className = 'votes';
+      votes.textContent = `  ${x.votes}`;
+      head.append(label, votes);
+      const text = document.createElement('div');
+      text.className = 'text';
+      text.lang = lang();
+      text.textContent = x.text;
+      row.append(head, text);
+    },
+    onActivate: (x) => openChapter(x.book, x.chapter, x.verse, true),
+  });
+
+  $('books-body').append(booksList.el);
+  $('chapters-body').append(chaptersList.el);
+  $('verses-body').append(versesList.el);
+  $('xrefs-body').append(xrefsList.el);
+
+  function refreshLiveMarks() {
+    const { live } = store.get();
+    verses.forEach((v, i) => versesList.markRow(i, 'is-live', live?.kind === 'verse' && live.key === v.id));
+  }
+  let shownTranslit = store.get().display.translit;
+  window.addEventListener('language-fonts', () => { if (verses.length) { versesList.setItems(verses, { keepSelection: true }); refreshLiveMarks(); } });
+  store.subscribe((s, changed) => {
+    if (changed.includes('live')) refreshLiveMarks();
+    if (changed.includes('display') && s.display.translit !== shownTranslit) {
+      shownTranslit = s.display.translit;
+      if (verses.length) { versesList.setItems(verses, { keepSelection: true }); refreshLiveMarks(); }
+    }
+  });
+
+  // Loads a chapter and optionally selects a verse number. Does not move focus unless asked.
+  async function openChapter(usfm, ch, verseNum = null, focusVerses = false) {
+    const token = ++chapterToken;
+    const bookChanged = usfm !== book;
+    const data = await api.bibleChapter(translations, usfm, ch);
+    if (token !== chapterToken) return;
+    book = usfm;
+    chapter = ch;
+    verses = data;
+    if (bookChanged) {
+      const n = books.find((b) => b.usfm === usfm)?.chapters ?? 1;
+      chaptersList.setItems(Array.from({ length: n }, (_, i) => i + 1));
+    }
+    booksList.select(bookIndex(usfm), { notify: false });
+    chaptersList.select(ch - 1, { notify: false });
+    $('verses-title').textContent = `${bookName(usfm)} ${ch}`;
+    $('verses-title').lang = lang();
+    versesList.setItems(verses);
+    const idx = verseNum == null ? 0 : Math.max(0, verses.findIndex((v) => v.num === verseNum));
+    if (verses.length) {
+      versesList.select(idx, { notify: false });
+      loadCrossRefs(verses[idx]);
+    } else {
+      xrefsList.setItems([]);
+      xrefsCount = 0;
+      syncXrefs();
+    }
+    refreshLiveMarks();
+    if (focusVerses) versesList.focus();
+  }
+
+  // Related verses stay out of the way: hidden when there are none, collapsed until asked for.
+  let xrefsCount = 0;
+  let xrefsOpen = false;
+  const xrefsToggle = $('xrefs-toggle');
+  function syncXrefs() {
+    xrefsToggle.hidden = xrefsCount === 0;
+    xrefsToggle.textContent = `Related verses (${xrefsCount})`;
+    xrefsToggle.setAttribute('aria-expanded', String(xrefsOpen));
+    $('xrefs-body').hidden = xrefsCount === 0 || !xrefsOpen;
+  }
+  xrefsToggle.addEventListener('click', () => { xrefsOpen = !xrefsOpen; syncXrefs(); });
+
+  async function loadCrossRefs(verse) {
+    const token = ++xrefToken;
+    const list = await api.crossRefs(primary(), verse.id);
+    if (token !== xrefToken) return;
+    xrefsList.setItems(list);
+    xrefsCount = list.length;
+    syncXrefs();
+  }
+
+  function goLive(index) {
+    const v = verses[index];
+    if (!v) return;
+    versesList.select(index, { notify: false });
+    loadCrossRefs(v);
+    let columns = translations.map((t, k) => ({
+      text: v.texts[k],
+      lang: langOf(t),
+      ref: `${bookName(book, t)} ${chapter}:${v.num}`,
+    }));
+    if (columns.some((c) => c.text)) columns = columns.filter((c) => c.text);
+    const following = verses[index + 1]?.texts[0];
+    setLive({
+      kind: 'verse',
+      key: v.id,
+      index,
+      columns,
+      title: columns[0]?.ref ?? '',
+      eventName: '',
+      next: following ? { lines: [{ text: following, lang: langOf(translations[0]) }] } : null,
+    });
+  }
+
+  async function step(delta) {
+    const { live } = store.get();
+    const liveIdx = live?.kind === 'verse' ? verses.findIndex((v) => v.id === live.key) : -1;
+    const next = liveIdx >= 0 ? liveIdx + delta : Math.max(versesList.selectedIndex, 0);
+    if (next >= 0 && next < verses.length) return goLive(next);
+    // Walk into the neighbouring chapter or book.
+    const b = books[bookIndex(book)];
+    let [nb, nc] = [b, chapter + delta];
+    if (nc < 1 || nc > b.chapters) {
+      nb = books[bookIndex(book) + delta];
+      if (!nb) return;
+      nc = delta > 0 ? 1 : nb.chapters;
+    }
+    await openChapter(nb.usfm, nc);
+    goLive(delta > 0 ? 0 : verses.length - 1);
+  }
+
+  async function loadBooks() {
+    for (const t of translations) {
+      if (namesByT[t]) continue;
+      const list = await api.bibleBooks(t);
+      namesByT[t] = Object.fromEntries(list.map((b) => [b.usfm, b.name]));
+      booksByT[t] = list;
+    }
+    books = booksByT[primary()];
+    booksList.setItems(books, { keepSelection: true });
+  }
+
+  return {
+    async activate() {
+      if (!translations.length) return;
+      if (!ready) {
+        ready = true;
+        await loadBooks();
+        await openChapter(books[0].usfm, 1);
+      }
+      versesList.focus();
+    },
+    async setTranslations(list) {
+      if (list.join() === translations.join()) return;
+      const wasEmpty = !translations.length;
+      translations = list;
+      if (!list.length) { // the last Bible was removed
+        ready = false;
+        book = null;
+        for (const l of [booksList, chaptersList, versesList, xrefsList]) l.setItems([]);
+        return;
+      }
+      if (wasEmpty && !ready) { // the first Bible was downloaded while this tab is open
+        ready = true;
+        await loadBooks();
+        await openChapter(books[0].usfm, 1);
+        return;
+      }
+      if (!ready) return;
+      const [usfm, ch, num] = [book, chapter, verses[versesList.selectedIndex]?.num ?? null];
+      await loadBooks();
+      book = null; // force the chapter list to rebuild
+      await openChapter(usfm, ch, num);
+    },
+    // Returns false when the text is not a valid reference.
+    // Opens a chapter at a verse (from a word-search result).
+    async openVerse(usfm, ch, num) {
+      if (!translations.length) return;
+      await openChapter(usfm, ch, num, true);
+    },
+    async goTo(text) {
+      if (!translations.length) return false;
+      const ref = await api.parseReference(primary(), text);
+      if (!ref) return false;
+      await openChapter(ref.book, ref.chapter, ref.verse, true);
+      return true;
+    },
+    step,
+    // What is selected right now, for "Add to event".
+    current: () => ({
+      translations: [...translations],
+      book,
+      chapter,
+      verse: verses[versesList.selectedIndex]?.num ?? null,
+      bookName: book ? bookName(book) : '',
+    }),
+    el: versesList.el,
+    focus: () => versesList.focus(),
+  };
+}

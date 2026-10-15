@@ -1,0 +1,48 @@
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 var(--fs-ui) / var(--lh-latin) var(--font-ui);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+/* Indic scripts need more vertical room and must never get letter-spacing. */
+[lang="ml"], [lang="ta"], [lang="te"], [lang="kn"], [lang="hi"], [lang="bn"] {
+  line-height: var(--lh-indic);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+[hidden] { display: none !important; }
+
+img, svg { -webkit-user-drag: none; }
+a { color: inherit; text-decoration: none; }
+
+button, input, select, textarea {
+  appearance: none;
+  -webkit-appearance: none;
+  font: inherit;
+  color: inherit;
+  margin: 0;
+}
+
+input, textarea { user-select: text; -webkit-user-select: text; }
+
+:focus { outline: none; }
+:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -1px; }
+
+/* Scrollbars: identical on every OS. */
+* { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 5px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); background-clip: content-box; border: 2px solid transparent; }

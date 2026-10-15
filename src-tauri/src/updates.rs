@@ -1,0 +1,207 @@
+//! Tells the user when a newer version of the app has been published. It reads one small file from worshipbeam.com
+//! and never installs anything: the user downloads the installer from the link, as they did the first time.
+//!
+//! The file (`https://worshipbeam.com/updates/latest.json`):
+//! `{ "version": "1.1.0", "released": "2026-11-01", "notes": "What is new.", "page": "https://worshipbeam.com/download",
+//!    "downloads": { "macos": "https://worshipbeam.com/downloads/...dmg", "windows": "https://worshipbeam.com/downloads/...exe" } }`
+//! Every link must be on worshipbeam.com over HTTPS; anything else is ignored.
+
+use serde::{Deserialize, Serialize};
+use std::io::Read;
+use std::time::Duration;
+
+const LATEST_URL: &str = "https://worshipbeam.com/updates/latest.json";
+const HOSTS: [&str; 2] = ["worshipbeam.com", "www.worshipbeam.com"];
+/// The file is a few hundred bytes; anything much bigger is not ours.
+const MAX_BYTES: u64 = 64 * 1024;
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Downloads {
+    macos: String,
+    windows: String,
+    linux: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Latest {
+    version: String,
+    released: String,
+    notes: String,
+    page: String,
+    downloads: Downloads,
+}
+
+/// What the app shows. `download` is the link for this computer's system, if the file has one.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Status {
+    pub current: String,
+    pub newer: bool,
+    pub version: String,
+    pub released: String,
+    pub notes: String,
+    pub download: Option<String>,
+    pub page: Option<String>,
+}
+
+/// An HTTPS link on one of our own hosts, with nothing in it that a program launcher could misread.
+pub fn trusted_link(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else { return false };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    HOSTS.contains(&host) && url.len() <= 500 && url.chars().all(|c| c.is_ascii_graphic()) && !url.contains('@')
+}
+
+/// "1.10.0" -> (1, 10, 0, true); "1.2.0-beta" -> (1, 2, 0, false). A pre-release is older than its release.
+fn parse_version(v: &str) -> Option<(u64, u64, u64, bool)> {
+    let v = v.trim().trim_start_matches('v');
+    let (core, pre) = match v.split_once(['-', '+']) {
+        Some((c, _)) => (c, false),
+        None => (v, true),
+    };
+    let mut parts = core.split('.').map(|p| p.parse::<u64>().ok());
+    let (a, b, c) = (parts.next()??, parts.next()??, parts.next()??);
+    parts.next().is_none().then_some((a, b, c, pre))
+}
+
+pub fn is_newer(latest: &str, current: &str) -> bool {
+    match (parse_version(latest), parse_version(current)) {
+        (Some(l), Some(c)) => l > c,
+        _ => false,
+    }
+}
+
+fn clean(text: &str, max: usize) -> String {
+    text.chars().filter(|c| !c.is_control() || *c == '\n').take(max).collect::<String>().trim().to_string()
+}
+
+fn link(text: &str) -> Option<String> {
+    trusted_link(text.trim()).then(|| text.trim().to_string())
+}
+
+/// Turns the downloaded file into what the app shows. Errors mean the file is not a usable update note.
+pub fn parse(body: &str, current: &str) -> Result<Status, String> {
+    let latest: Latest = serde_json::from_str(body).map_err(|_| "The update file is not valid.".to_string())?;
+    let version = latest.version.trim().trim_start_matches('v').to_string();
+    if parse_version(&version).is_none() {
+        return Err("The update file has no valid version.".into());
+    }
+    let for_this_system = if cfg!(target_os = "macos") {
+        &latest.downloads.macos
+    } else if cfg!(windows) {
+        &latest.downloads.windows
+    } else {
+        &latest.downloads.linux
+    };
+    Ok(Status {
+        current: current.to_string(),
+        newer: is_newer(&version, current),
+        version,
+        released: clean(&latest.released, 20),
+        notes: clean(&latest.notes, 600),
+        download: link(for_this_system),
+        page: link(&latest.page),
+    })
+}
+
+fn agent() -> ureq::Agent {
+    // Redirects are followed by hand, so they can only go to our own hosts.
+    ureq::AgentBuilder::new().redirects(0).timeout_connect(Duration::from_secs(5)).timeout_read(Duration::from_secs(10)).build()
+}
+
+/// Reads the update file. `Ok(None)` means the site answered but has no update file (yet); an error means it could not
+/// be reached.
+pub fn fetch(current: &str) -> Result<Option<Status>, String> {
+    let agent = agent();
+    let mut url = LATEST_URL.to_string();
+    for _ in 0..4 {
+        if !trusted_link(&url) {
+            return Err("The update file moved somewhere that is not worshipbeam.com.".into());
+        }
+        match agent.get(&url).set("Accept", "application/json").set("User-Agent", &format!("WorshipBeam/{current}")).call() {
+            Ok(resp) if (300..400).contains(&resp.status()) => {
+                url = resp.header("Location").unwrap_or("").to_string();
+            }
+            Ok(resp) => {
+                let mut body = String::new();
+                resp.into_reader().take(MAX_BYTES).read_to_string(&mut body).map_err(|_| "The update file could not be read.".to_string())?;
+                return parse(&body, current).map(Some);
+            }
+            Err(ureq::Error::Status(404 | 410, _)) => return Ok(None),
+            Err(ureq::Error::Status(code, _)) => return Err(format!("worshipbeam.com answered with an error ({code}).")),
+            Err(_) => return Err("Could not reach worshipbeam.com.".into()),
+        }
+    }
+    Err("The update file redirected too many times.".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FILE: &str = r#"{"version":"1.1.0","released":"2026-11-01","notes":"New fonts.","page":"https://worshipbeam.com/download",
+        "downloads":{"macos":"https://worshipbeam.com/downloads/a.dmg","windows":"https://www.worshipbeam.com/downloads/a.exe","linux":"https://evil.example/a.deb"}}"#;
+
+    #[test]
+    fn versions_compare_by_number_not_by_text() {
+        assert!(is_newer("1.10.0", "1.9.0"));
+        assert!(is_newer("2.0.0", "1.99.99"));
+        assert!(is_newer("v1.0.1", "1.0.0"));
+        assert!(!is_newer("1.0.0", "1.0.0"));
+        assert!(!is_newer("0.9.0", "1.0.0"));
+        // A pre-release is older than its release, and newer than the release before it.
+        assert!(is_newer("1.1.0", "1.1.0-beta"));
+        assert!(!is_newer("1.1.0-beta", "1.1.0"));
+        assert!(is_newer("1.1.0-beta", "1.0.0"));
+        // Anything that is not a version never counts as newer.
+        for bad in ["", "abc", "1.2", "1.2.3.4", "1.x.0"] {
+            assert!(!is_newer(bad, "1.0.0"), "{bad}");
+        }
+    }
+
+    #[test]
+    fn only_our_own_https_links_are_trusted() {
+        assert!(trusted_link("https://worshipbeam.com/downloads/WorshipBeam_1.1.0.dmg"));
+        assert!(trusted_link("https://www.worshipbeam.com/download"));
+        for bad in [
+            "http://worshipbeam.com/a",
+            "https://evil.example/a",
+            "https://worshipbeam.com.evil.example/a",
+            "https://worshipbeam.com@evil.example/a",
+            "https://evil.example/?https://worshipbeam.com/",
+            "https://worshipbeam.com/a b",
+            "https://worshipbeam.com/a\"; rm -rf",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "",
+        ] {
+            assert!(!trusted_link(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_update_file_is_read_and_checked() {
+        let s = parse(FILE, "1.0.0").unwrap();
+        assert!(s.newer);
+        assert_eq!((s.version.as_str(), s.released.as_str(), s.notes.as_str()), ("1.1.0", "2026-11-01", "New fonts."));
+        assert_eq!(s.page.as_deref(), Some("https://worshipbeam.com/download"));
+        // The link for this system is used only if it is on our host.
+        if cfg!(target_os = "macos") {
+            assert_eq!(s.download.as_deref(), Some("https://worshipbeam.com/downloads/a.dmg"));
+        } else if cfg!(windows) {
+            assert_eq!(s.download.as_deref(), Some("https://www.worshipbeam.com/downloads/a.exe"));
+        } else {
+            assert_eq!(s.download, None); // the Linux link points elsewhere
+        }
+        assert!(!parse(FILE, "1.1.0").unwrap().newer);
+        assert!(!parse(FILE, "1.2.0").unwrap().newer);
+        assert!(parse("not json", "1.0.0").is_err());
+        assert!(parse(r#"{"version":"soon"}"#, "1.0.0").is_err());
+        // Missing parts are fine: no notes, no links.
+        let bare = parse(r#"{"version":"1.1.0"}"#, "1.0.0").unwrap();
+        assert!(bare.newer && bare.download.is_none() && bare.page.is_none() && bare.notes.is_empty());
+        // Control characters never reach the screen.
+        let rough = parse("{\"version\":\"1.1.0\",\"notes\":\"a\\u0007b\\nc\"}", "1.0.0").unwrap();
+        assert_eq!(rough.notes, "ab\nc");
+    }
+}

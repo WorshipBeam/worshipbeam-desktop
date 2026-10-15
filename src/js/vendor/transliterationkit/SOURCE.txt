@@ -1,0 +1,1 @@
+Vendored from https://github.com/kevinissac/TransliterationKit (js/src, v1.0.1, MIT). Copied, not an npm dependency.

@@ -1,0 +1,58 @@
+.listbox { position: relative; overflow: auto; height: 100%; background: var(--panel); }
+.listbox-inner { position: relative; }
+.listbox.virtual .listbox-inner { overflow: hidden; }
+.listbox.virtual .row { position: absolute; left: 0; right: 0; top: 0; }
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--row-h);
+  padding: 0 10px;
+}
+.listbox.virtual .row { height: var(--row-h); overflow: hidden; }
+.row:hover { background: var(--hover); }
+.row:active { background: var(--pressed); }
+
+/* Selected row: muted while the list is unfocused, accent while it has focus. */
+.row[aria-selected="true"] { background: var(--sel-muted); }
+.listbox:focus .row[aria-selected="true"] { background: var(--sel-strong); color: var(--sel-text); }
+.listbox:focus .row[aria-selected="true"] .dim { color: inherit; opacity: 0.8; }
+.listbox:focus .row[aria-selected="true"] { outline: 0; }
+
+.row .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .dim { color: var(--text-dim); font-size: 11px; flex: none; }
+
+.listbox-empty { padding: 16px 12px; color: var(--text-dim); }
+
+/* Grid of cards (Media tab). Selected: muted while the grid is not focused, accent while it is, like the list. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  align-content: start;
+  gap: 8px;
+  height: 100%;
+  padding: 8px;
+  overflow: auto;
+  background: var(--panel);
+}
+.grid[hidden] { display: none; }
+.grid:focus-visible { outline: 0; }
+.cell {
+  display: grid;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius);
+  content-visibility: auto; /* cards off screen are not drawn */
+  contain-intrinsic-size: auto 96px;
+}
+.cell:hover { background: var(--hover); }
+.cell:active { background: var(--pressed); }
+.cell[aria-selected="true"] { background: var(--sel-muted); }
+.grid:focus .cell[aria-selected="true"] { background: var(--sel-strong); color: var(--sel-text); }
+.cell-art { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 3px; background: #000; }
+.cell-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.cell-audio { display: grid; place-items: center; background: var(--panel-alt); color: var(--text-dim); }
+.cell-badge { position: absolute; right: 4px; bottom: 4px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: rgba(0, 0, 0, 0.6); color: #fff; }
+.cell-badge .icon { fill: currentColor; }
+.cell-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; text-align: center; }

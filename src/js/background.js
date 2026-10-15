@@ -1,0 +1,33 @@
+import { convertFileSrc } from './api.js';
+import { thumbUrl } from './media.js';
+
+// The background the output should draw, from a setting { mode, color, media_id, dim } that may be
+// null (use the live/default background from the display settings). Missing images fall back to colour.
+export function resolveBackground(bg, display, media) {
+  const src = bg ?? { mode: display.bgMode, color: display.bg, media_id: display.bgMedia, dim: display.bgDim, fit: display.bgFit };
+  const text = bg?.text ?? null; // null: the default text colour from the display settings
+  if (src.mode === 'media') {
+    const m = media[src.media_id];
+    if (m?.path) {
+      const look = { url: convertFileSrc(m.path), dim: src.dim ?? 0, fit: src.fit ?? 'cover', color: '#000000', text };
+      if (src.once) { look.once = true; look.mediaId = m.id; look.autoplay = src.autoplay !== false; look.loop = !!src.loop; } // a video item plays once, with sound; a background video loops silently
+      // A video also carries a still frame: previews show that instead of decoding a second video.
+      return m.kind === 'video' ? { kind: 'video', poster: thumbUrl(m), ...look } : { kind: 'image', ...look };
+    }
+  }
+  return { kind: 'color', color: src.color ?? display.bg ?? '#000000', text };
+}
+
+// Small description for chips and buttons: { color, image (thumbnail url or null), label }.
+export function describeBackground(bg, display, media) {
+  const src = bg ?? { mode: display.bgMode, color: display.bg, media_id: display.bgMedia };
+  if (src.mode === 'media' && media[src.media_id]) {
+    const m = media[src.media_id];
+    return { color: '#000000', image: convertFileSrc(m.thumb ?? m.path), label: m.name };
+  }
+  const color = src.color ?? display.bg ?? '#000000';
+  return { color, image: null, label: `Colour ${color}` };
+}
+
+// Payload the backend expects for a setting chosen in the picker.
+export const toPayload = (bg) => ({ mode: bg.mode, color: bg.color ?? null, media_id: bg.media_id ?? null, dim: bg.dim ?? 0, text: bg.text ?? null, fit: bg.fit ?? null });

@@ -1,0 +1,196 @@
+import { createSelect } from './components/select.js';
+import { colorControl, FG_PRESETS } from './components/color-control.js';
+import { openBackgroundPicker } from './background-picker.js';
+import * as api from './api.js';
+import { getJson, setJson } from './prefs.js';
+
+export const DEFAULT_DISPLAY = {
+  bg: '#000000',         // background colour (when bgMode is 'color')
+  bgMode: 'color',       // 'color' | 'media': the live / default background
+  bgMedia: null,         // library image id
+  bgDim: 0,              // 0-80: how much to darken an image or video
+  bgFit: 'cover',        // 'cover' | 'contain' | 'stretch'
+  themeId: null,         // the default theme (null: the first one)
+  langFonts: {},         // per-language text style: { ml: { font, weight, line_height, scale } }
+  translit: 'off',     // 'off' | 'both' | 'only'
+  maxLines: 0,         // 0 = every line of a stanza on one slide; otherwise longer stanzas are split into slides of at most this many lines
+  bgTransition: 'fade', // 'fade' | 'none': how a changed background appears
+  bgTransitionMs: 400,
+};
+
+export function loadDisplay() {
+  return { ...DEFAULT_DISPLAY, ...getJson('display', {}) };
+}
+
+export function updateDisplay(store, patch) {
+  const display = { ...store.get().display, ...patch };
+  saveDisplay(display);
+  store.set({ display });
+}
+
+function saveDisplay(d) {
+  setJson('display', d);
+}
+
+
+export const TRANSITIONS = [['none', 'None'], ['fade', 'Fade'], ['slide', 'Slide up'], ['slideleft', 'Slide left'], ['slideright', 'Slide right'], ['zoom', 'Zoom']];
+
+function row(label, control) {
+  const r = document.createElement('div');
+  r.className = 'setting-row';
+  const l = document.createElement('span');
+  l.className = 'setting-label';
+  l.textContent = label;
+  r.append(l, control);
+  return r;
+}
+
+function choice(label, options, get, set) {
+  const sel = createSelect({ label, onChange: set });
+  sel.setOptions(options.map(([value, text]) => ({ value, label: text })));
+  return { el: sel.el, sync: () => sel.setValue(get()) };
+}
+
+// One button that shows the current default background and opens the picker.
+function backgroundControl(store, override = null) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn bg-button';
+  const swatch = document.createElement('span');
+  swatch.className = 'bg-chip';
+  const text = document.createElement('span');
+  text.className = 'bg-button-text';
+  btn.append(swatch, text);
+  btn.addEventListener('click', () => {
+    if (override) { override.open(); return; } // e.g. the Events tab: edit the selected item instead
+    const { display } = store.get();
+    openBackgroundPicker({
+      store,
+      title: 'Default background',
+      current: { mode: display.bgMode, color: display.bg, media_id: display.bgMedia, dim: display.bgDim, fit: display.bgFit },
+      onPick: async (bg) => {
+        const look = bg.mode === 'media' ? { bgMode: 'media', bgMedia: bg.media_id, bgDim: bg.dim, bgFit: bg.fit ?? 'cover' } : { bgMode: 'color', bg: bg.color };
+        updateDisplay(store, look);
+      },
+    });
+  });
+  return {
+    el: btn,
+    sync() {
+      if (override) {
+        const d = override.describe();
+        text.textContent = d.label;
+        swatch.style.backgroundColor = d.color;
+        swatch.style.backgroundImage = d.image ? `url("${d.image}")` : 'none';
+        btn.disabled = d.disabled;
+        return;
+      }
+      const { display, media } = store.get();
+      const m = display.bgMode === 'media' ? media[display.bgMedia] : null;
+      text.textContent = m ? m.name : `Colour ${display.bg}`;
+      swatch.style.backgroundColor = m ? '#000000' : display.bg;
+      swatch.style.backgroundImage = m ? `url("${api.convertFileSrc(m.thumb ?? m.path)}")` : 'none';
+    },
+  };
+}
+
+function settingSetter(store) {
+  return (k, num) => (v) => {
+    const display = { ...store.get().display, [k]: num ? Number(v) : v };
+    saveDisplay(display);
+    store.set({ display });
+  };
+}
+
+// The set-once output options, shown in the Settings dialog (the right pane keeps what changes during a service).
+export function createOutputSettings(store) {
+  const get = (k) => () => store.get().display[k];
+  const set = settingSetter(store);
+  const controls = [
+    ['Background change', choice('Background change', [['fade', 'Fade'], ['none', 'Instant']], get('bgTransition'), set('bgTransition'))],
+    ['Background speed', choice('Background fade speed', [[200, 'Fast'], [400, 'Normal'], [800, 'Slow'], [1500, 'Very slow']], get('bgTransitionMs'), set('bgTransitionMs', true))],
+  ];
+  const body = document.createElement('div');
+  for (const [label, c] of controls) body.append(row(label, c.el));
+  for (const [, c] of controls) c.sync();
+  return body;
+}
+
+// Builds the "Display" panel. Several instances can exist; all follow store.display.
+// `background` (optional) replaces what the Background button edits, e.g. the selected run-sheet item.
+export function createDisplayPanel(store, { background = null, backgroundLabel = 'Background', itemTransition = null, itemText = null, theme = null, openThemes = () => {} } = {}) {
+  const get = (k) => () => store.get().display[k];
+  const set = settingSetter(store);
+
+  const controls = [
+    [backgroundLabel, backgroundControl(store, background)],
+    ['Transliteration', choice('Transliteration', [['off', 'Original only'], ['both', 'Original + Latin'], ['only', 'Latin only']], get('translit'), set('translit'))],
+    ['Lines per slide', choice('Lines per slide', [[0, 'All lines'], [1, '1 line'], [2, '2 lines'], [3, '3 lines'], [4, '4 lines'], [6, '6 lines']], get('maxLines'), set('maxLines', true))],
+  ];
+  // Theme: the default one on Songs and Bible; on the Events tab, the selected item's own choice.
+  {
+    const sel = createSelect({
+      label: theme ? 'Theme for this item' : 'Theme',
+      onChange: (v) => (theme ? theme.set(v === '' ? null : v) : updateDisplay(store, { themeId: v })),
+    });
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'btn small';
+    edit.textContent = 'Edit themes';
+    edit.addEventListener('click', openThemes);
+    const wrap = document.createElement('div');
+    wrap.className = 'theme-row';
+    wrap.append(sel.el, edit);
+    controls.splice(1, 0, [theme ? 'Item theme' : 'Theme', {
+      el: wrap,
+      sync() {
+        const list = store.get().themeList.map((t) => ({ value: t.id, label: t.name }));
+        sel.setOptions(theme ? [{ value: '', label: 'Same as the event' }, ...list] : list);
+        sel.setValue(theme ? theme.get() ?? '' : store.get().display.themeId ?? store.get().themeList[0]?.id ?? '');
+        sel.el.disabled = theme ? theme.disabled() : false;
+      },
+    }]);
+  }
+  if (itemText) {
+    // Events tab: this row edits the selected item's text colour (it travels down the run sheet with the
+    // background), so it always matches what that item shows. It overrides the theme's text colour.
+    const cc = colorControl(FG_PRESETS, 'Item text colour', () => itemText.get(), (hex) => itemText.set(hex));
+    const reset = document.createElement('button');
+    reset.type = 'button';
+    reset.className = 'btn small';
+    reset.textContent = 'Default';
+    reset.title = 'Go back to the default text colour for this item';
+    reset.addEventListener('click', () => itemText.reset());
+    cc.el.append(reset);
+    const at = controls.findIndex(([label]) => label === 'Item theme') + 1;
+    controls.splice(at, 0, ['Item text colour', {
+      el: cc.el,
+      sync() {
+        cc.sync();
+        const off = itemText.disabled();
+        for (const b of cc.el.querySelectorAll('button')) b.disabled = off;
+        cc.el.querySelector('input').disabled = off;
+        reset.disabled = off || !itemText.canReset();
+      },
+    }]);
+  }
+  if (itemTransition) {
+    // Events tab: the selected run-sheet item can use its own transition instead of the theme's.
+    const sel = createSelect({ label: 'Transition for this item', onChange: (v) => itemTransition.set(v === '' ? null : v) });
+    sel.setOptions([['', 'Same as theme'], ...TRANSITIONS].map(([value, label]) => ({ value, label })));
+    const at = controls.findIndex(([label]) => label === 'Lines per slide') + 1;
+    controls.splice(at, 0, ['Item transition', { el: sel.el, sync() { sel.setValue(itemTransition.get() ?? ''); sel.el.disabled = itemTransition.disabled(); } }]);
+  }
+
+  const body = document.createElement('div');
+  body.className = 'settings';
+  for (const [label, c] of controls) body.append(row(label, c.el));
+
+  const sync = () => {
+    for (const [, c] of controls) c.sync();
+  };
+  store.subscribe((_, changed) => { if (changed.includes('display') || changed.includes('media') || changed.includes('themeList')) sync(); });
+  background?.onChange(sync);
+  sync();
+  return body;
+}

@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WorshipBeam</title>
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/stage.css">
+<link rel="stylesheet" href="css/components/controls.css">
+<link rel="stylesheet" href="css/print.css">
+<link rel="stylesheet" href="css/components/listbox.css">
+<link rel="stylesheet" href="css/components/layout.css">
+<link rel="stylesheet" href="css/components/modal.css">
+<link rel="stylesheet" href="css/components/settings.css">
+</head>
+<body>
+<div class="app">
+  <header class="toolbar">
+    <div class="tabs" role="tablist">
+      <button id="tab-events" class="tab" role="tab" aria-selected="true">Events</button>
+      <button id="tab-songs" class="tab" role="tab" aria-selected="false">Songs</button>
+      <button id="tab-bible" class="tab" role="tab" aria-selected="false">Bible</button>
+      <button id="tab-media" class="tab" role="tab" aria-selected="false">Media</button>
+      <button id="tab-themes" class="tab" role="tab" aria-selected="false">Themes</button>
+      <button id="tab-screens" class="tab" role="tab" aria-selected="false">Screens</button>
+    </div>
+    <div class="spacer"></div>
+    <button id="btn-autolive" class="btn" aria-pressed="true" title="Click or arrow to a slide or verse to show it live immediately">Auto-live</button>
+    <button id="btn-black" class="btn live" aria-pressed="false" title="Black screen (Cmd/Ctrl+B)">Black</button>
+    <button id="btn-clear" class="btn" title="Clear output (Cmd/Ctrl+Backspace)">Clear</button>
+    <button id="btn-output" class="btn" aria-pressed="false" title="Output display (Cmd/Ctrl+O)">Output</button>
+    <button id="btn-settings" class="btn" title="Settings (Cmd/Ctrl+,)">Settings</button>
+  </header>
+  <main id="events-panes" class="panes">
+    <section id="pane-events" class="pane" aria-label="Events and run sheet">
+      <div class="pane-head"><span class="title">Events</span><span class="pane-actions"><span id="events-count" class="hint"></span><button id="btn-event-new" class="btn small" title="New event (Cmd/Ctrl+Shift+N)">New</button></span></div>
+      <div id="events-tabs-slot" class="media-tabs-row"></div>
+      <div id="events-list-body" class="pane-body events-top">
+        <div id="events-empty" class="empty-state" hidden>No events yet. Create one to plan your service.</div>
+      </div>
+      <div id="split-rows" class="splitter-h" aria-label="Resize events list"></div>
+      <div class="pane-head">
+        <span id="runsheet-title" class="title">Run sheet</span>
+        <span class="pane-actions"><button id="btn-template-use" class="btn small primary" title="Start a new event from this template" hidden>Use template</button><button id="btn-event-export" class="btn small" title="Print the run sheet or save it as a PDF or text file" disabled>Print</button><button id="btn-event-edit" class="btn small" disabled>Edit event</button><span id="add-item-slot"></span></span>
+      </div>
+      <div class="item-tools">
+        <button id="btn-item-up" class="btn small" disabled title="Move up (Alt+Up)">Up</button>
+        <button id="btn-item-down" class="btn small" disabled title="Move down (Alt+Down)">Down</button>
+        <button id="btn-item-remove" class="btn small" disabled title="Remove from run sheet (Delete)">Remove</button>
+      </div>
+      <div id="runsheet-body" class="pane-body">
+        <div id="runsheet-empty" class="empty-state" hidden><span id="runsheet-empty-text"></span></div>
+      </div>
+    </section>
+    <div id="split-e1" class="splitter" aria-label="Resize run sheet"></div>
+    <section class="pane" aria-label="Slides of the selected item">
+      <div class="pane-head"><span id="ev-slides-title" class="title">Slides</span><span class="pane-actions"><span id="ev-versions-slot" hidden></span><button id="btn-item-edit" class="btn small" disabled title="Edit this item (a song opens its lyrics) (Cmd/Ctrl+E)">Edit</button><button id="btn-timer-toggle" class="btn small primary" hidden>Start</button><button id="btn-timer-reset" class="btn small" hidden>Reset</button><span id="transpose-slot-ev"></span><button id="btn-chords-ev" class="btn small" aria-pressed="false" title="Show chords above the lyrics" hidden>Chords</button></span></div>
+      <div id="ev-slides-body" class="pane-body"></div>
+    </section>
+    <div id="split-e2" class="splitter" aria-label="Resize slides"></div>
+    <section class="pane pane-live" aria-label="Live output">
+      <div class="pane-head"><span class="title">Live</span></div>
+      <div class="live-monitor"></div>
+      <div class="live-status"></div>
+      <div class="timer-slot"></div>
+      <div class="settings-slot"></div>
+    </section>
+  </main>
+  <main id="panes" class="panes" hidden>
+    <section class="pane" aria-label="Song library">
+      <div class="pane-head"><span class="title">Songs</span><span class="pane-actions"><span id="songs-count" class="hint"></span></span></div>
+      <div id="search-slot-songs" class="pane-search">
+        <div id="lang-select"></div>
+        <input id="search" class="input" type="text" placeholder="Search title or lyrics" aria-label="Search songs" autocomplete="off" spellcheck="false">
+      </div>
+      <div id="songs-body" class="pane-body"></div>
+    </section>
+    <div id="split-1" class="splitter" aria-label="Resize song list"></div>
+    <section class="pane" aria-label="Slides">
+      <div class="pane-head"><span id="slides-title" class="title">Slides</span><span class="pane-actions"><span class="add-status hint" hidden></span><button id="btn-add-song-event" class="btn small" title="Add this song to an event (Cmd/Ctrl+Shift+A)" disabled>Add to event</button><span id="transpose-slot-songs"></span><button id="btn-chords" class="btn small" aria-pressed="false" title="Show chords above the lyrics" hidden>Chords</button><button id="btn-song-edit" class="btn small" title="Edit song (Cmd/Ctrl+E)" disabled>Edit</button></span></div>
+      <div id="slides-body" class="pane-body"></div>
+    </section>
+    <div id="split-2" class="splitter" aria-label="Resize slides"></div>
+    <section class="pane pane-live" aria-label="Live output">
+      <div class="pane-head"><span class="title">Live</span></div>
+      <div class="live-monitor"></div>
+      <div class="live-status"></div>
+      <div class="timer-slot"></div>
+      <div class="settings-slot"></div>
+    </section>
+  </main>
+  <main id="bible-panes" class="bible-panes" hidden>
+    <section id="pane-books" class="pane" aria-label="Books">
+      <div class="pane-head"><span class="title">Books</span></div>
+      <div id="search-slot-bible" class="pane-search">
+        <div id="versions-select"></div>
+      </div>
+      <div id="books-body" class="pane-body"></div>
+    </section>
+    <section id="pane-chapters" class="pane" aria-label="Chapters">
+      <div class="pane-head"><span class="title">Ch.</span></div>
+      <div id="chapters-body" class="pane-body"></div>
+    </section>
+    <div id="split-b1" class="splitter" aria-label="Resize book list"></div>
+    <section class="pane" aria-label="Verses">
+      <div class="pane-head"><span id="verses-title" class="title">Verses</span><span class="pane-actions"><span class="add-status hint" hidden></span><button id="btn-add-verse-event" class="btn small" title="Add this verse or chapter to an event (Cmd/Ctrl+Shift+A)">Add to event</button></span></div>
+      <div id="verses-body" class="pane-body"></div>
+      <button id="xrefs-toggle" type="button" class="settings-toggle" aria-expanded="false" aria-controls="xrefs-body" hidden>Related verses</button>
+      <div id="xrefs-body" class="pane-body xrefs-body" hidden></div>
+    </section>
+    <div id="split-b2" class="splitter" aria-label="Resize verses"></div>
+    <section class="pane pane-live" aria-label="Live output">
+      <div class="pane-head"><span class="title">Live</span></div>
+      <div class="live-monitor"></div>
+      <div class="live-status"></div>
+      <div class="timer-slot"></div>
+      <div class="settings-slot"></div>
+    </section>
+  </main>
+  <main id="media-panes" class="media-panes" hidden>
+    <section class="pane" aria-label="Media library">
+      <div class="pane-head"><span class="title">Media</span><span class="pane-actions"><span id="media-view-toggle"></span><button id="btn-media-import" class="btn small primary">Import</button></span></div>
+      <div id="media-tabs-slot" class="media-tabs-row"></div>
+      <div id="media-status" class="form-hint media-status" hidden></div>
+      <div id="media-list-body" class="pane-body"><div id="media-empty" class="empty-state" hidden></div></div>
+    </section>
+    <div id="split-m1" class="splitter" aria-label="Resize media list"></div>
+    <section class="pane" aria-label="Preview">
+      <div class="pane-head"><span id="media-title" class="title">Preview</span><span class="pane-actions"><button id="btn-media-rename" class="btn small" disabled>Rename</button><button id="btn-media-delete" class="btn small" disabled>Delete</button></span></div>
+      <div id="media-preview" class="media-preview"></div>
+    </section>
+  </main>
+  <main id="screens-panes" class="screens-panes" hidden>
+    <section class="pane" aria-label="Screens">
+      <div class="pane-head">
+        <span class="title">Screens</span>
+        <span class="pane-actions">
+          <span id="screens-status" class="hint" hidden></span>
+          <button id="btn-screens-identify" class="btn small" title="Show a number on every screen for a moment">Identify screens</button>
+          <button id="btn-screens-refresh" class="btn small" title="Look for screens that were connected or removed">Refresh</button>
+          <button id="btn-screens-start" class="btn small primary">Start presenting</button>
+          <button id="btn-screens-stop" class="btn small" disabled>Stop all</button>
+        </span>
+      </div>
+      <div id="screens-body" class="screens-body"></div>
+    </section>
+  </main>
+  <main id="themes-panes" class="themes-panes" hidden>
+    <section class="pane" aria-label="Themes">
+      <div class="pane-head"><span class="title">Themes</span><span class="pane-actions"><button id="btn-theme-default" class="btn small" disabled title="Songs, Bible and anything without its own theme use this one">Use as default</button><button id="btn-theme-duplicate" class="btn small" disabled>Duplicate</button><button id="btn-theme-delete" class="btn small" disabled>Delete</button></span></div>
+      <div id="themes-list-body" class="pane-body"></div>
+      <div class="canvas-tools theme-files">
+        <button id="btn-theme-import" class="btn small" title="Add a theme from a .wbtheme file">Import…</button>
+        <button id="btn-theme-export" class="btn small" disabled title="Save this theme and its pictures as a .wbtheme file">Export…</button>
+      </div>
+      <div id="layers-host" class="layers-host"></div>
+    </section>
+    <div id="split-t1" class="splitter" aria-label="Resize theme list"></div>
+    <section class="pane" aria-label="Canvas">
+      <div class="pane-head"><span class="title">Canvas</span><span id="theme-sample-slot" class="pane-actions"></span></div>
+      <div class="canvas-tools">
+        <span id="layer-add-slot" title="Add a layer to the theme"></span>
+        <span class="tool-sep"></span>
+        <button id="btn-undo" class="btn small" disabled title="Undo (Cmd/Ctrl+Z)">Undo</button>
+        <button id="btn-redo" class="btn small" disabled title="Redo (Cmd/Ctrl+Shift+Z)">Redo</button>
+        <span id="theme-status" class="hint" hidden></span>
+      </div>
+      <div class="canvas-stage">
+        <div id="theme-canvas-wrap" class="canvas-wrap"><div id="theme-preview" class="theme-monitor"></div></div>
+        <div class="form-hint">Click a layer to select it. Drag to move, drag the handles to resize, arrow keys to nudge (Shift for bigger steps). Hold Alt to move without snapping. Layers are listed on the left.</div>
+      </div>
+    </section>
+    <div id="split-t2" class="splitter" aria-label="Resize properties"></div>
+    <section class="pane" aria-label="Properties">
+      <div class="pane-head"><span id="theme-props-title" class="title">Properties</span></div>
+      <div id="theme-form" class="theme-form"></div>
+    </section>
+  </main>
+</div>
+<div id="print-sheet"></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

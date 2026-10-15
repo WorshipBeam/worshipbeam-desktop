@@ -1,0 +1,528 @@
+use crate::db::nfc;
+use crate::lyrics::{self, Slide};
+use crate::tokenchars::INDIC_TOKENCHARS;
+use rusqlite::{params, Connection};
+use std::path::Path;
+use serde::{Deserialize, Serialize};
+
+const SCHEMA_VERSION: i64 = 3;
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct SongHit {
+    pub id: i64,
+    pub title: String,
+    pub lang: String,
+}
+
+#[derive(Serialize, Debug)]
+pub struct Song {
+    pub id: i64,
+    pub title: String,
+    pub lang: String,
+    pub body: String,
+    pub author: Option<String>,
+    pub key: Option<String>,
+    /// The key as stored (`key` is the one shown, which may be transposed).
+    pub original_key: Option<String>,
+    pub slides: Vec<Slide>,
+}
+
+fn fts_ddl() -> String {
+    format!(
+        "DROP TABLE IF EXISTS songs_fts;
+         CREATE VIRTUAL TABLE songs_fts USING fts5(
+           title, search_text, content='songs', content_rowid='id',
+           tokenize=\"unicode61 tokenchars '{INDIC_TOKENCHARS}'\");
+         INSERT INTO songs_fts(songs_fts) VALUES('rebuild');
+         DROP TRIGGER IF EXISTS songs_ai; DROP TRIGGER IF EXISTS songs_ad; DROP TRIGGER IF EXISTS songs_au;
+         CREATE TRIGGER songs_ai AFTER INSERT ON songs BEGIN
+           INSERT INTO songs_fts(rowid, title, search_text) VALUES (new.id, new.title, COALESCE(new.search_text, new.body)); END;
+         CREATE TRIGGER songs_ad AFTER DELETE ON songs BEGIN
+           INSERT INTO songs_fts(songs_fts, rowid, title, search_text) VALUES ('delete', old.id, old.title, COALESCE(old.search_text, old.body)); END;
+         CREATE TRIGGER songs_au AFTER UPDATE ON songs BEGIN
+           INSERT INTO songs_fts(songs_fts, rowid, title, search_text) VALUES ('delete', old.id, old.title, COALESCE(old.search_text, old.body));
+           INSERT INTO songs_fts(rowid, title, search_text) VALUES (new.id, new.title, COALESCE(new.search_text, new.body)); END;
+         PRAGMA user_version = {SCHEMA_VERSION};"
+    )
+}
+
+/// The user's song library lives in the app data folder, because the folder an installed app ships in is
+/// read-only. The first time, it starts as a copy of the library that ships with the app. After that it is
+/// the user's own: the shipped file is never read again or changed.
+pub fn open_user_library(work_path: &Path, shipped_path: &Path) -> Result<Connection, String> {
+    if !work_path.exists() {
+        if let Some(parent) = work_path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        // Copy beside it first and rename, so an interrupted copy never leaves a half-written library behind.
+        let partial = work_path.with_extension("db.part");
+        let copied = std::fs::copy(shipped_path, &partial).and_then(|_| std::fs::rename(&partial, work_path));
+        if let Err(e) = copied {
+            let _ = std::fs::remove_file(&partial);
+            return Err(format!("Could not create your song library: {e}"));
+        }
+    }
+    let conn = Connection::open(work_path).map_err(|e| e.to_string())?;
+    migrate(&conn).map_err(|e| e.to_string())?;
+    Ok(conn)
+}
+
+/// One-off upgrades, tracked by `PRAGMA user_version`:
+///  v1: NFC-normalize stored text and rebuild FTS with an Indic-aware tokenizer (the default
+///      `unicode61` splits Malayalam/Tamil words at vowel signs and virama).
+///  v2: drop the `lang IN ('ml','en')` CHECK so any language code can be stored.
+///  v3: `search_text` (lyrics without tags/chords) so chords inside words never break search.
+pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
+    // `WHERE song_id = ?` (every search result looks up its songbook numbers) would otherwise
+    // scan the whole table: the primary key and unique index both lead with `book`.
+    conn.execute_batch("CREATE INDEX IF NOT EXISTS book_numbers_song ON book_numbers(song_id)")?;
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version >= SCHEMA_VERSION {
+        return Ok(());
+    }
+    // Rebuilding `songs` must not cascade-delete `book_numbers`, so FK enforcement is off meanwhile.
+    conn.pragma_update(None, "foreign_keys", false)?;
+    let result = (|| {
+        let tx = conn.unchecked_transaction()?;
+        if version < 1 {
+            let rows: Vec<(i64, String, String)> = {
+                let mut st = tx.prepare("SELECT id, title, body FROM songs")?;
+                let it = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+                it.collect::<Result<_, _>>()?
+            };
+            for (id, title, body) in rows {
+                let (t, b) = (nfc(&title), nfc(&body));
+                if t != title || b != body {
+                    tx.execute("UPDATE songs SET title=?, body=? WHERE id=?", params![t, b, id])?;
+                }
+            }
+        }
+        tx.execute_batch("DROP TRIGGER IF EXISTS songs_ai; DROP TRIGGER IF EXISTS songs_ad; DROP TRIGGER IF EXISTS songs_au; DROP TABLE IF EXISTS songs_fts;")?;
+        if version < 2 {
+            tx.execute_batch(
+            "CREATE TABLE songs_new (
+               id INTEGER PRIMARY KEY, title TEXT NOT NULL,
+               lang TEXT NOT NULL CHECK (length(lang) BETWEEN 2 AND 8),
+               body TEXT NOT NULL, author TEXT, video_url TEXT, notes TEXT, key TEXT, updated_at TEXT);
+             INSERT INTO songs_new SELECT id, title, lang, body, author, video_url, notes, key, updated_at FROM songs;
+             DROP TABLE songs;
+             ALTER TABLE songs_new RENAME TO songs;
+             CREATE INDEX IF NOT EXISTS songs_lang ON songs(lang);",
+            )?;
+        }
+        let has_column: bool = tx
+            .prepare("SELECT 1 FROM pragma_table_info('songs') WHERE name='search_text'")?
+            .exists([])?;
+        if !has_column {
+            tx.execute_batch("ALTER TABLE songs ADD COLUMN search_text TEXT")?;
+        }
+        let rows: Vec<(i64, String)> = {
+            let mut st = tx.prepare("SELECT id, body FROM songs")?;
+            let it = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            it.collect::<Result<_, _>>()?
+        };
+        for (id, body) in rows {
+            tx.execute("UPDATE songs SET search_text=? WHERE id=?", params![lyrics::plain_text(&body), id])?;
+        }
+        tx.execute_batch(&fts_ddl())?;
+        tx.commit()
+    })();
+    conn.pragma_update(None, "foreign_keys", true)?;
+    result
+}
+
+/// Fields the editor can change. `notes` and `video_url` are left untouched on update.
+#[derive(Deserialize, Debug)]
+pub struct SongInput {
+    pub title: String,
+    pub lang: String,
+    /// Ignored when `stanzas` is given.
+    #[serde(default)]
+    pub body: String,
+    /// Structured lyrics from the editor; composed into `body`.
+    #[serde(default)]
+    pub stanzas: Option<Vec<lyrics::StanzaInput>>,
+    pub author: Option<String>,
+    pub key: Option<String>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Invalid(pub &'static str);
+
+impl std::fmt::Display for Invalid {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+/// Trims, NFC-normalizes and validates editor input.
+fn clean(input: SongInput) -> Result<SongInput, Invalid> {
+    let blank = |s: Option<String>| s.map(|s| nfc(s.trim())).filter(|s| !s.is_empty());
+    let title = nfc(input.title.trim());
+    let raw_body = match &input.stanzas {
+        Some(stanzas) => lyrics::compose(stanzas),
+        None => input.body.clone(),
+    };
+    let body = nfc(raw_body.replace("\r\n", "\n").trim());
+    let lang = input.lang.trim().to_ascii_lowercase();
+    if title.is_empty() {
+        return Err(Invalid("Title is required"));
+    }
+    if body.is_empty() {
+        return Err(Invalid("Lyrics are required"));
+    }
+    if !(2..=8).contains(&lang.len()) || !lang.chars().all(|c| c.is_ascii_alphabetic() || c == '-') {
+        return Err(Invalid("Choose a language"));
+    }
+    Ok(SongInput { title, lang, body, stanzas: None, author: blank(input.author), key: blank(input.key) })
+}
+
+pub fn create(conn: &Connection, input: SongInput) -> Result<i64, String> {
+    let s = clean(input).map_err(|e| e.to_string())?;
+    conn.execute(
+        "INSERT INTO songs (title, lang, body, author, key, search_text, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'))",
+        params![s.title, s.lang, s.body, s.author, s.key, lyrics::plain_text(&s.body)],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(conn.last_insert_rowid())
+}
+
+pub fn update(conn: &Connection, id: i64, input: SongInput) -> Result<(), String> {
+    let s = clean(input).map_err(|e| e.to_string())?;
+    let n = conn
+        .execute(
+            "UPDATE songs SET title=?1, lang=?2, body=?3, author=?4, key=?5, search_text=?6, updated_at=datetime('now') WHERE id=?7",
+            params![s.title, s.lang, s.body, s.author, s.key, lyrics::plain_text(&s.body), id],
+        )
+        .map_err(|e| e.to_string())?;
+    if n == 0 { Err("Song not found".into()) } else { Ok(()) }
+}
+
+pub fn delete(conn: &Connection, id: i64) -> rusqlite::Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    tx.execute("DELETE FROM book_numbers WHERE song_id=?", [id])?;
+    tx.execute("DELETE FROM songs WHERE id=?", [id])?;
+    tx.commit()
+}
+
+/// Builds an FTS5 query: every whitespace-separated term is quoted (so user input
+/// can't inject FTS syntax) and the last one is a prefix match, for search-as-you-type.
+pub fn build_fts_query(input: &str) -> Option<String> {
+    let terms: Vec<String> = nfc(input)
+        .split_whitespace()
+        .map(|t| format!("\"{}\"", t.replace('"', "\"\"")))
+        .collect();
+    let (last, rest) = terms.split_last()?;
+    let mut q = rest.join(" ");
+    if !q.is_empty() {
+        q.push(' ');
+    }
+    q.push_str(last);
+    q.push('*');
+    Some(q)
+}
+
+/// Search by title and lyrics (a number in the text matches like any other word).
+pub fn search(conn: &Connection, input: &str, lang: Option<&str>, limit: usize) -> rusqlite::Result<Vec<SongHit>> {
+    let input = input.trim();
+    let mut ids: Vec<(i64, String, String)> = Vec::new();
+    let lang = lang.unwrap_or("");
+    if let Some(q) = build_fts_query(input) {
+        let mut st = conn.prepare(
+            "SELECT s.id, s.title, s.lang FROM songs_fts f JOIN songs s ON s.id=f.rowid
+             WHERE songs_fts MATCH ?1 AND (?2='' OR s.lang=?2)
+             ORDER BY bm25(songs_fts, 5.0, 1.0) LIMIT ?3",
+        )?;
+        let rows = st.query_map(params![q, lang, limit as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        for r in rows {
+            ids.push(r?);
+        }
+    } else {
+        let mut st = conn.prepare(
+            "SELECT id, title, lang FROM songs WHERE (?1='' OR lang=?1) ORDER BY title LIMIT ?2",
+        )?;
+        let rows = st.query_map(params![lang, limit as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        for r in rows {
+            ids.push(r?);
+        }
+    }
+    Ok(ids.into_iter().map(|(id, title, lang)| SongHit { id, title, lang }).collect())
+}
+
+/// Distinct song languages (ISO codes) present in the library.
+pub fn languages(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    let mut st = conn.prepare("SELECT DISTINCT lang FROM songs ORDER BY lang")?;
+    let rows = st.query_map([], |r| r.get(0))?;
+    rows.collect()
+}
+
+/// A song as it is shown: chords moved by `transpose` semitones and stanzas longer than `max_lines` split
+/// (0 means no limit). `body` stays exactly as stored, so editing a song never saves a moved or split version.
+pub fn view(conn: &Connection, id: i64, max_lines: usize, transpose: i32) -> rusqlite::Result<Song> {
+    let mut song = get(conn, id)?;
+    if transpose.rem_euclid(12) != 0 {
+        song.slides = lyrics::slides(&lyrics::transpose_text(&song.body, transpose));
+        song.key = song.key.map(|k| lyrics::transpose_key(&k, transpose));
+    }
+    if max_lines > 0 {
+        song.slides = lyrics::limit_lines(song.slides, max_lines);
+    }
+    Ok(song)
+}
+
+pub fn get(conn: &Connection, id: i64) -> rusqlite::Result<Song> {
+    conn.query_row(
+        "SELECT id, title, lang, body, author, key FROM songs WHERE id=?",
+        [id],
+        |r| {
+            let body: String = r.get(3)?;
+            Ok(Song {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                lang: r.get(2)?,
+                slides: lyrics::slides(&body),
+                body,
+                author: r.get(4)?,
+                original_key: r.get(5)?,
+                key: r.get(5)?,
+            })
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture() -> Connection {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE songs (id INTEGER PRIMARY KEY, title TEXT NOT NULL, lang TEXT NOT NULL CHECK (lang IN ('ml','en')),
+               body TEXT NOT NULL, author TEXT, video_url TEXT, notes TEXT, key TEXT, updated_at TEXT);
+             CREATE TABLE book_numbers (book TEXT NOT NULL, number TEXT NOT NULL, song_id INTEGER NOT NULL,
+               PRIMARY KEY (book, number));
+             CREATE VIRTUAL TABLE songs_fts USING fts5(title, body, content='songs', content_rowid='id');",
+        )
+        .unwrap();
+        let rows = [
+            (1, "ദൈവം സ്നേഹം ആകുന്നു", "ml", "ദൈവം സ്നേഹം ആകുന്നു\nഎന്നെ സ്നേഹിക്കുന്നു"),
+            (2, "ദൈവ വചനം", "ml", "ദൈവ വചനം എന്റെ ദീപം"),
+            (3, "ஆண்டவர் என் மேய்ப்பர்", "en", "ஆண்டவர் என் மேய்ப்பர் எனக்குக் குறைவில்லை"),
+            (4, "Amazing Grace", "en", "Amazing grace how sweet the sound"),
+        ];
+        for (id, t, l, b) in rows {
+            c.execute("INSERT INTO songs(id,title,lang,body) VALUES(?,?,?,?)", params![id, t, l, b]).unwrap();
+        }
+        c.execute("INSERT INTO book_numbers VALUES('VerseView','12',4)", []).unwrap();
+        migrate(&c).unwrap();
+        // Only possible because the migration relaxed the ('ml','en') language CHECK.
+        c.execute("UPDATE songs SET lang='ta' WHERE id=3", []).unwrap();
+        c
+    }
+
+    fn ids(c: &Connection, q: &str) -> Vec<i64> {
+        let mut v: Vec<i64> = search(c, q, None, 50).unwrap().into_iter().map(|h| h.id).collect();
+        v.sort();
+        v
+    }
+
+    fn input(title: &str, lang: &str, body: &str) -> SongInput {
+        SongInput { title: title.into(), lang: lang.into(), body: body.into(), stanzas: None, author: Some("  ".into()), key: Some("G".into()) }
+    }
+
+    #[test]
+    fn create_update_delete_keep_search_in_sync() {
+        let c = fixture();
+        let id = create(&c, input("  പുതിയ ഗാനം ", "ML", "ഒന്നാം വരി\r\n\r\nരണ്ടാം വരി")).unwrap();
+        assert_eq!(ids(&c, "പുതിയ"), vec![id]);
+        let song = get(&c, id).unwrap();
+        assert_eq!((song.title.as_str(), song.lang.as_str(), song.author, song.key.as_deref()), ("പുതിയ ഗാനം", "ml", None, Some("G")));
+        assert_eq!(song.slides.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(), vec!["ഒന്നാം വരി", "രണ്ടാം വരി"]);
+
+        update(&c, id, input("മാറ്റം", "ml", "പുതിയ വരികൾ")).unwrap();
+        assert_eq!(ids(&c, "പുതിയ"), vec![id]); // the new body still contains it
+        assert_eq!(ids(&c, "ഒന്നാം"), Vec::<i64>::new()); // old lyrics are gone from the index
+        assert_eq!(ids(&c, "മാറ്റം"), vec![id]);
+
+        c.execute("INSERT INTO book_numbers VALUES('VerseView','99',?)", [id]).unwrap();
+        delete(&c, id).unwrap();
+        assert!(ids(&c, "മാറ്റം").is_empty());
+        assert!(get(&c, id).is_err());
+        let left: i64 = c.query_row("SELECT count(*) FROM book_numbers WHERE song_id=?", [id], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn songs_can_be_saved_from_editor_stanzas() {
+        let c = fixture();
+        let stanza = |label: &str, lyrics: &str| lyrics::StanzaInput { label: Some(label.into()), lyrics: lyrics.into(), ..Default::default() };
+        let id = create(
+            &c,
+            SongInput {
+                title: "ഘടന".into(), lang: "ml".into(), body: String::new(), author: None, key: None,
+                stanzas: Some(vec![stanza("Verse", "[C]ഒന്നാം വരി"), stanza("Chorus", "പല്ലവി")]),
+            },
+        )
+        .unwrap();
+        let song = get(&c, id).unwrap();
+        assert_eq!(song.body, "#Verse 1\n[C]ഒന്നാം വരി\n\n#Chorus\nപല്ലവി");
+        assert_eq!(song.slides.len(), 2);
+        assert_eq!(ids(&c, "പല്ലവി"), vec![id]);
+        // No stanzas with text: same validation message as an empty body.
+        let empty = SongInput { title: "t".into(), lang: "ml".into(), body: String::new(), author: None, key: None, stanzas: Some(vec![stanza("Verse", "  ")]) };
+        assert_eq!(create(&c, empty).unwrap_err(), "Lyrics are required");
+    }
+
+    #[test]
+    fn editor_input_is_validated() {
+        let c = fixture();
+        assert_eq!(create(&c, input("  ", "ml", "x")).unwrap_err(), "Title is required");
+        assert_eq!(create(&c, input("t", "ml", " \n ")).unwrap_err(), "Lyrics are required");
+        assert_eq!(create(&c, input("t", "", "x")).unwrap_err(), "Choose a language");
+        assert_eq!(create(&c, input("t", "m1; drop", "x")).unwrap_err(), "Choose a language");
+        assert_eq!(update(&c, 12345, input("t", "ml", "x")).unwrap_err(), "Song not found");
+    }
+
+    #[test]
+    fn migration_allows_any_language_and_keeps_data() {
+        let c = fixture(); // fixture() already migrated a table that had the ('ml','en') CHECK
+        let id = create(&c, input("தமிழ் பாடல்", "ta", "ஆண்டவர் நல்லவர்")).unwrap();
+        assert_eq!(ids(&c, "ஆண்டவர்"), vec![3, id]);
+        let n: i64 = c.query_row("SELECT count(*) FROM songs", [], |r| r.get(0)).unwrap();
+        let books: i64 = c.query_row("SELECT count(*) FROM book_numbers", [], |r| r.get(0)).unwrap();
+        assert_eq!((n, books), (5, 1));
+        let v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(v, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn chords_and_tags_do_not_break_search() {
+        let c = fixture();
+        let id = create(&c, input("ഗാനം", "ml", "#Verse 1\n[C]ദൈവം [Dsus4]സ്നേഹം\n~daivam sneham")).unwrap();
+        assert_eq!(ids(&c, "സ്നേഹം"), vec![1, id]); // song 1 also has it
+        assert_eq!(ids(&c, "daivam"), vec![id]); // hand-written transliteration is searchable
+        assert!(ids(&c, "verse").is_empty()); // tags are not lyrics
+        assert!(ids(&c, "dsus4").is_empty()); // neither are chords
+    }
+
+    #[test]
+    fn malayalam_word_is_not_split_at_vowel_signs() {
+        let c = fixture();
+        // "ദൈവം" (with anusvara) must not match song 2, which only has "ദൈവ".
+        assert_eq!(ids(&c, "ദൈവം"), vec![1]);
+        assert_eq!(ids(&c, "ദൈവ"), vec![1, 2]); // prefix search
+    }
+
+    #[test]
+    fn conjuncts_and_tamil_pulli_are_searchable() {
+        let c = fixture();
+        assert_eq!(ids(&c, "സ്നേഹം"), vec![1]);
+        assert_eq!(ids(&c, "மேய்ப்பர்"), vec![3]);
+        assert_eq!(ids(&c, "ஆண்ட"), vec![3]);
+    }
+
+    #[test]
+    fn decomposed_query_matches_nfc_data() {
+        let c = fixture();
+        // Tamil "கொ" typed as two vowel signs (U+0BC6 + U+0BBE) composes to U+0BCA.
+        assert_eq!(ids(&c, "\u{b95}\u{bc6}\u{bbe}"), ids(&c, "\u{b95}\u{bca}"));
+    }
+
+    #[test]
+    fn songbook_numbers_are_not_searched_and_lang_filter_works() {
+        let c = fixture();
+        assert!(ids(&c, "12").is_empty()); // the number is stored but not a search term
+        assert!(search(&c, "grace", Some("ml"), 10).unwrap().is_empty());
+        assert_eq!(search(&c, "grace", Some("en"), 10).unwrap()[0].title, "Amazing Grace");
+    }
+
+    #[test]
+    fn a_song_can_be_shown_transposed_and_split_without_changing_what_is_stored() {
+        let c = fixture();
+        let body = "#Verse 1\n[C]one\n[G]two\n[Am]three\n[F]four\n[C]five";
+        c.execute("INSERT INTO songs(id,title,lang,body,key) VALUES(50,'Shown','en',?,'C')", [body]).unwrap();
+        let plain = view(&c, 50, 0, 0).unwrap();
+        assert_eq!((plain.slides.len(), plain.key.as_deref()), (1, Some("C")));
+        let shown = view(&c, 50, 3, 2).unwrap();
+        assert_eq!(shown.slides.iter().map(|s| s.lines.len()).collect::<Vec<_>>(), vec![3, 2]);
+        assert_eq!(shown.slides[0].raw, "[D]one\n[A]two\n[Bm]three");
+        assert_eq!(shown.key.as_deref(), Some("D"));
+        assert_eq!(shown.body, body); // the stored text is untouched, so the editor never sees a moved copy
+        assert_eq!(get(&c, 50).unwrap().slides[0].raw, "[C]one\n[G]two\n[Am]three\n[F]four\n[C]five");
+    }
+
+    #[test]
+    fn fts_syntax_in_input_is_neutralised() {
+        let c = fixture();
+        assert!(search(&c, "\" OR * (", None, 10).is_ok());
+        assert_eq!(build_fts_query("a \"b"), Some("\"a\" \"\"\"b\"*".to_string()));
+        assert_eq!(build_fts_query("   "), None);
+    }
+
+    #[test]
+    fn triggers_keep_index_in_sync() {
+        let c = fixture();
+        c.execute("INSERT INTO songs(id,title,lang,body) VALUES(9,'പുതിയ','ml','പുതിയ ഗാനം')", []).unwrap();
+        assert_eq!(ids(&c, "ഗാനം"), vec![9]);
+        c.execute("DELETE FROM songs WHERE id=9", []).unwrap();
+        assert!(ids(&c, "ഗാനം").is_empty());
+    }
+
+    #[test]
+    fn the_first_launch_copies_the_shipped_library_and_after_that_it_is_the_users_own() {
+        let dir = std::env::temp_dir().join(format!("wb-songs-copy-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let shipped = dir.join("shipped.db");
+        {
+            let c = Connection::open(&shipped).unwrap();
+            c.execute_batch(
+                "CREATE TABLE songs (id INTEGER PRIMARY KEY, title TEXT NOT NULL, lang TEXT NOT NULL CHECK (lang IN ('ml','en')),
+                   body TEXT NOT NULL, author TEXT, video_url TEXT, notes TEXT, key TEXT, updated_at TEXT);
+                 CREATE TABLE book_numbers (book TEXT NOT NULL, number TEXT NOT NULL, song_id INTEGER NOT NULL, PRIMARY KEY (book, number));
+                 INSERT INTO songs (id, title, lang, body) VALUES (1, 'Amazing Grace', 'en', 'Amazing grace how sweet the sound');",
+            )
+            .unwrap();
+        }
+        let work = dir.join("data").join("songs.db"); // the folder does not exist yet
+        let c = open_user_library(&work, &shipped).unwrap();
+        assert_eq!(search(&c, "grace", None, 10).unwrap().len(), 1);
+        let mine = create(&c, input("My Song", "en", "My words")).unwrap();
+        drop(c);
+        // A later launch keeps the user's additions and does not copy the shipped file again.
+        let c = open_user_library(&work, &shipped).unwrap();
+        assert_eq!(get(&c, mine).unwrap().title, "My Song");
+        // The shipped file is untouched.
+        let s = Connection::open(&shipped).unwrap();
+        let n: i64 = s.query_row("SELECT count(*) FROM songs", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1);
+        assert!(open_user_library(&dir.join("elsewhere").join("songs.db"), &dir.join("missing.db")).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn real_library_if_present() {
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/songs.db");
+        if !p.exists() {
+            return;
+        }
+        let tmp = std::env::temp_dir().join("worshipbeam_songs_test.db");
+        std::fs::copy(&p, &tmp).unwrap();
+        let c = Connection::open(&tmp).unwrap();
+        let count = |t: &str| -> i64 { c.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0)).unwrap() };
+        let before = (count("songs"), count("book_numbers"));
+        migrate(&c).unwrap();
+        assert_eq!((count("songs"), count("book_numbers")), before, "migration lost rows");
+        let word = search(&c, "ദൈവം", Some("ml"), 5000).unwrap().len();
+        let like: i64 = c
+            .query_row("SELECT count(*) FROM songs WHERE lang='ml' AND (title LIKE '%ദൈവം%' OR body LIKE '%ദൈവം%')", [], |r| r.get(0))
+            .unwrap();
+        // LIKE also hits mid-word substrings, so allow a small shortfall; the old
+        // tokenizer over-matched ~2x (1212 vs 555) because it split words at the anusvara.
+        assert!(word as i64 * 100 >= like * 95, "{word} << {like}");
+        assert!((word as i64) < like * 2, "{word} looks over-matched vs {like}");
+        let _ = std::fs::remove_file(tmp);
+    }
+}
+
+

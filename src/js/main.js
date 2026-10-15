@@ -1,0 +1,754 @@
+import { createStore } from './store.js';
+import * as api from './api.js';
+import { initShortcuts, on } from './shortcuts.js';
+import { initDesktopFeel, initTheme } from './desktop.js';
+import { createListbox } from './components/listbox.js';
+import { initSplitter } from './components/splitter.js';
+import { openModal } from './components/modal.js';
+import { createBibleView } from './bible.js';
+import { createSelect } from './components/select.js';
+import { buildColumn } from './columns.js';
+import { createMonitor } from './monitor.js';
+import { openSongEditor } from './song-editor.js';
+import { createEventsView } from './events.js';
+import { openEventChooser } from './event-dialogs.js';
+import { languageName, el } from './components/form.js';
+import { showSettings } from './settings-dialog.js';
+import { createNoBibleNotice, createVersionSelect } from './bible-library.js';
+import { reportVideo, setVideoCommander } from './media-player.js';
+import { createTransposeControl } from './components/transpose-control.js';
+import { createBibleSearch } from './bible-search.js';
+import { initErrorLog } from './error-log.js';
+import { songOptions } from './transpose.js';
+import { createMediaView } from './media-view.js';
+import { createScreens } from './screens.js';
+import { loadServiceTimer, timerWidget, createServiceTimerSection } from './service-timer.js';
+import { loadThemes, resolveTheme, enrichTheme } from './theme.js';
+import { loadMedia, initFileDrop } from './media.js';
+import { resolveBackground } from './background.js';
+import { renderSlideRow, fromSongSlide, slidesHaveChords } from './slide-view.js';
+import { setLanguageStyles } from './render.js';
+import { startUpdates } from './updates.js';
+import { loadDisplay, createDisplayPanel } from './display.js';
+import { getPref, setPref } from './prefs.js';
+
+initTheme();
+initDesktopFeel();
+initErrorLog();
+initShortcuts();
+
+const $ = (id) => document.getElementById(id);
+const store = createStore({
+  tab: 'events',     // 'events' | 'songs' | 'bible' | 'media' | 'themes'
+  lang: '',
+  song: null,        // loaded song
+  live: null,        // { kind: 'song'|'verse', key, index, columns: [{ text, lang, ref }] } | null
+  black: false,
+  outputOpen: false,
+  update: null,      // a newer version of the app on worshipbeam.com, if one was found
+  serviceTimer: loadServiceTimer(), // the countdown or stopwatch shown by stage themes
+  display: loadDisplay(),  // output look: colours, font, transliteration, transition
+  media: {},             // library images by id
+  mediaList: [],         // library images, most recently used first
+  themes: {},            // themes by id
+  themeList: [],
+  settingsOpen: false,
+  timerOpen: false,   // the service timer strip in the right pane is open
+  showChords: false,     // chords above the lyrics in the slide list (control window only)
+  outputAspect: 16 / 9,  // width / height of the chosen output display
+  autoLive: true,    // clicking/arrowing to a slide or verse shows it live immediately
+});
+
+// ---------- Song list ----------
+const songs = createListbox({
+  label: 'Songs',
+  rowHeight: 30,
+  getLabel: (s) => s.title,
+  renderRow(row, s) {
+    const t = document.createElement('span');
+    t.className = 'grow';
+    t.lang = s.lang;
+    t.textContent = s.title;
+    row.append(t);
+  },
+  onSelect: (s) => loadSong(s.id),
+  onActivate: () => focusSlides(),
+});
+$('songs-body').append(songs.el);
+
+// ---------- Slides ----------
+const slides = createListbox({
+  label: 'Slides',
+  pageKeys: false,
+  renderRow(row, slide, i) {
+    const { display, showChords, song } = store.get();
+    renderSlideRow(row, fromSongSlide(slide, song?.lang ?? ''), i, display, showChords);
+  },
+  onPick: (_, i) => { if (store.get().autoLive) goLive(i); },
+  onActivate: (_, i) => goLive(i),
+});
+$('slides-body').append(slides.el);
+const songKey = createTransposeControl({ onChange: (id) => loadSong(id) });
+$('transpose-slot-songs').append(songKey.el);
+
+let songToken = 0;
+async function loadSong(id) {
+  const token = ++songToken;
+  const song = await api.getSong(id, songOptions(store, id));
+  if (token !== songToken) return;
+  store.set({ song });
+  $('slides-title').textContent = song.title;
+  $('slides-title').lang = song.lang;
+  slides.setItems(song.slides);
+  $('btn-chords').hidden = !slidesHaveChords(song.slides);
+  songKey.show(song, slidesHaveChords(song.slides));
+  if (song.slides.length) slides.select(0, { notify: false });
+  refreshLiveMarks();
+}
+
+function focusSlides() {
+  if (!slides.length) return;
+  if (slides.selectedIndex < 0) slides.select(0, { notify: false });
+  slides.focus();
+}
+
+// ---------- Search ----------
+const search = $('search');
+let searchToken = 0;
+async function runSearch() {
+  const token = ++searchToken;
+  const { lang } = store.get();
+  const hits = await api.searchSongs(search.value, lang || null);
+  if (token !== searchToken) return;
+  songs.setItems(hits);
+  $('songs-count').textContent = String(hits.length);
+}
+search.addEventListener('input', () => {
+  search.classList.remove('invalid');
+  if (store.get().tab === 'songs') runSearch();
+});
+search.addEventListener('keydown', async (e) => {
+  if (e.isComposing) return;
+  if (store.get().tab === 'songs') {
+    if (e.key === 'ArrowDown' || e.key === 'Enter') { songs.focus(); e.preventDefault(); }
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    // A reference (John 3:16) goes there; anything else is searched for as words in the verses.
+    const found = (await bible.goTo(search.value)) || (await bibleSearch.run(search.value));
+    search.classList.toggle('invalid', !found && search.value.trim() !== '');
+  } else if (e.key === 'ArrowDown') {
+    bible.focus();
+    e.preventDefault();
+  }
+});
+
+// Song language filter: options come from the library, so new languages appear automatically.
+const langSelect = createSelect({ label: 'Song language', onChange: (lang) => store.set({ lang }) });
+$('lang-select').append(langSelect.el);
+api.songLanguages().then((codes) => {
+  langSelect.setOptions([
+    { value: '', label: 'All languages' },
+    ...codes.map((code) => ({ value: code, label: languageName(code) })),
+  ]);
+  langSelect.setValue(store.get().lang);
+});
+
+runSearch();
+loadMedia(store); // the library, for backgrounds and the Media tab
+loadThemes(store);
+initFileDrop(); // register the file-drop listeners once
+
+// ---------- Live / output ----------
+function outputState() {
+  const { live, black, display, media } = store.get();
+  return {
+    columns: (live?.columns ?? []).map((c) => buildColumn(c, display.translit)),
+    widget: live?.widget ?? null,
+    background: resolveBackground(live?.bg, display, media),
+    transition: live?.transition ?? null,
+    theme: resolveTheme(live?.theme ?? null, store),
+    info: infoState(),
+    black,
+    display,
+  };
+}
+
+// What stage items (clock, service timer, next slide, title) show.
+function infoState() {
+  const { live, serviceTimer } = store.get();
+  return { title: live?.title ?? '', eventName: live?.eventName ?? '', next: live?.next ?? null, timer: timerWidget(serviceTimer) };
+}
+
+// The state for one screen: the live content, with that screen's own theme, background and content settings.
+function outputStateFor(config) {
+  const state = outputState();
+  const { themes } = store.get();
+  if (config.themeId != null && themes[config.themeId]) state.theme = enrichTheme(themes[config.themeId].theme, store);
+  if (config.bgMode === 'color') state.background = { kind: 'color', color: config.bgColor, text: state.background.text };
+  if (config.shows === 'info') {
+    state.columns = [];
+    state.widget = null;
+  }
+  return state;
+}
+
+const screens = createScreens({ store, outputStateFor });
+
+function pushOutput() {
+  if (screens.presenting()) screens.pushAll();
+}
+
+function goLive(index) {
+  const song = store.get().song;
+  if (!song || index < 0 || index >= song.slides.length) return;
+  slides.select(index, { notify: false });
+  const following = song.slides[index + 1];
+  setLive({
+    kind: 'song',
+    key: song.id,
+    index,
+    columns: [{ text: song.slides[index].text, lang: song.lang, ref: '', translit: song.slides[index].translit }],
+    title: song.title,
+    eventName: '',
+    next: following ? { lines: following.text.split('\n').map((text) => ({ text, lang: song.lang })) } : null,
+  });
+}
+
+function setLive(live) {
+  store.set({ live });
+}
+
+function step(delta) {
+  const { song, live } = store.get();
+  if (!song) return false;
+  const base = live?.kind === 'song' && live.key === song.id ? live.index + delta : Math.max(slides.selectedIndex, 0);
+  goLive(Math.max(0, Math.min(song.slides.length - 1, base)));
+}
+
+function refreshLiveMarks() {
+  const { song, live } = store.get();
+  for (let i = 0; i < slides.length; i++) {
+    slides.markRow(i, 'is-live', live?.kind === 'song' && live.key === song?.id && live.index === i);
+  }
+}
+
+let shownMaxLines = store.get().display.maxLines;
+let shownTranslit = store.get().display.translit;
+let shownFonts = JSON.stringify(store.get().display.langFonts);
+setLanguageStyles(store.get().display.langFonts);
+function rerenderSlides() {
+  const { song, display } = store.get();
+  shownTranslit = display.translit;
+  if (!song) return;
+  slides.setItems(song.slides, { keepSelection: true });
+  refreshLiveMarks();
+}
+
+store.subscribe((s, changed) => {
+  if (changed.includes('autoLive')) $('btn-autolive').setAttribute('aria-pressed', String(s.autoLive)); // also follows a settings reset
+  if (changed.includes('song')) {
+    $('btn-song-edit').disabled = !s.song;
+    $('btn-add-song-event').disabled = !s.song;
+  }
+  if (changed.includes('outputAspect')) for (const m of monitors) m.setAspect(s.outputAspect);
+  if (changed.includes('lang')) {
+    runSearch();
+  }
+  if (changed.includes('tab')) { applyTab(s.tab); renderLiveMonitor(s); } // the preview that is on screen may be the one to play a video
+  if (changed.includes('media') || changed.includes('themeList') || changed.includes('serviceTimer')) { pushOutput(); renderLiveMonitor(s); }
+  if (changed.includes('display')) {
+    setLanguageStyles(s.display.langFonts);
+    pushOutput();
+    renderLiveMonitor(s);
+    const fonts = JSON.stringify(s.display.langFonts);
+    if (fonts !== shownFonts) {
+      shownFonts = fonts;
+      rerenderSlides(); // the lists take the language's font too
+      window.dispatchEvent(new Event('language-fonts'));
+    }
+    if (s.display.translit !== shownTranslit) rerenderSlides();
+    if (s.display.maxLines !== shownMaxLines) {
+      shownMaxLines = s.display.maxLines;
+      if (s.song) loadSong(s.song.id); // long stanzas are split (or joined) differently now
+      eventsView.refreshSlides();
+    }
+  }
+  if (changed.includes('showChords')) {
+    for (const id of ['btn-chords', 'btn-chords-ev']) $(id).setAttribute('aria-pressed', String(s.showChords));
+    rerenderSlides();
+  }
+  if (changed.includes('live') || changed.includes('black') || changed.includes('outputOpen')) {
+    pushOutput();
+    refreshLiveMarks();
+    renderLiveMonitor(s);
+  }
+  if (changed.includes('black')) $('btn-black').setAttribute('aria-pressed', String(s.black));
+  if (changed.includes('outputOpen')) $('btn-output').setAttribute('aria-pressed', String(s.outputOpen));
+});
+
+// With no output open, a video item plays in the Live preview that is on screen; its buttons control that.
+const monitors = [...document.querySelectorAll('.live-monitor')].map((box, i) => createMonitor(box, {
+  playsVideoItems: () => !store.get().outputOpen && box.offsetParent !== null,
+  onVideo: (state) => reportVideo(`preview-${i}`, state),
+}));
+setVideoCommander((cmd) => { screens.sendVideo(cmd); for (const m of monitors) m.control(cmd); });
+
+function renderLiveMonitor(s) {
+  const state = {
+    columns: s.live ? s.live.columns.map((c) => buildColumn(c, s.display.translit)) : [],
+    widget: s.live?.widget ?? null,
+    background: resolveBackground(s.live?.bg, s.display, s.media),
+    transition: s.live?.transition ?? null,
+    theme: resolveTheme(s.live?.theme ?? null, store),
+    info: infoState(),
+    black: s.black,
+    display: s.display,
+  };
+  for (const m of monitors) if (m.visible()) m.render(state); // the others catch up when their tab opens
+  // One quiet line under the preview: a dot, what is live and where. Nothing live means no line at all (the
+  // preview is blank already), and whether the output is open is shown by the Output button, not repeated here.
+  for (const st of document.querySelectorAll('.live-status')) {
+    st.replaceChildren();
+    const ref = s.live?.columns[0]?.ref;
+    const text = s.black ? 'Black screen' : s.live ? `Live · ${ref || `slide ${s.live.index + 1}`}` : '';
+    st.hidden = !text;
+    if (!text) continue;
+    const dot = document.createElement('span');
+    dot.className = s.black ? 'live-dot black' : 'live-dot';
+    const label = document.createElement('span');
+    label.className = 'live-text';
+    label.textContent = text;
+    st.append(dot, label);
+  }
+}
+
+function toggleBlack() { store.set({ black: !store.get().black }); }
+function clearOutput() { store.set({ live: null }); }
+
+// ---------- Song editing ----------
+async function revealSong(id) {
+  await runSearch();
+  if (!songs.items.some((s) => s.id === id)) {
+    // Hidden by the current filter: show everything so the saved song is visible.
+    search.value = '';
+    langSelect.setValue('');
+    store.set({ lang: '' });
+    await runSearch();
+  }
+  const i = songs.items.findIndex((s) => s.id === id);
+  if (i >= 0) songs.select(i, { notify: false });
+  await loadSong(id);
+  const { live, song } = store.get();
+  if (live?.kind === 'song' && live.key === id) goLive(Math.min(live.index, song.slides.length - 1));
+}
+
+function newSong() {
+  openSongEditor({ defaultLang: store.get().lang, onSaved: revealSong });
+}
+
+function removeDeleted(id) {
+  const { live, song } = store.get();
+  if (live?.kind === 'song' && live.key === id) store.set({ live: null });
+  if (song?.id === id) {
+    store.set({ song: null });
+    $('slides-title').textContent = 'Slides';
+    $('slides-title').lang = '';
+    slides.setItems([]);
+    $('btn-chords').hidden = true;
+    songKey.show(null);
+  }
+  runSearch();
+}
+
+async function editSong() {
+  const { song } = store.get();
+  if (!song) return;
+  // The editor works on the song as stored, not as shown (which may be transposed or split).
+  openSongEditor({ song: await api.getSong(song.id), onSaved: revealSong, onDelete: confirmDeleteSong });
+}
+
+// onDeleted runs after the song is gone (the editor uses it to close itself).
+// Edit a song from somewhere else (the Events tab) without leaving that tab.
+async function editSongById(id, onChanged) {
+  const song = await api.getSong(id);
+  openSongEditor({
+    song,
+    onSaved: async () => {
+      if (store.get().song?.id === id) await loadSong(id); // keep the Songs tab in step
+      runSearch();
+      onChanged();
+    },
+    onDelete: (s, closeEditor) => confirmDeleteSong(s, () => { closeEditor(); onChanged(); }),
+  });
+}
+
+function confirmDeleteSong(target, onDeleted = () => {}) {
+  if (!target) return;
+  openModal({
+    title: 'Delete song',
+    build(body) {
+      const p = document.createElement('div');
+      p.className = 'confirm-text';
+      p.append('Delete ');
+      const name = document.createElement('strong');
+      name.lang = target.lang;
+      name.textContent = target.title;
+      p.append(name, '? This cannot be undone.');
+      body.append(p);
+    },
+    actions: [
+      { label: 'Cancel', onClick: (close) => close() },
+      {
+        label: 'Delete',
+        danger: true,
+        async onClick(close) {
+          await api.deleteSong(target.id);
+          close();
+          removeDeleted(target.id);
+          onDeleted();
+        },
+      },
+    ],
+  });
+}
+
+// Hotkeys from stanza tags (1-9, c, b ... or @x). Pressing the key again goes to the next stanza with it.
+function jumpToStanza(e) {
+  const { tab, song, live } = store.get();
+  if (tab === 'events') return eventsView.jump(e.key.toLowerCase());
+  if (tab !== 'songs' || !song) return false;
+  const key = e.key.toLowerCase();
+  const matches = song.slides.flatMap((sl, i) => (sl.key === key ? [i] : []));
+  if (!matches.length) return false;
+  const current = live?.kind === 'song' && live.key === song.id ? live.index : slides.selectedIndex;
+  goLive(matches.find((i) => i > current) ?? matches[0]);
+}
+
+
+// ---------- Wiring ----------
+$('btn-black').addEventListener('click', toggleBlack);
+$('btn-clear').addEventListener('click', clearOutput);
+$('btn-output').addEventListener('click', () => screens.toggle());
+$('btn-settings').addEventListener('click', () => showSettings({ store, versions }));
+// A newer version is shown as a small mark on the Settings button, never as a pop-up over a service.
+store.subscribe((s, changed) => {
+  if (!changed.includes('update')) return;
+  $('btn-settings').classList.toggle('has-update', !!s.update);
+  $('btn-settings').title = s.update ? `Settings. Version ${s.update.version} is available.` : 'Settings (Cmd/Ctrl+,)';
+});
+startUpdates(store);
+$('btn-song-edit').addEventListener('click', editSong);
+on('song.edit', () => {
+  const { tab, song } = store.get();
+  if (tab === 'events') return eventsView.edit();
+  return tab === 'songs' && song ? editSong() : false;
+});
+on('slide.jump', jumpToStanza);
+for (const id of ['btn-chords', 'btn-chords-ev']) {
+  $(id).addEventListener('click', () => {
+    const showChords = !store.get().showChords;
+    store.set({ showChords });
+    setPref('showChords', showChords ? '1' : '0');
+  });
+}
+if (getPref('showChords') === '1') store.set({ showChords: true });
+
+// ---------- Add the current song / verse to an event ----------
+function announce(text) {
+  for (const el of document.querySelectorAll('.add-status')) {
+    el.textContent = text;
+    el.hidden = !text;
+  }
+  if (text) setTimeout(() => announce(''), 4000);
+}
+
+function addSongToEvent() {
+  const { song } = store.get();
+  if (!song) return;
+  openEventChooser({
+    store,
+    title: 'Add song to event',
+    onChoose: async (eventId, eventName) => {
+      await api.addEventItem(eventId, { kind: 'song', song_id: song.id });
+      announce(`Added to ${eventName}`);
+    },
+  });
+}
+
+function addPassageToEvent() {
+  const cur = bible.current();
+  if (!cur.book) return;
+  openEventChooser({
+    store,
+    title: 'Add Bible passage to event',
+    // Choose between the selected verse and the whole chapter.
+    extra(body) {
+      const chapterLabel = `${cur.bookName} ${cur.chapter}`;
+      const choices = [
+        ...(cur.verse ? [{ value: 'verse', label: `${chapterLabel}:${cur.verse}` }] : []),
+        { value: 'chapter', label: `${chapterLabel} (whole chapter)` },
+      ];
+      const wrap = document.createElement('div');
+      wrap.className = 'field';
+      const label = document.createElement('label');
+      label.textContent = 'Passage';
+      let which = choices[0].value;
+      const select = createSelect({ label: 'Passage', onChange: (v) => { which = v; } });
+      select.setOptions(choices);
+      select.setValue(which);
+      wrap.append(label, select.el);
+      body.append(wrap);
+      return () => which;
+    },
+    onChoose: async (eventId, eventName, which) => {
+      const verse = which === 'verse' ? cur.verse : null;
+      await api.addEventItem(eventId, {
+        kind: 'bible',
+        translations: cur.translations,
+        book: cur.book,
+        chapter: cur.chapter,
+        verse_start: verse,
+        verse_end: verse,
+      });
+      announce(`Added to ${eventName}`);
+    },
+  });
+}
+
+on('event.add', () => {
+  const { tab } = store.get();
+  if (tab === 'songs') return addSongToEvent();
+  if (tab === 'bible') return addPassageToEvent();
+  return false;
+});
+$('btn-add-song-event').addEventListener('click', addSongToEvent);
+$('btn-add-verse-event').addEventListener('click', addPassageToEvent);
+
+// File > New Event (native menu)
+api.listen('menu:new-event', () => {
+  if (document.querySelector('.modal-backdrop')) return;
+  switchTab('events');
+  eventsView.newEvent();
+});
+
+// File > New Song (native menu)
+api.listen('menu:new-song', () => {
+  if (document.querySelector('.modal-backdrop')) return;
+  store.set({ tab: 'songs' });
+  newSong();
+});
+on('settings.open', showSettings);
+
+const stepActive = (d) => {
+  const { tab } = store.get();
+  if (tab === 'media' || tab === 'themes' || tab === 'screens') return false;
+  return tab === 'events' ? eventsView.step(d) : tab === 'songs' ? step(d) : bible.step(d);
+};
+on('slide.next', () => stepActive(1));
+on('slide.prev', () => stepActive(-1));
+for (const t of ['events', 'songs', 'bible', 'media', 'themes', 'screens']) on(`tab.${t}`, () => switchTab(t));
+on('timer.toggle', () => (store.get().tab === 'events' ? eventsView.toggleTimer() : false));
+on('item.up', () => (store.get().tab === 'events' ? eventsView.moveSelected(-1) : false));
+on('item.down', () => (store.get().tab === 'events' ? eventsView.moveSelected(1) : false));
+on('output.black', toggleBlack);
+// Cmd/Ctrl+Backspace deletes a line inside text fields, so only clear the output elsewhere.
+on('output.clear', (e) => (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement ? false : clearOutput()));
+on('output.dialog', () => screens.toggle()); // Cmd/Ctrl+O: start or stop presenting on the chosen screens
+on('search.focus', () => {
+  if (!['songs', 'bible'].includes(store.get().tab)) return false; // only these tabs have a search box
+  search.focus();
+  search.select();
+});
+on('escape', () => {
+  const { tab } = store.get();
+  const songsTab = tab === 'songs';
+  if (tab === 'screens') return false;
+  if (tab === 'events' || tab === 'media' || tab === 'themes') {
+    const view = { events: eventsView, media: mediaView, themes: themeView }[tab];
+    if (!view || view.el.contains(document.activeElement)) return false;
+    view.focus();
+    return true;
+  }
+  if (search.value) {
+    search.value = '';
+    search.classList.remove('invalid');
+    if (songsTab) runSearch();
+    return true;
+  }
+  const home = songsTab ? songs : bible;
+  if (!home.el?.contains(document.activeElement) && document.activeElement !== home.el) {
+    home.focus();
+    return true;
+  }
+  return false;
+});
+
+// Both tabs share the same width variables, set on <html>, so pane sizes stay put when switching.
+const root = document.documentElement;
+const leftWidth = () => $('pane-chapters').getBoundingClientRect().right - $('pane-books').getBoundingClientRect().left;
+const widths = {
+  '--w-list': { min: 220, max: 600, storageKey: 'w-list' },
+  '--w-slides': { min: 240, max: 700, storageKey: 'w-slides' },
+};
+initSplitter($('split-1'), { container: root, variable: '--w-list', ...widths['--w-list'] });
+initSplitter($('split-2'), { container: root, variable: '--w-slides', ...widths['--w-slides'] });
+// Height of the events list above the run sheet (Events tab).
+initSplitter($('split-rows'), {
+  container: root,
+  variable: '--h-events',
+  min: 70,
+  max: () => Math.max(120, $('pane-events').clientHeight - 200),
+  storageKey: 'h-events',
+  axis: 'y',
+});
+initSplitter($('split-t1'), { container: root, variable: '--w-list', ...widths['--w-list'] });
+initSplitter($('split-t2'), { container: root, variable: '--w-props', min: 260, max: 620, storageKey: 'w-props', invert: true });
+initSplitter($('split-m1'), { container: root, variable: '--w-list', ...widths['--w-list'] });
+initSplitter($('split-e1'), { container: root, variable: '--w-list', ...widths['--w-list'] });
+initSplitter($('split-e2'), { container: root, variable: '--w-slides', ...widths['--w-slides'] });
+initSplitter($('split-b1'), { container: root, variable: '--w-list', ...widths['--w-list'], measure: leftWidth });
+initSplitter($('split-b2'), { container: root, variable: '--w-slides', ...widths['--w-slides'] });
+
+// ---------- Service timer (right pane) ----------
+for (const slot of document.querySelectorAll('.timer-slot')) slot.append(createServiceTimerSection(store));
+
+// ---------- Display settings (right pane) ----------
+// The Events view is created later, so the panel talks to it through this holder.
+let eventsTarget = null;
+const eventsBackground = {
+  listeners: [],
+  describe: () => eventsTarget?.describe() ?? { color: '#000000', image: null, label: 'Select an item', disabled: true },
+  open: () => eventsTarget?.open(),
+  getText: () => eventsTarget?.getText() ?? resolveTheme(null, store).color,
+  setText: (hex) => eventsTarget?.setText(hex),
+  resetText: () => eventsTarget?.setText(null),
+  textDisabled: () => !eventsTarget || eventsTarget.textDisabled(),
+  canResetText: () => !!eventsTarget && eventsTarget.canResetText(),
+  getTheme: () => eventsTarget?.getTheme() ?? null,
+  setTheme: (id) => eventsTarget?.setTheme(id),
+  themeDisabled: () => !eventsTarget || eventsTarget.themeDisabled(),
+  getTransition: () => eventsTarget?.getTransition() ?? null,
+  setTransition: (t) => eventsTarget?.setTransition(t),
+  transitionDisabled: () => !eventsTarget || eventsTarget.transitionDisabled(),
+  onChange(cb) { this.listeners.push(cb); },
+};
+if (getPref('settingsOpen') === '1') store.set({ settingsOpen: true });
+if (getPref('timerOpen') === '1') store.set({ timerOpen: true });
+for (const slot of document.querySelectorAll('.settings-slot')) {
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'settings-toggle';
+  toggle.textContent = 'Display settings';
+  // On the Events tab the Background setting edits the selected run-sheet item.
+  const panel = createDisplayPanel(store, slot.closest('#events-panes') ? {
+    openThemes: () => switchTab('themes'),
+    theme: { get: eventsBackground.getTheme, set: eventsBackground.setTheme, disabled: eventsBackground.themeDisabled },
+    background: eventsBackground,
+    backgroundLabel: 'Item background',
+    itemTransition: { get: eventsBackground.getTransition, set: eventsBackground.setTransition, disabled: eventsBackground.transitionDisabled },
+    itemText: { get: eventsBackground.getText, set: eventsBackground.setText, reset: eventsBackground.resetText, disabled: eventsBackground.textDisabled, canReset: eventsBackground.canResetText },
+  } : { openThemes: () => switchTab('themes') });
+  slot.append(toggle, panel);
+  const sync = () => {
+    const open = store.get().settingsOpen;
+    toggle.setAttribute('aria-expanded', String(open));
+    panel.hidden = !open;
+  };
+  toggle.addEventListener('click', () => {
+    const open = !store.get().settingsOpen;
+    store.set({ settingsOpen: open });
+    setPref('settingsOpen', open ? '1' : '0');
+  });
+  store.subscribe((_, changed) => { if (changed.includes('settingsOpen')) sync(); });
+  sync();
+}
+
+// ---------- Tabs ----------
+const versions = await api.bibleVersions();
+const pickVersion = () => (versions.find((v) => v.lang === 'ml') ?? versions[0])?.id;
+const noBible = createNoBibleNotice(versions);
+$('bible-panes').append(noBible);
+const syncNoBible = () => { noBible.hidden = versions.length > 0; $('bible-panes').classList.toggle('no-bible', !versions.length); };
+window.addEventListener('bible-versions', syncNoBible);
+syncNoBible();
+const initialVersion = pickVersion();
+const bible = createBibleView({ store, setLive, versions, initial: initialVersion });
+const bibleSearch = createBibleSearch({
+  input: search,
+  getTranslation: () => bible.current().translations[0],
+  onPick: (hit) => bible.openVerse(hit.book, hit.chapter, hit.verse),
+});
+const versionSelect = createVersionSelect({ versions, onChange: (list) => bible.setTranslations(list), live: true });
+versionSelect.setValue(initialVersion ? [initialVersion] : []);
+$('versions-select').append(versionSelect.el);
+// A Bible was downloaded or removed: drop selections that no longer exist (the picker's options update by themselves).
+window.addEventListener('bible-versions', () => {
+  const kept = versionSelect.value.filter((id) => versions.some((v) => v.id === id));
+  const next = kept.length ? kept : [pickVersion()].filter(Boolean);
+  versionSelect.setValue(next);
+  bible.setTranslations(next);
+});
+const searchText = { songs: '', bible: '' };
+const placeholders = {
+  songs: 'Search title or lyrics',
+  bible: 'Go to a verse (John 3:16) or search words',
+};
+const TABS = ['events', 'songs', 'bible', 'media', 'themes', 'screens'];
+const VIEWS = { events: 'events-panes', songs: 'panes', bible: 'bible-panes', media: 'media-panes', themes: 'themes-panes', screens: 'screens-panes' };
+
+const bibleVersionIds = pickVersion();
+const mediaView = createMediaView({ store });
+// The theme editor is built (and its code loaded) the first time the Themes tab is opened, which keeps start-up
+// and idle memory down for the services that never touch it.
+let themeView = null;
+let themeViewLoading = null;
+function openThemeView() {
+  themeViewLoading ??= import('./theme-view.js').then((m) => { themeView = m.createThemeView({ store }); return themeView; });
+  themeViewLoading.then((view) => { if (store.get().tab === 'themes') view.activate(); });
+}
+const eventsView = createEventsView({ store, setLive, versions, defaultTranslations: bibleVersionIds ? [bibleVersionIds] : [], editSong: editSongById });
+
+function applyTab(tab) {
+  bibleSearch.close();
+  for (const t of TABS) {
+    $(`tab-${t}`).setAttribute('aria-selected', String(t === tab));
+    $(VIEWS[t]).hidden = t !== tab;
+  }
+  if (tab === 'songs' || tab === 'bible') {
+    $(`search-slot-${tab}`).append(search);
+    search.placeholder = placeholders[tab];
+    search.classList.remove('invalid');
+    search.setAttribute('aria-label', tab === 'songs' ? 'Search songs' : 'Go to Bible reference');
+    search.value = searchText[tab];
+  }
+  if (tab === 'songs') songs.focus();
+  else if (tab === 'bible') bible.activate();
+  else if (tab === 'media') mediaView.activate();
+  else if (tab === 'themes') openThemeView();
+  else if (tab === 'screens') screens.activate();
+  else eventsView.activate();
+}
+
+function switchTab(tab) {
+  const current = store.get().tab;
+  if (current === 'songs' || current === 'bible') searchText[current] = search.value;
+  store.set({ tab });
+}
+
+for (const t of TABS) $(`tab-${t}`).addEventListener('click', () => switchTab(t));
+eventsTarget = eventsView.backgroundTarget;
+eventsTarget.onChange(() => eventsBackground.listeners.forEach((f) => f()));
+eventsBackground.listeners.forEach((f) => f());
+eventsView.ready.then(() => eventsView.focus());
+
+// ---------- Auto-live option ----------
+if (getPref('autoLive') === '0') store.set({ autoLive: false });
+$('btn-autolive').setAttribute('aria-pressed', String(store.get().autoLive));
+$('btn-autolive').addEventListener('click', () => {
+  const autoLive = !store.get().autoLive;
+  store.set({ autoLive });
+  $('btn-autolive').setAttribute('aria-pressed', String(autoLive));
+  setPref('autoLive', autoLive ? '1' : '0');
+});
+
+renderLiveMonitor(store.get());

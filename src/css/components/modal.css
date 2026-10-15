@@ -1,0 +1,94 @@
+.modal-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: rgba(0, 0, 0, 0.4); }
+.modal {
+  width: 420px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+.modal-title { padding: 12px 14px 8px; font-weight: 700; font-size: 14px; }
+.modal-body { padding: 0 14px; min-height: 0; overflow: auto; }
+.modal-body .listbox { height: auto; max-height: 220px; border: 1px solid var(--border); border-radius: var(--radius); }
+.modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 12px 14px; }
+.modal-actions .btn { flex: none; white-space: nowrap; }
+
+.modal.wide { width: 760px; }
+.field { display: grid; gap: 4px; margin-bottom: 10px; }
+.field > label { color: var(--text-dim); font-size: 12px; }
+.field-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+.field .input { width: 100%; }
+.textarea {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  min-height: 240px;
+  max-height: 46vh;
+  padding: 8px;
+  resize: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--input-bg);
+  font-size: 15px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.textarea:hover { border-color: var(--text-dim); }
+.textarea:focus-visible { outline-offset: -1px; border-color: var(--focus-ring); }
+.form-hint { color: var(--text-dim); font-size: 12px; min-height: 18px; }
+.form-error { color: var(--live); min-height: 18px; }
+.confirm-text { padding: 4px 0 8px; }
+.modal-actions .btn.left-end { margin-right: auto; }
+.form-hint { line-height: 1.5; }
+
+.mode-row { display: flex; align-items: center; justify-content: space-between; margin: 2px 0 6px; }
+.mode-tabs .tab { height: 24px; }
+.cards { display: grid; gap: 8px; }
+.card { border: 1px solid var(--border); border-left: 2px solid var(--tag-custom); border-radius: var(--radius); background: var(--panel-alt); padding: 8px; }
+.card[data-kind="verse"] { border-left-color: var(--tag-verse); }
+.card[data-kind="chorus"] { border-left-color: var(--tag-chorus); }
+.card[data-kind="prechorus"] { border-left-color: var(--tag-prechorus); }
+.card[data-kind="bridge"] { border-left-color: var(--tag-bridge); }
+.card[data-kind="tag"] { border-left-color: var(--tag-tag); }
+.card[data-kind="ends"] { border-left-color: var(--tag-ends); }
+.card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+.card-head .select-btn { min-width: 110px; }
+.card-number { min-width: 12px; color: var(--tag-verse); font-weight: 700; }
+.card-custom { width: 150px; }
+.card-keywrap { display: inline-flex; align-items: center; gap: 4px; }
+.input.card-key { width: 34px; text-align: center; padding: 0; }
+.card-tools { display: flex; gap: 4px; margin-left: auto; }
+.card .textarea { min-height: 0; max-height: 30vh; overflow: auto; }
+.card-foot { display: flex; gap: 6px; margin-top: 6px; }
+.card-tl { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); display: grid; gap: 6px; }
+.tl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tl-auto { white-space: pre-wrap; color: var(--text-dim); font-size: 13px; }
+.add-bar { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.add-bar .select-btn { min-width: 96px; height: 22px; }
+.text-view .textarea { min-height: 280px; }
+.popover {
+  position: fixed;
+  z-index: 150;
+  display: grid;
+  gap: 8px;
+  width: 220px;
+  padding: 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+.popover .select-btn { width: 100%; }
+.popover-title { font-weight: 500; }
+.chord-preview { font-weight: 700; font-size: 16px; color: var(--accent); }
+.popover-actions { display: flex; justify-content: flex-end; gap: 6px; }
+
+.reset-row { display: grid; gap: 6px; justify-items: start; margin-bottom: 8px; }
+.reset-row .form-section { margin: 6px 0 0; }
+
+.bible-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; min-height: 22px; }
+.bible-actions .btn[hidden] { display: none; }
+.bible-abbr { font-weight: 700; }

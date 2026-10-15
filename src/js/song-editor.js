@@ -1,0 +1,433 @@
+import * as api from './api.js';
+import { openModal } from './components/modal.js';
+import { createSelect } from './components/select.js';
+import { canTransliterate, autoTransliterate } from './columns.js';
+import { on } from './shortcuts.js';
+import { placePopup } from './components/popup.js';
+import { tagKind } from './slide-view.js';
+import { el, button, field, input, textarea, errorLine } from './components/form.js';
+import { createLanguageSelect } from './components/language-select.js';
+
+
+// Stanza types. `label` is what is stored ("Verse" is numbered automatically by the backend).
+const KINDS = [
+  ['verse', 'Verse', 'Verse'],
+  ['chorus', 'Chorus', 'Chorus'],
+  ['prechorus', 'Pre-chorus', 'Pre-Chorus'],
+  ['bridge', 'Bridge', 'Bridge'],
+  ['tag', 'Tag', 'Tag'],
+  ['intro', 'Intro', 'Intro'],
+  ['outro', 'Outro', 'Outro'],
+  ['ending', 'Ending', 'Ending'],
+  ['custom', 'Custom', null],
+  ['none', 'No label', null],
+];
+const DEFAULT_KEYS = { chorus: 'c', prechorus: 'p', bridge: 'b', tag: 't', intro: 'i', outro: 'o', ending: 'e' };
+
+function kindOfLabel(label) {
+  if (!label) return { kind: 'none', custom: '' };
+  const l = label.toLowerCase();
+  if (/^verse( \d+)?$/.test(l)) return { kind: 'verse', custom: '' };
+  if (l === 'pre-chorus' || l === 'prechorus') return { kind: 'prechorus', custom: '' };
+  const hit = KINDS.find(([k]) => k === l);
+  return hit && hit[0] !== 'custom' && hit[0] !== 'none' ? { kind: hit[0], custom: '' } : { kind: 'custom', custom: label };
+}
+
+const ROOTS = ['C', 'C#', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+const QUALITIES = [['', 'Major'], ['m', 'Minor'], ['7', '7'], ['m7', 'Minor 7'], ['maj7', 'Major 7'], ['sus4', 'Sus 4'], ['sus2', 'Sus 2'], ['6', '6'], ['add9', 'Add 9'], ['dim', 'Diminished'], ['aug', 'Augmented']];
+
+// Small popover with root + chord type pickers; inserts "[Am7]" at the caret of `ta`.
+function openChordPicker(anchor, ta) {
+  const start = ta.selectionStart;
+  const end = ta.selectionEnd;
+  const pop = el('div', 'popover');
+  let root = 'C';
+  let quality = '';
+  const preview = el('div', 'chord-preview');
+  const show = () => { preview.textContent = `[${root}${quality}]`; };
+  const rootSel = createSelect({ label: 'Chord root', onChange: (v) => { root = v; show(); } });
+  rootSel.setOptions(ROOTS.map((r) => ({ value: r, label: r })));
+  rootSel.setValue(root);
+  const qualSel = createSelect({ label: 'Chord type', onChange: (v) => { quality = v; show(); } });
+  qualSel.setOptions(QUALITIES.map(([v, l]) => ({ value: v, label: l })));
+  qualSel.setValue(quality);
+  show();
+  let off = () => {};
+  const close = () => {
+    off();
+    document.removeEventListener('mousedown', outside, true);
+    pop.remove();
+    ta.focus();
+  };
+  function outside(e) { if (!pop.contains(e.target) && !e.target.closest('.select-popup') && e.target !== anchor) close(); }
+  const insert = () => {
+    ta.setRangeText(`[${root}${quality}]`, start, end, 'end');
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    close();
+  };
+  pop.append(
+    el('div', 'popover-title', 'Insert chord at the cursor'),
+    rootSel.el,
+    qualSel.el,
+    preview,
+    (() => {
+      const row = el('div', 'popover-actions');
+      row.append(button('Cancel', 'btn small', close), button('Insert', 'btn small primary', insert));
+      return row;
+    })(),
+  );
+  document.body.append(pop);
+  placePopup(pop, anchor);
+  document.addEventListener('mousedown', outside, true);
+  off = on('escape', () => { close(); return true; });
+  pop.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.target.closest('.select-btn')) { e.preventDefault(); insert(); }
+  });
+  rootSel.el.focus();
+}
+
+// Add (song = null) or edit a song. onSaved(id) runs after a successful save.
+// onDelete(song, closeEditor) lets the caller confirm and delete; it calls closeEditor once the song is gone.
+export async function openSongEditor({ song = null, defaultLang = '', onSaved, onDelete = null }) {
+  const existing = await api.songLanguages();
+  let lang = song?.lang ?? (defaultLang || existing[0] || 'ml');
+  let dirty = false;
+  let armed = false;
+  let mode = 'cards'; // 'cards' | 'text'
+  let closeDialog = () => {};
+  const cards = [];
+
+  const title = input('song-title', song?.title, 'Song title');
+  const author = input('song-author', song?.author);
+  const key = input('song-key', song?.key, 'e.g. G');
+  const langSelect = createLanguageSelect({
+    label: 'Language',
+    value: lang,
+    existing,
+    onChange: (v) => { lang = v; applyLang(); markDirty(); },
+  });
+
+  const note = el('div', 'form-hint');
+  const error = errorLine();
+  const cardsBox = el('div', 'cards');
+  const addBar = el('div', 'add-bar');
+  const textArea = textarea('text-mode', '');
+  textArea.id = 'song-text';
+  textArea.setAttribute('aria-label', 'Song text');
+  const textHint = el(
+    'div', 'form-hint',
+    'Start a slide with #Verse 1, #Chorus or #Bridge @b to label it (@x sets the hotkey). ' +
+    'Chords go inline like [C]word. Lines starting with ~ are a transliteration. Separate slides with a blank line.',
+  );
+  const textView = el('div', 'text-view');
+  textView.append(textArea, textHint);
+  textView.hidden = true;
+  const cardsView = el('div', 'cards-view');
+  cardsView.append(cardsBox, addBar);
+
+  function markDirty() {
+    dirty = true;
+    armed = false;
+    note.textContent = '';
+  }
+  for (const e of [title, author, key]) e.addEventListener('input', markDirty);
+  textArea.addEventListener('input', markDirty);
+
+  function applyLang() {
+    textArea.lang = lang;
+    for (const c of cards) { c.lyrics.lang = lang; c.tlText.lang = 'en'; if (c.tlOpen) refreshAuto(c); }
+  }
+
+  // ----- cards -----
+  const labelOf = (c) => KINDS.find(([k]) => k === c.kind)?.[2] ?? (c.kind === 'custom' ? c.custom.trim() || null : null);
+  const stanzas = () => cards.map((c) => ({ label: labelOf(c), key: c.hotkey.value.trim() || null, lyrics: c.lyrics.value, translit: c.tlText.value || null }));
+
+  function renumber() {
+    let verse = 0;
+    cards.forEach((c, i) => {
+      if (c.kind === 'verse') verse++;
+      c.number.textContent = c.kind === 'verse' ? String(verse) : '';
+      c.el.dataset.kind = tagKind(labelOf(c) ?? 'custom');
+      c.hotkey.placeholder = (c.kind === 'verse' ? (verse <= 9 ? String(verse) : '') : DEFAULT_KEYS[c.kind] ?? '');
+      c.custom.hidden = c.kind !== 'custom';
+      c.up.disabled = i === 0;
+      c.down.disabled = i === cards.length - 1;
+    });
+  }
+
+  function layout() {
+    cardsBox.replaceChildren(...cards.map((c) => c.el));
+    renumber();
+  }
+
+  const fitRows = (ta) => { ta.rows = Math.max(3, Math.min(14, ta.value.split('\n').length + 1)); };
+
+  async function refreshAuto(c) {
+    if (!canTransliterate(lang)) {
+      c.tlAuto.textContent = "Automatic transliteration isn't available for this language. Type the Latin spelling below.";
+      c.tlCopy.disabled = true;
+      return;
+    }
+    const slides = await api.previewSlides(c.lyrics.value.replace(/\n[ \t]*\n/g, '\n'));
+    const latin = slides.map((s) => s.text).join('\n').split('\n').filter(Boolean).map((l) => autoTransliterate(l, lang)).join('\n');
+    c.tlAuto.textContent = latin || 'Type the lyrics above to see the automatic transliteration.';
+    c.tlCopy.disabled = !latin;
+    c.autoText = latin;
+  }
+
+  function makeCard(init = {}) {
+    const c = { kind: init.kind ?? 'verse', tlOpen: !!init.translit, autoText: '' };
+    c.el = el('div', 'card');
+
+    const kindSel = createSelect({ label: 'Slide type', onChange: (v) => { c.kind = v; markDirty(); renumber(); if (v === 'custom') c.custom.focus(); } });
+    kindSel.setOptions(KINDS.map(([value, label]) => ({ value, label })));
+    kindSel.setValue(c.kind);
+    c.number = el('span', 'card-number');
+    c.custom = input('', init.custom ?? '', 'Name, e.g. Interlude');
+    c.custom.classList.add('card-custom');
+    c.custom.setAttribute('aria-label', 'Slide name');
+    c.hotkey = el('input', 'input card-key');
+    c.hotkey.maxLength = 1;
+    c.hotkey.value = init.key ?? '';
+    c.hotkey.autocomplete = 'off';
+    c.hotkey.setAttribute('aria-label', 'Hotkey: press this key to show this slide');
+    c.hotkey.title = 'Hotkey: press this key to show this slide';
+    const keyWrap = el('label', 'card-keywrap');
+    keyWrap.append(el('span', 'hint', 'Key'), c.hotkey);
+
+    const tools = el('div', 'card-tools');
+    c.up = button('Up', 'btn small', () => move(c, -1));
+    c.down = button('Down', 'btn small', () => move(c, 1));
+    tools.append(c.up, c.down, button('Duplicate', 'btn small', () => duplicate(c)), button('Remove', 'btn small', () => remove(c)));
+    const head = el('div', 'card-head');
+    head.append(kindSel.el, c.number, c.custom, keyWrap, tools);
+
+    c.lyrics = textarea('card-lyrics', init.lyrics);
+    c.lyrics.lang = lang;
+    c.lyrics.setAttribute('aria-label', 'Lyrics of this slide');
+    c.lyrics.placeholder = 'Type or paste the lyrics. Pasting a whole song splits it into slides.';
+    fitRows(c.lyrics);
+
+    const foot = el('div', 'card-foot');
+    const chordBtn = button('Add chord', 'btn small', () => openChordPicker(chordBtn, c.lyrics), 'Insert a chord at the cursor');
+    c.tlToggle = button('Transliteration', 'btn small', () => toggleTl(c));
+    c.tlToggle.setAttribute('aria-expanded', 'false');
+    foot.append(chordBtn, c.tlToggle);
+
+    c.tl = el('div', 'card-tl');
+    c.tlAuto = el('div', 'tl-auto');
+    c.tlCopy = button('Edit this', 'btn small', () => {
+      c.tlText.value = c.autoText;
+      fitRows(c.tlText);
+      markDirty();
+      c.tlText.focus();
+    }, 'Copy the automatic transliteration into the box so you can correct it');
+    c.tlText = textarea('card-translit', init.translit);
+    c.tlText.lang = 'en';
+    c.tlText.setAttribute('aria-label', 'Your transliteration of this slide');
+    c.tlText.placeholder = 'Leave empty to use the automatic transliteration, or type your own.';
+    const tlHead = el('div', 'tl-head');
+    tlHead.append(el('span', 'hint', 'Automatic (used when the box below is empty)'), c.tlCopy);
+    c.tl.append(tlHead, c.tlAuto, c.tlText);
+    c.tl.hidden = true;
+
+    c.el.append(head, c.lyrics, foot, c.tl);
+
+    for (const t of [c.lyrics, c.tlText, c.custom, c.hotkey]) t.addEventListener('input', markDirty);
+    c.lyrics.addEventListener('input', () => fitRows(c.lyrics));
+    c.tlText.addEventListener('input', () => fitRows(c.tlText));
+    c.lyrics.addEventListener('change', () => { if (c.tlOpen) refreshAuto(c); }); // fires when leaving the box
+    c.lyrics.addEventListener('paste', (e) => {
+      const text = e.clipboardData?.getData('text') ?? '';
+      if (!/\n[ \t]*\n/.test(text.replace(/\r\n/g, '\n'))) return;
+      e.preventDefault();
+      pasteSong(c, text);
+    });
+    if (c.tlOpen) openTl(c);
+    return c;
+  }
+
+  function openTl(c) {
+    c.tlOpen = true;
+    c.tl.hidden = false;
+    c.tlToggle.setAttribute('aria-expanded', 'true');
+    fitRows(c.tlText);
+    refreshAuto(c);
+  }
+  function toggleTl(c) {
+    if (c.tlOpen) {
+      c.tlOpen = false;
+      c.tl.hidden = true;
+      c.tlToggle.setAttribute('aria-expanded', 'false');
+    } else {
+      openTl(c);
+    }
+  }
+
+  function addCard(init, after = null) {
+    const c = makeCard(init);
+    const at = after ? cards.indexOf(after) + 1 : cards.length;
+    cards.splice(at, 0, c);
+    layout();
+    markDirty();
+    return c;
+  }
+  function move(c, d) {
+    const i = cards.indexOf(c);
+    cards.splice(i, 1);
+    cards.splice(i + d, 0, c);
+    layout();
+    markDirty();
+    c.lyrics.focus();
+  }
+  function duplicate(c) {
+    const copy = addCard({ kind: c.kind, custom: c.custom.value, key: '', lyrics: c.lyrics.value, translit: c.tlText.value }, c);
+    copy.lyrics.focus();
+  }
+  function remove(c) {
+    const i = cards.indexOf(c);
+    cards.splice(i, 1);
+    if (!cards.length) cards.push(makeCard());
+    layout();
+    markDirty();
+    (cards[Math.min(i, cards.length - 1)]).lyrics.focus();
+  }
+
+  function cardsFromSlides(slides) {
+    cards.length = 0;
+    for (const s of slides) {
+      const { kind, custom } = kindOfLabel(s.label);
+      cards.push(makeCard({ kind, custom, key: s.custom_key ?? '', lyrics: s.raw, translit: s.translit ?? '' }));
+    }
+    if (!cards.length) cards.push(makeCard());
+    layout();
+  }
+
+  // Pasting several paragraphs (or text with # tags) fills the card and adds one new card per slide.
+  async function pasteSong(c, text) {
+    const slides = await api.previewSlides(text);
+    if (!slides.length) return;
+    const made = slides.map((s) => {
+      const parsed = s.label ? kindOfLabel(s.label) : { kind: 'verse', custom: '' };
+      return { ...parsed, key: s.custom_key ?? '', lyrics: s.raw, translit: s.translit ?? '' };
+    });
+    const empty = !c.lyrics.value.trim();
+    let after = c;
+    made.forEach((init, i) => {
+      if (i === 0 && empty) {
+        c.lyrics.value = init.lyrics;
+        fitRows(c.lyrics);
+        c.tlText.value = init.translit;
+        if (init.translit) openTl(c);
+      } else {
+        after = addCard(init, after);
+      }
+    });
+    markDirty();
+    note.textContent = `Split into ${slides.length} slides. Check the types and move them around if needed.`;
+  }
+
+  // ----- add bar -----
+  const moreSel = createSelect({
+    label: 'Add another kind of slide',
+    placeholder: 'More',
+    onChange: (v) => { moreSel.setValue(''); addAndFocus(v); },
+  });
+  moreSel.setOptions(KINDS.filter(([k]) => !['verse', 'chorus', 'bridge'].includes(k)).map(([value, label]) => ({ value, label: value === 'none' ? 'Unlabelled slide' : label })));
+  const addAndFocus = (kind) => {
+    const c = addCard({ kind });
+    (kind === 'custom' ? c.custom : c.lyrics).focus();
+    c.el.scrollIntoView({ block: 'nearest' });
+  };
+  addBar.append(
+    el('span', 'hint', 'Add slide:'),
+    button('Verse', 'btn small', () => addAndFocus('verse')),
+    button('Chorus', 'btn small', () => addAndFocus('chorus')),
+    button('Bridge', 'btn small', () => addAndFocus('bridge')),
+    moreSel.el,
+  );
+
+  // ----- view switch (slides <-> plain text) -----
+  const tabs = el('div', 'tabs mode-tabs');
+  tabs.setAttribute('role', 'tablist');
+  const tabCards = button('Slides', 'tab', () => setMode('cards'));
+  const tabText = button('Text', 'tab', () => setMode('text'), 'Edit the whole song as plain text');
+  for (const t of [tabCards, tabText]) t.setAttribute('role', 'tab');
+  tabs.append(tabCards, tabText);
+
+  async function setMode(next) {
+    if (next === mode) return;
+    error.textContent = '';
+    if (next === 'text') textArea.value = await api.composeBody(stanzas());
+    else cardsFromSlides(await api.previewSlides(textArea.value));
+    mode = next;
+    cardsView.hidden = next !== 'cards';
+    textView.hidden = next !== 'text';
+    tabCards.setAttribute('aria-selected', String(next === 'cards'));
+    tabText.setAttribute('aria-selected', String(next === 'text'));
+    (next === 'text' ? textArea : cards[0].lyrics).focus();
+  }
+
+  // ----- initial content -----
+  if (song) cardsFromSlides(song.slides);
+  else cards.push(makeCard());
+  layout();
+  textArea.lang = lang;
+  tabCards.setAttribute('aria-selected', 'true');
+  tabText.setAttribute('aria-selected', 'false');
+
+  async function save(close) {
+    error.textContent = '';
+    if (!title.value.trim()) { error.textContent = 'Give the song a title.'; title.focus(); return; }
+    const hasLyrics = mode === 'text' ? textArea.value.trim() : cards.some((c) => c.lyrics.value.trim());
+    if (!hasLyrics) {
+      error.textContent = 'Add some lyrics.';
+      (mode === 'text' ? textArea : cards[0].lyrics).focus();
+      return;
+    }
+    const payload = { title: title.value, lang, author: author.value, key: key.value };
+    if (mode === 'text') payload.body = textArea.value;
+    else payload.stanzas = stanzas();
+    try {
+      const id = song ? song.id : await api.createSong(payload);
+      if (song) await api.updateSong(song.id, payload);
+      dirty = false;
+      close();
+      onSaved(id);
+    } catch (e) {
+      error.textContent = String(e);
+    }
+  }
+
+  closeDialog = openModal({
+    title: song ? 'Edit song' : 'New song',
+    wide: true,
+    // Escape or a backdrop click with unsaved changes needs a second press.
+    canClose() {
+      if (!dirty || armed) return true;
+      armed = true;
+      note.textContent = 'Unsaved changes. Press Escape again to discard them.';
+      return false;
+    },
+    build(bodyEl) {
+      const row = el('div', 'field-row');
+      const langWrap = el('div', 'field');
+      langWrap.append(el('label', '', 'Language'), langSelect.el);
+      row.append(langWrap, field('Author', 'song-author', author), field('Musical key', 'song-key', key));
+      const modeRow = el('div', 'mode-row');
+      modeRow.append(el('span', 'hint', 'Lyrics'), tabs);
+      bodyEl.append(field('Title', 'song-title', title), row, modeRow, cardsView, textView, note, error);
+      bodyEl.addEventListener('keydown', (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); save(closeDialog); }
+      });
+      title.focus();
+    },
+    actions: [
+      ...(song && onDelete
+        ? [{ label: 'Delete', danger: true, left: true, onClick: () => onDelete(song, () => { dirty = false; closeDialog(); }) }]
+        : []),
+      { label: 'Cancel', onClick: (close) => close() },
+      { label: 'Save', primary: true, onClick: save },
+    ],
+  });
+}

@@ -1,0 +1,60 @@
+// Icons from Lucide (https://lucide.dev, ISC license, see vendor/lucide/LICENSE), copied in as plain shapes so
+// the app needs no icon package and no network. Add an icon by copying its shapes from lucide.dev.
+// icon(name) returns an <svg> that takes its colour from the surrounding text (currentColor).
+const SHAPES = {
+  play: [['path', { d: 'M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z' }]],
+  pause: [['rect', { x: 14, y: 3, width: 5, height: 18, rx: 1 }], ['rect', { x: 5, y: 3, width: 5, height: 18, rx: 1 }]],
+  'volume-2': [
+    ['path', { d: 'M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z' }],
+    ['path', { d: 'M16 9a5 5 0 0 1 0 6' }],
+    ['path', { d: 'M19.364 18.364a9 9 0 0 0 0-12.728' }],
+  ],
+  'volume-1': [
+    ['path', { d: 'M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z' }],
+    ['path', { d: 'M16 9a5 5 0 0 1 0 6' }],
+  ],
+  'volume-x': [
+    ['path', { d: 'M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298z' }],
+    ['path', { d: 'm16.5 14.5 5-5' }],
+    ['path', { d: 'm16.5 9.5 5 5' }],
+  ],
+  repeat: [['path', { d: 'm17 2 4 4-4 4' }], ['path', { d: 'M3 11v-1a4 4 0 0 1 4-4h14' }], ['path', { d: 'm7 22-4-4 4-4' }], ['path', { d: 'M21 13v1a4 4 0 0 1-4 4H3' }]],
+  'layout-grid': [['rect', { width: 7, height: 7, x: 3, y: 3, rx: 1 }], ['rect', { width: 7, height: 7, x: 14, y: 3, rx: 1 }], ['rect', { width: 7, height: 7, x: 14, y: 14, rx: 1 }], ['rect', { width: 7, height: 7, x: 3, y: 14, rx: 1 }]],
+  list: [['path', { d: 'M3 5h.01' }], ['path', { d: 'M3 12h.01' }], ['path', { d: 'M3 19h.01' }], ['path', { d: 'M8 5h13' }], ['path', { d: 'M8 12h13' }], ['path', { d: 'M8 19h13' }]],
+  // Drawn for the theme editor in the same style (24-pixel grid, 2-pixel round strokes).
+  eye: [['path', { d: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z' }], ['circle', { cx: 12, cy: 12, r: 3 }]],
+  'eye-off': [['path', { d: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z' }], ['path', { d: 'M3 3l18 18' }]],
+  lock: [['rect', { x: 5, y: 11, width: 14, height: 10, rx: 2 }], ['path', { d: 'M8 11V7a4 4 0 0 1 8 0v4' }]],
+  unlock: [['rect', { x: 5, y: 11, width: 14, height: 10, rx: 2 }], ['path', { d: 'M8 11V7a4 4 0 0 1 7.5-2' }]],
+  type: [['path', { d: 'M4 7V5h16v2' }], ['path', { d: 'M12 5v14' }], ['path', { d: 'M9 19h6' }]],
+  heading: [['path', { d: 'M6 4v16' }], ['path', { d: 'M18 4v16' }], ['path', { d: 'M6 12h12' }]],
+  image: [['rect', { x: 3, y: 3, width: 18, height: 18, rx: 2 }], ['circle', { cx: 9, cy: 9, r: 1.5 }], ['path', { d: 'm21 15-4-4-9 9' }]],
+  square: [['rect', { x: 4, y: 4, width: 16, height: 16, rx: 2 }]],
+  circle: [['circle', { cx: 12, cy: 12, r: 9 }]],
+  triangle: [['path', { d: 'M12 4l9 16H3z' }]],
+  minus: [['path', { d: 'M4 12h16' }]],
+  'arrow-right': [['path', { d: 'M4 12h16' }], ['path', { d: 'm14 6 6 6-6 6' }]],
+  folder: [['path', { d: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' }]],
+  clock: [['circle', { cx: 12, cy: 12, r: 9 }], ['path', { d: 'M12 7v5l3 2' }]],
+  timer: [['circle', { cx: 12, cy: 13, r: 8 }], ['path', { d: 'M12 9v4l2 2' }], ['path', { d: 'M9 2h6' }]],
+  'skip-forward': [['path', { d: 'm5 4 10 8-10 8z' }], ['path', { d: 'M19 5v14' }]],
+  book: [['path', { d: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20' }], ['path', { d: 'M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z' }]],
+  languages: [['path', { d: 'm5 8 6 6' }], ['path', { d: 'm4 14 6-6 2-3' }], ['path', { d: 'M2 5h12' }], ['path', { d: 'M7 2h1' }], ['path', { d: 'm22 22-5-10-5 10' }], ['path', { d: 'M14 18h6' }]],
+  'chevron-right': [['path', { d: 'm9 6 6 6-6 6' }]],
+  'chevron-down': [['path', { d: 'm6 9 6 6 6-6' }]],
+  music: [['path', { d: 'M9 18V5l12-2v13' }], ['circle', { cx: 6, cy: 18, r: 3 }], ['circle', { cx: 18, cy: 16, r: 3 }]],
+};
+
+const NS = 'http://www.w3.org/2000/svg';
+
+export function icon(name, size = 16) {
+  const svg = document.createElementNS(NS, 'svg');
+  for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(k, v);
+  svg.classList.add('icon');
+  for (const [tag, attrs] of SHAPES[name] ?? []) {
+    const shape = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) shape.setAttribute(k, v);
+    svg.append(shape);
+  }
+  return svg;
+}

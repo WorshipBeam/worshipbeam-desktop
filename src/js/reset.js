@@ -1,0 +1,32 @@
+import * as api from './api.js';
+import { DEFAULT_DISPLAY, updateDisplay } from './display.js';
+import { loadThemes } from './theme.js';
+import { setThemePref } from './desktop.js';
+import { removePref } from './prefs.js';
+
+// Settings kept in this window's own storage. "Reset settings" clears exactly these. Songs, the Bible, events,
+// run sheets and the media library live elsewhere and are never touched here.
+const PREFERENCE_KEYS = [
+  'display',      // default background, transitions, default theme
+  'autoLive', 'showChords', 'settingsOpen', 'timerOpen',
+  'w-list', 'w-slides', 'w-props', 'h-events', // pane sizes
+  'lastEvent', 'customLangs', 'fontLangs',
+  'updateCheck', 'lastUpdateCheck', 'updateInfo', // the update check
+  'theme',        // light / dark mode
+];
+const SIZE_VARIABLES = ['--w-list', '--w-slides', '--w-props', '--h-events'];
+
+// Back to the original themes; the default theme choice is cleared because theme numbers are reused.
+export async function resetThemes(store) {
+  await api.resetThemes();
+  updateDisplay(store, { themeId: null });
+  await loadThemes(store);
+}
+
+// Puts the display and layout preferences back to how the app first starts, without reloading the window.
+export function resetSettings(store) {
+  for (const key of PREFERENCE_KEYS) removePref(key); // if storage is unavailable the in-memory reset below still applies
+  for (const name of SIZE_VARIABLES) document.documentElement.style.removeProperty(name);
+  setThemePref('system');
+  store.set({ display: { ...DEFAULT_DISPLAY }, autoLive: true, showChords: false, settingsOpen: false, timerOpen: false });
+}

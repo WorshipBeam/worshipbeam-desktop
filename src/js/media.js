@@ -1,0 +1,143 @@
+import * as api from './api.js';
+
+export const mediaUrl = (m) => api.convertFileSrc(m.path);
+// Thumbnail for lists; an image can stand in for its own thumbnail, a video cannot.
+export const thumbUrl = (m) => (m.thumb ? api.convertFileSrc(m.thumb) : m.kind === 'image' ? mediaUrl(m) : '');
+
+export const formatBytes = (n) => (n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+export const describeMedia = (m) => `${m.kind === 'video' ? 'Video · ' : m.kind === 'audio' ? 'Audio · ' : ''}${formatBytes(m.bytes)}`;
+
+const LARGE_VIDEO = 300 * 1024 * 1024;
+const EXTENSIONS = {
+  image: ['png', 'jpg', 'jpeg', 'webp', 'gif'],
+  video: ['mp4', 'm4v', 'mov', 'webm'],
+  audio: ['mp3', 'm4a', 'wav', 'ogg', 'oga', 'flac'],
+};
+
+// Reloads the library into the store (most recently used first).
+export async function loadMedia(store) {
+  const list = await api.listMedia();
+  store.set({ mediaList: list, media: Object.fromEntries(list.map((m) => [m.id, m])) });
+  return list;
+}
+
+// ----- thumbnails, made from the copy in the library (the asset route allows reading it back) -----
+const withTimeout = (promise, ms = 20000) =>
+  Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timed out')), ms))]);
+
+const once = (target, ok) =>
+  new Promise((resolve, reject) => {
+    target.addEventListener(ok, () => resolve(), { once: true });
+    target.addEventListener('error', () => reject(new Error('cannot be loaded')), { once: true });
+  });
+
+function toJpeg(source, width, height) {
+  const scale = Math.min(1, 320 / width);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('thumbnail failed'))), 'image/jpeg', 0.8));
+}
+
+async function imageThumb(url) {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.src = url;
+  await img.decode();
+  return toJpeg(img, img.naturalWidth, img.naturalHeight);
+}
+
+// Also proves the system video player can decode the file; a video it cannot play is of no use as a background.
+async function videoThumb(url) {
+  const v = document.createElement('video');
+  v.crossOrigin = 'anonymous';
+  v.muted = true;
+  v.preload = 'auto';
+  v.playsInline = true;
+  v.src = url;
+  try {
+    await once(v, 'loadeddata');
+    v.currentTime = Math.min(1, (v.duration || 2) / 2);
+    await once(v, 'seeked');
+    return await toJpeg(v, v.videoWidth, v.videoHeight);
+  } finally {
+    v.removeAttribute('src');
+    v.load(); // release the decoder
+  }
+}
+
+// Proves the system can decode the audio file; one it cannot play is of no use in a run sheet.
+async function audioCheck(url) {
+  const a = new Audio();
+  a.preload = 'metadata';
+  a.src = url;
+  try {
+    await once(a, 'loadedmetadata');
+  } finally {
+    a.removeAttribute('src');
+    a.load();
+  }
+}
+
+// Imports files by path. Returns the items that worked; problems and notes go to `onNote` as text.
+export async function importFromPaths(paths, store, onNote) {
+  const done = [];
+  for (const outcome of await api.importMediaPaths(paths)) {
+    if (outcome.error) { onNote(outcome.error); continue; }
+    const item = outcome.item;
+    try {
+      const url = api.convertFileSrc(item.path);
+      if (item.kind === 'audio') {
+        await withTimeout(audioCheck(url)); // no thumbnail for audio
+      } else {
+        const blob = await withTimeout(item.kind === 'video' ? videoThumb(url) : imageThumb(url));
+        await api.saveMediaThumb(item.id, new Uint8Array(await blob.arrayBuffer()));
+      }
+      done.push(item);
+      if (item.kind === 'video' && item.bytes > LARGE_VIDEO) onNote(`"${item.name}" is large (${formatBytes(item.bytes)}). Smaller videos play more smoothly.`);
+    } catch {
+      await api.deleteMedia(item.id);
+      onNote(item.kind === 'video'
+        ? `"${item.name}" cannot be played by this app. Try an H.264 MP4 video.`
+        : item.kind === 'audio'
+          ? `"${item.name}" cannot be played by this app. Try an MP3 or M4A file.`
+          : `"${item.name}" is not an image this app can read.`);
+    }
+  }
+  await loadMedia(store);
+  return done;
+}
+
+// System file chooser. Resolves with the chosen paths (an empty list if cancelled).
+export async function pickMediaFiles(kinds = ['image', 'video', 'audio']) {
+  const names = { image: 'Images', video: 'Videos', audio: 'Audio' };
+  const filters = [{ name: kinds.map((k) => names[k]).join(', '), extensions: kinds.flatMap((k) => EXTENSIONS[k]) }];
+  const picked = await api.chooseFiles({ multiple: true, filters });
+  return picked ? [].concat(picked) : [];
+}
+
+// ----- dropping files onto the window -----
+// Whoever is on top of the stack gets the dropped paths (the Media tab, or an open background picker).
+// A handler returns false to pass the drop on.
+const dropHandlers = [];
+export function pushDropHandler(fn) {
+  dropHandlers.push(fn);
+  return () => {
+    const i = dropHandlers.indexOf(fn);
+    if (i >= 0) dropHandlers.splice(i, 1);
+  };
+}
+
+export function initFileDrop() {
+  const mark = (on) => document.body.classList.toggle('dragging-files', on && dropHandlers.length > 0);
+  api.listen('tauri://drag-enter', () => mark(true));
+  api.listen('tauri://drag-leave', () => mark(false));
+  api.listen('tauri://drag-drop', (e) => {
+    mark(false);
+    const paths = e.payload?.paths ?? [];
+    for (let i = dropHandlers.length - 1; paths.length && i >= 0; i--) {
+      if (dropHandlers[i](paths) !== false) return;
+    }
+  });
+}

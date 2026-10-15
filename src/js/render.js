@@ -1,0 +1,715 @@
+// Shared by the control window's live monitor and the output window. No imports, so the output
+// window stays tiny. A column is { lines: [{ text, lang, tl? }], ref } (see columns.js).
+const FONTS = {
+  sans: '"Inter", "Noto Sans Malayalam", "Noto Sans Tamil", sans-serif',
+};
+
+// A font setting is "sans" (the bundled default) or the name of an installed font. An installed font is tried first;
+// whatever it cannot draw (a script it lacks) falls back to the bundled fonts, and then to the system. ("serif" was
+// once a second bundled font; a theme saved with it simply uses the default now.)
+export function fontStack(name) {
+  if (!name || name === 'sans' || name === 'serif') return FONTS.sans;
+  return `"${String(name).replace(/["\\]/g, '')}", ${FONTS.sans}`;
+}
+
+// Per-language text styles from the Fonts page: { ml: { font, weight, line_height, scale } }. A line in that
+// language gets them instead of the theme's font and spacing.
+let languageStyles = {};
+export function setLanguageStyles(map) {
+  languageStyles = map ?? {};
+}
+export const languageStylesKey = () => JSON.stringify(languageStyles);
+
+// Used when no theme is given (matches the "Default" theme).
+// A complete layer with the same defaults as the backend's.
+export const blankLayer = (id, kind, extra = {}) => ({ id, name: '', kind, visible: true, locked: false, x: 10, y: 10, w: 20, h: 20, opacity: 100, rotation: 0, font: null, weight: null, color: null, align: null, valign: null, shadow: null, line_height: null, size_mode: 'fixed', size: 6, shrink: true, scale: 100, fill_mode: 'solid', fill: '#1c6dd0', fill2: '#0b1d3a', angle: 180, fill_opacity: 100, radius: 0, border_color: null, border_width: 0, border_style: 'solid', box_shadow: 'none', pad: 0, text: '', layout: 'row', hide_when_empty: true, shape: 'rectangle', media_id: null, fit: 'contain', clock_format: '24h', show_seconds: false, source: 'item', next_lines: 'full', direction: 'column', gap: 1, grow: 1, children: [], ...extra });
+const plain = (id, kind, extra) => blankLayer(id, kind, { fill_mode: 'none', size_mode: 'auto', ...extra });
+export const FALLBACK_THEME = {
+  font: 'sans', weight: 500, color: '#ffffff', align: 'center', shadow: 'soft', line_height: 1.5,
+  transition: 'fade', transition_ms: 250,
+  background: { mode: 'inherit', color: '#000000', color2: '#16427a', angle: 180, media_id: null, fit: 'cover', dim: 0 },
+  layers: [plain('g1', 'group', { name: 'Text', x: 5, y: 4, w: 90, h: 92, children: [plain('t1', 'lyrics'), plain('t2', 'translit', { scale: 62, opacity: 80 }), plain('t3', 'reference', { scale: 50, opacity: 85 })] })],
+};
+
+// A theme's own background, in the shape setBackground draws; null when the theme leaves it to the event.
+function themeBackground(b) {
+  if (!b || b.mode === 'inherit') return null;
+  if (b.mode === 'color') return { kind: 'color', color: b.color };
+  if (b.mode === 'gradient') return { kind: 'gradient', css: `linear-gradient(${b.angle}deg, ${b.color}, ${b.color2})` };
+  return b.url ? { kind: 'image', url: b.url, fit: b.fit, dim: b.dim, color: '#000000' } : null;
+}
+
+const SHADOWS = {
+  none: 'none',
+  soft: '0 0.04em 0.12em rgba(0, 0, 0, 0.6)',
+  strong: '0 0.05em 0.1em rgba(0, 0, 0, 0.9), 0 0 0.3em rgba(0, 0, 0, 0.7)',
+};
+
+function rgba(hex, opacity) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${opacity / 100})`;
+}
+
+function applyThemeStyle(el, t) {
+  el.style.color = t.color;
+  el.style.fontFamily = fontStack(t.font);
+  el.style.fontWeight = String(t.weight);
+  el.style.textAlign = t.align;
+}
+
+// preview: the lists in the control window take the language's font and weight only, so their rows keep their size.
+export function renderLines(container, lines, { preview = false } = {}) {
+  for (const line of lines) {
+    const el = document.createElement('div');
+    el.className = line.first ? 'line tl tl-first' : line.tl ? 'line tl' : 'line';
+    el.lang = line.lang;
+    el.textContent = line.text;
+    const s = languageStyles[String(line.lang ?? '').split('-')[0]];
+    if (s) {
+      if (s.font) el.style.fontFamily = fontStack(s.font);
+      if (s.weight) el.style.fontWeight = String(s.weight);
+      if (!preview && s.line_height) el.style.lineHeight = String(s.line_height);
+      if (!preview && s.scale && s.scale !== 100) el.style.fontSize = `${s.scale / 100}em`;
+    }
+    container.append(el);
+  }
+}
+
+// Opacity/transform only, as short Web Animations (no animation library needed).
+const FRAMES = {
+  fade: [{ opacity: 0 }, { opacity: 1 }],
+  slide: [{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }],
+  slideleft: [{ opacity: 0, transform: 'translateX(48px)' }, { opacity: 1, transform: 'none' }],
+  slideright: [{ opacity: 0, transform: 'translateX(-48px)' }, { opacity: 1, transform: 'none' }],
+  zoom: [{ opacity: 0, transform: 'scale(0.96)' }, { opacity: 1, transform: 'none' }],
+};
+
+function playTransition(el, name, ms = 250) {
+  const frames = FRAMES[name];
+  if (frames) el.animate(frames, { duration: ms, easing: 'ease-out' });
+}
+
+const pad = (n) => String(n).padStart(2, '0');
+const duration = (secs) => {
+  const h = Math.floor(secs / 3600);
+  return h > 0 ? `${h}:${pad(Math.floor(secs % 3600 / 60))}:${pad(secs % 60)}` : `${pad(Math.floor(secs / 60))}:${pad(secs % 60)}`;
+};
+
+// Text for a clock/timer widget at time `now` (ms since epoch). Widgets carry absolute timestamps, so the
+// control window and the output window show the same value without being kept in sync every second.
+//   { type: 'clock', format: '24h' | '12h', seconds }
+//   { type: 'timer', mode: 'down' | 'until' | 'up', target: 'HH:MM', running, endsAt, remainingMs, startedAt, elapsedMs }
+export function widgetTime(w, now = Date.now()) {
+  if (w.type === 'clock') {
+    const d = new Date(now);
+    const h = w.format === '12h' ? d.getHours() % 12 || 12 : d.getHours();
+    const tail = w.seconds ? `:${pad(d.getSeconds())}` : '';
+    const text = `${w.format === '12h' ? h : pad(h)}:${pad(d.getMinutes())}${tail}`;
+    return { text: w.format === '12h' ? `${text} ${d.getHours() < 12 ? 'AM' : 'PM'}` : text, done: false };
+  }
+  if (w.mode === 'up') {
+    const ms = w.elapsedMs + (w.running ? now - w.startedAt : 0);
+    return { text: duration(Math.floor(ms / 1000)), done: false };
+  }
+  let ms;
+  if (w.mode === 'until') {
+    const [h, m] = w.target.split(':').map(Number);
+    const at = new Date(now);
+    at.setHours(h, m, 0, 0);
+    ms = at.getTime() - now;
+  } else {
+    ms = w.running ? w.endsAt - now : w.remainingMs;
+  }
+  return { text: duration(Math.ceil(Math.max(0, ms) / 1000)), done: ms <= 0 };
+}
+
+// Does the widget change by itself as time passes? (A paused timer does not need a tick.)
+const ticks = (w) => w.type === 'clock' || w.mode === 'until' || w.running;
+
+// The one stage implementation, used by the output window and (scaled down) by the control window's
+// preview, so the preview is exactly what the projector shows.
+//   stage:    element with class "stage" and a fixed size; content: its ".content" child
+//   backdrop: element behind the stage (shows pure black for "black screen")
+// state: { columns: [{ lines, ref }], black, display }
+// options.video: false for small previews, which show a video's still frame instead of playing it.
+// options.playItems(): lets such a preview play a video item (not a looping background) while it returns true.
+export function createStage(stage, content, backdrop, { video = true, onVideo = null, playItems = () => false } = {}) {
+  let current = null;
+  let lastSignature = '';
+  const visible = (s) => !s.black && (!!s.widget || s.columns.length > 0);
+  let theme = FALLBACK_THEME;
+
+  // Layers, bottom to top: the background, then the theme's layers in order. The clock / timer widget (a
+  // full-screen countdown) takes the place and box of the first group.
+  const widgetArea = document.createElement('div');
+  widgetArea.className = 'theme-area';
+  const widgetPanel = document.createElement('div');
+  widgetPanel.className = 'theme-panel';
+  content.className = 'content';
+  widgetPanel.append(content);
+  widgetArea.append(widgetPanel);
+  widgetArea.hidden = true;
+  const layerHost = document.createElement('div');
+  layerHost.className = 'layer-host';
+  stage.append(layerHost, widgetArea);
+  const imageNodes = new Map(); // layer id -> its element, reused so pictures do not reload while editing
+  const fitHints = new Map(); // layer id -> the text size that fitted last time
+  let lastLayerKey = null; // what the layers were last drawn for; the same again needs no redraw
+
+  // Background layer behind the text. A new background fades in over the old one; the same background
+  // arriving again (next song, same look) changes nothing, so a moving background keeps playing.
+  const bgHost = document.createElement('div');
+  bgHost.className = 'stage-bg';
+  stage.prepend(bgHost);
+  let bgKey = null;
+  const FIT = { cover: 'cover', contain: 'contain', stretch: 'fill' };
+  // Stops a layer's videos and frees their decoders before the layer goes away.
+  const release = (layer) => {
+    for (const v of layer.querySelectorAll('video')) {
+      if (v.dataset.once) onVideo?.({ gone: true });
+      v.pause();
+      v.removeAttribute('src');
+      v.load();
+    }
+    layer.remove();
+  };
+  const syncVideo = (black) => {
+    for (const v of bgHost.querySelectorAll('video')) {
+      if (black || document.hidden) {
+        if (!v.paused) v.dataset.resume = '1';
+        v.pause(); // nothing is visible, so do not decode
+      } else if (!v.dataset.once || v.dataset.resume) {
+        delete v.dataset.resume; // a video item that was paused on purpose stays paused
+        v.play().catch(() => {});
+      }
+    }
+  };
+  document.addEventListener('visibilitychange', () => { syncVideo(!!current?.black); scheduleLive(!!current?.black); });
+
+  function setBackground(bg, display) {
+    if (bg.kind === 'video' && !video && !(bg.once && playItems())) bg = { ...bg, kind: 'image', url: bg.poster };
+    // Neither the text colour nor the playback options change the layer, so they must not trigger a fade or restart the video.
+    const { text: _text, loop: _loop, autoplay: _autoplay, ...look } = bg;
+    const key = JSON.stringify(look);
+    if (key === bgKey) return;
+    const first = bgKey === null;
+    bgKey = key;
+    const layer = document.createElement('div');
+    layer.className = 'bg-layer';
+    layer.style.background = bg.kind === 'gradient' ? bg.css : bg.kind === 'color' ? bg.color : bg.color ?? '#000000';
+    if (bg.kind === 'image' || bg.kind === 'video') {
+      let media;
+      if (bg.kind === 'video') {
+        media = document.createElement('video');
+        media.muted = !bg.once;
+        media.loop = !bg.once || !!bg.loop;
+        media.autoplay = !bg.once || bg.autoplay !== false;
+        media.playsInline = true;
+        media.disablePictureInPicture = true;
+        media.poster = bg.poster;
+        media.src = bg.url;
+        if (bg.once) {
+          // A video item plays once, with sound, and reports its state so the control window can show a player.
+          media.dataset.once = '1';
+          const report = () => onVideo?.({ mediaId: bg.mediaId, playing: !media.paused && !media.ended, time: media.currentTime, duration: media.duration || 0, muted: media.muted, volume: media.volume, ended: media.ended, loop: media.loop });
+          for (const type of ['timeupdate', 'play', 'pause', 'ended', 'loadedmetadata', 'volumechange']) media.addEventListener(type, report);
+          // The system may refuse to start a video with sound: play it silently rather than not at all.
+          if (media.autoplay) media.play().catch(() => { media.muted = true; media.play().catch(() => {}); });
+          else media.preload = 'auto'; // waits for Play, showing its first frame
+        }
+      } else {
+        media = document.createElement('img');
+        media.alt = '';
+        media.draggable = false;
+        media.src = bg.url;
+      }
+      media.className = 'bg-img';
+      media.style.objectFit = FIT[bg.fit] ?? 'cover';
+      layer.append(media);
+      if (bg.dim) {
+        const dim = document.createElement('div');
+        dim.className = 'bg-dim';
+        dim.style.background = `rgba(0, 0, 0, ${bg.dim / 100})`;
+        layer.append(dim);
+      }
+    }
+    const old = [...bgHost.children];
+    bgHost.append(layer);
+    if (first || !old.length) return;
+    const drop = () => old.forEach(release);
+    if ((display.bgTransition ?? 'fade') === 'none') return drop();
+    layer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: display.bgTransitionMs ?? 400, easing: 'ease-out' }).finished.then(drop, drop);
+  }
+  let ticker = null;
+  const stopTicking = () => { clearTimeout(ticker); ticker = null; };
+
+  // ----- the theme's layers -----
+  let info = {}; // { title, eventName, next: { lines }, timer } sent with every state
+  let liveTicks = [];
+  let liveTicker = null;
+  let gradientCount = 0;
+  const TEXT_KINDS = ['lyrics', 'translit', 'reference', 'title', 'next', 'clock', 'timer', 'text'];
+  const ANIMATED = ['group', 'lyrics', 'translit', 'reference'];
+  const VALIGN = { top: '0 0 auto 0', middle: 'auto 0', bottom: 'auto 0 0 0' };
+  const px = (v) => `${v}px`;
+
+  function liveText(l) {
+    if (l.kind === 'clock') return widgetTime({ type: 'clock', format: l.clock_format, seconds: l.show_seconds }).text;
+    if (l.kind === 'timer') return info.timer ? widgetTime(info.timer).text : '00:00';
+    return '';
+  }
+
+  function updateTicks() {
+    for (const { el, l } of liveTicks) el.textContent = liveText(l);
+    scheduleLive(false);
+  }
+
+  // One-shot timeout aimed at the next second, only while a clock or a running timer is on screen.
+  function scheduleLive(black) {
+    clearTimeout(liveTicker);
+    liveTicker = null;
+    const needed = liveTicks.some(({ l }) => l.kind === 'clock' || (l.kind === 'timer' && info.timer?.running));
+    if (needed && !black && !document.hidden) liveTicker = setTimeout(updateTicks, 1000 - (Date.now() % 1000));
+  }
+
+  const fillPaint = (l) => (l.fill_mode === 'solid' ? rgba(l.fill, l.fill_opacity) : l.fill_mode === 'gradient' ? `linear-gradient(${l.angle}deg, ${rgba(l.fill, l.fill_opacity)}, ${rgba(l.fill2, l.fill_opacity)})` : 'transparent');
+  const boxShadow = (kind, k) => ({ soft: `0 ${4 * k}px ${14 * k}px rgba(0, 0, 0, 0.35)`, strong: `0 ${8 * k}px ${28 * k}px rgba(0, 0, 0, 0.6)` }[kind] ?? 'none');
+
+  // The box behind a layer's text (fill, corners, border, shadow, padding), for a screen k times a 1080-pixel one.
+  function boxStyle(node, l, k, H) {
+    const border = l.border_color && l.border_width;
+    node.style.background = fillPaint(l);
+    node.style.borderRadius = l.radius ? px(l.radius * k) : '0';
+    node.style.border = border ? `${l.border_width * k}px ${l.border_style} ${l.border_color}` : 'none';
+    node.style.boxShadow = l.fill_mode !== 'none' || border ? boxShadow(l.box_shadow, k) : 'none';
+    node.style.padding = l.pad ? px((H * l.pad) / 100) : '0';
+  }
+
+  // Only the style fields a layer sets itself; the rest follows the theme.
+  function textStyle(node, l) {
+    if (l.font) node.style.fontFamily = fontStack(l.font);
+    if (l.weight) node.style.fontWeight = String(l.weight);
+    if (l.color) node.style.color = l.color;
+    if (l.align) node.style.textAlign = l.align;
+    if (l.shadow) node.style.textShadow = SHADOWS[l.shadow] ?? 'none';
+    if (l.line_height) node.style.lineHeight = String(l.line_height);
+  }
+
+  // Fills a layer's text element. Returns false when there is nothing to show.
+  function fillText(text, l, cols) {
+    if (l.kind === 'lyrics') {
+      const row = l.layout === 'row';
+      text.style.display = 'flex';
+      text.style.flexDirection = row ? 'row' : 'column';
+      text.style.gap = row ? px(stage.offsetWidth * 0.04) : '0.4em';
+      for (const c of cols.slice(0, 3)) {
+        const lines = c.lines.filter((x) => !x.tl);
+        if (!lines.length) continue;
+        const col = document.createElement('div');
+        col.className = 'layer-col';
+        renderLines(col, lines.map((x) => ({ ...x, first: false })));
+        text.append(col);
+      }
+      return text.childElementCount > 0;
+    }
+    if (l.kind === 'translit') {
+      for (const c of cols.slice(0, 3)) renderLines(text, c.lines.filter((x) => x.tl && x.text !== '').map((x) => ({ text: x.text, lang: x.lang })));
+      return text.childElementCount > 0;
+    }
+    if (l.kind === 'reference') {
+      for (const r of new Set(cols.slice(0, 3).map((c) => c.ref).filter(Boolean))) {
+        const line = document.createElement('div');
+        line.textContent = r;
+        text.append(line);
+      }
+      return text.childElementCount > 0;
+    }
+    if (l.kind === 'text') {
+      text.textContent = l.text;
+      return l.text !== '';
+    }
+    if (l.kind === 'title') {
+      text.textContent = (l.source === 'event' ? info.eventName : info.title) ?? '';
+      return text.textContent !== '';
+    }
+    if (l.kind === 'next') {
+      const lines = (l.next_lines === 'first' ? info.next?.lines.slice(0, 1) : info.next?.lines) ?? [];
+      if (l.text && lines.length) {
+        const label = document.createElement('div');
+        label.className = 'next-label';
+        label.textContent = l.text;
+        text.append(label);
+      }
+      for (const line of lines) {
+        const row = document.createElement('div');
+        row.lang = line.lang ?? '';
+        row.textContent = line.text;
+        text.append(row);
+      }
+      return lines.length > 0;
+    }
+    // clock, timer
+    text.textContent = liveText(l);
+    liveTicks.push({ el: text, l });
+    return true;
+  }
+
+  // One text layer (also used for the members of a group). Null when empty and allowed to collapse.
+  function buildText(l, cols, k, H, group) {
+    const node = document.createElement('div');
+    node.className = `layer layer-${l.kind}`;
+    const text = document.createElement('div');
+    text.className = 'layer-text';
+    const filled = fillText(text, l, cols);
+    if (!filled && l.hide_when_empty) {
+      liveTicks = liveTicks.filter((t) => t.el !== text);
+      return null;
+    }
+    node.style.opacity = String(l.opacity / 100);
+    textStyle(node, l);
+    text.style.margin = VALIGN[l.valign ?? 'middle'];
+    node.append(text);
+    if (group) {
+      node.style.fontSize = `${l.scale / 100}em`;
+      node.style.flex = group.direction === 'row' ? `${l.grow} 1 0` : '0 0 auto';
+    }
+    return node;
+  }
+
+  function place(node, l, W, H) {
+    node.style.left = px((W * l.x) / 100);
+    node.style.top = px((H * l.y) / 100);
+    node.style.width = px((W * l.w) / 100);
+    node.style.height = px((H * l.h) / 100);
+    if (l.rotation) node.style.transform = `rotate(${l.rotation}deg)`;
+  }
+
+  // A group places its text in a row or a column. A shape or picture inside it fills the whole group, like a box.
+  // The group's layers are stacked as the layers list shows them: the first is in front, so a box that is last
+  // in the list is behind the text, and one moved above the text covers it.
+  function buildGroup(g, cols, k, W, H) {
+    const kids = g.children.filter((c) => c.visible);
+    const flow = [];
+    const nodes = [];
+    kids.forEach((c, i) => {
+      let node;
+      if (TEXT_KINDS.includes(c.kind)) {
+        node = buildText(c, cols, k, H, g);
+        if (!node) return;
+        flow.push(node);
+        node.style.position = 'relative';
+      } else if (c.kind === 'shape' || c.kind === 'image') {
+        node = c.kind === 'shape' ? buildShape(c, k, W, H) : buildImage(c, k);
+        node.classList.add('layer-backdrop');
+      } else return;
+      node.style.zIndex = String(kids.length - i);
+      nodes.push(node);
+    });
+    if (!flow.length && g.hide_when_empty) return null;
+    const node = document.createElement('div');
+    node.className = 'layer layer-group';
+    place(node, g, W, H);
+    node.style.flexDirection = g.direction;
+    node.style.gap = px((H * g.gap) / 100);
+    node.style.opacity = String(g.opacity / 100);
+    node.style.padding = g.pad ? px((H * g.pad) / 100) : '0';
+    textStyle(node, g);
+    node.append(...nodes);
+    if (g.direction === 'column' && flow.length) {
+      // Auto margins place the group's texts without clipping their start edge when they overflow.
+      const v = g.valign ?? 'middle';
+      if (v !== 'top') flow[0].style.marginTop = 'auto';
+      if (v !== 'bottom') flow[flow.length - 1].style.marginBottom = 'auto';
+    }
+    return node;
+  }
+
+  const svgEl = (tag, attrs) => {
+    const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [name, value] of Object.entries(attrs)) e.setAttribute(name, value);
+    return e;
+  };
+
+  function buildShape(l, k, W, H) {
+    let node;
+    if (l.shape === 'rectangle' || l.shape === 'ellipse') {
+      node = document.createElement('div');
+      boxStyle(node, { ...l, pad: 0 }, k, H);
+      if (l.shape === 'ellipse') node.style.borderRadius = '50%';
+    } else {
+      // Triangles, lines and arrows are drawn as paths. Lines and arrows take their colour from the fill and
+      // their thickness from the border width.
+      const stroked = l.shape !== 'triangle';
+      const width = stroked ? Math.max(1, l.border_width || 6) * k : l.border_color && l.border_width ? l.border_width * k : 0;
+      const gid = `wbg${++gradientCount}`;
+      node = svgEl('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none' });
+      node.style.overflow = 'visible';
+      node.style.display = 'block';
+      const defs = svgEl('defs', {});
+      let paint = l.fill_mode === 'none' ? 'none' : l.fill;
+      let paintOpacity = l.fill_opacity / 100;
+      if (l.fill_mode === 'gradient') {
+        const dx = Math.sin((l.angle * Math.PI) / 180);
+        const dy = -Math.cos((l.angle * Math.PI) / 180);
+        const grad = svgEl('linearGradient', { id: gid, gradientUnits: 'userSpaceOnUse', x1: 50 - 50 * dx, y1: 50 - 50 * dy, x2: 50 + 50 * dx, y2: 50 + 50 * dy });
+        grad.append(svgEl('stop', { offset: '0', 'stop-color': l.fill, 'stop-opacity': paintOpacity }), svgEl('stop', { offset: '1', 'stop-color': l.fill2, 'stop-opacity': paintOpacity }));
+        defs.append(grad);
+        paint = `url(#${gid})`;
+        paintOpacity = 1;
+      }
+      node.append(defs);
+      const line = { 'vector-effect': 'non-scaling-stroke', 'stroke-linejoin': 'round' };
+      if (l.border_style === 'dashed') line['stroke-dasharray'] = `${Math.max(width, 1) * 2.5} ${Math.max(width, 1) * 1.5}`;
+      if (l.shape === 'triangle') {
+        const border = l.border_color && l.border_width;
+        node.append(svgEl('polygon', { points: '50,0 100,100 0,100', fill: paint, 'fill-opacity': paintOpacity, ...(border ? { stroke: l.border_color, 'stroke-width': width, ...line } : {}) }));
+      } else {
+        const d = l.shape === 'line' ? 'M 0 50 L 100 50' : 'M 0 50 L 100 50 M 78 12 L 100 50 L 78 88';
+        node.append(svgEl('path', { d, fill: 'none', stroke: paint, 'stroke-opacity': paintOpacity, 'stroke-width': width, 'stroke-linecap': 'round', ...line }));
+      }
+      if (l.box_shadow !== 'none') node.style.filter = `drop-shadow(${l.box_shadow === 'soft' ? `0 ${4 * k}px ${8 * k}px rgba(0, 0, 0, 0.4)` : `0 ${8 * k}px ${16 * k}px rgba(0, 0, 0, 0.7)`})`;
+    }
+    node.classList.add('layer', 'layer-shape');
+    node.style.opacity = String(l.opacity / 100);
+    if (node instanceof HTMLElement && l.box_shadow !== 'none' && l.fill_mode === 'none' && !l.border_color) node.style.boxShadow = 'none';
+    return node;
+  }
+
+  function buildImage(l, k) {
+    let node = imageNodes.get(l.id);
+    if (!node) {
+      node = document.createElement('div');
+      const img = document.createElement('img');
+      img.alt = '';
+      img.draggable = false;
+      node.append(img);
+      imageNodes.set(l.id, node);
+    }
+    node.className = 'layer layer-image';
+    const img = node.firstElementChild;
+    if ((l.url ?? '') !== img.dataset.src) {
+      img.dataset.src = l.url ?? '';
+      if (l.url) img.src = l.url;
+      else img.removeAttribute('src');
+    }
+    img.style.objectFit = { cover: 'cover', contain: 'contain', stretch: 'fill' }[l.fit] ?? 'contain';
+    img.style.borderRadius = l.radius ? px(l.radius * k) : '0';
+    img.hidden = !l.url;
+    node.style.opacity = String(l.opacity / 100);
+    node.style.borderRadius = l.radius ? px(l.radius * k) : '0';
+    node.style.border = l.border_color && l.border_width ? `${l.border_width * k}px ${l.border_style} ${l.border_color}` : 'none';
+    node.style.boxShadow = boxShadow(l.box_shadow, k);
+    return node;
+  }
+
+  // Largest font size (px) that does not overflow, up to `cap`; bisection, no polling. `guess` is the size that fitted
+  // last time: consecutive slides usually fit at nearly the same size, so two measurements often settle it.
+  function bisect(apply, overflows, availH, cap, lo = 16, guess = 0) {
+    let hi = Math.max(lo * 2, Math.floor(Math.min(availH / 2, cap)));
+    if (guess > lo && guess < hi) {
+      apply(guess);
+      if (overflows()) hi = guess - 1;
+      else {
+        lo = guess;
+        apply(guess + 3);
+        if (overflows()) { apply(lo); return lo; }
+        lo = guess + 3;
+      }
+    }
+    while (hi - lo > 2) {
+      const mid = (lo + hi) >> 1;
+      apply(mid);
+      if (overflows()) hi = mid - 1;
+      else lo = mid;
+    }
+    apply(lo);
+    return lo;
+  }
+
+  // Automatic: as large as fits. Fixed: the layer's size, which still shrinks if the text is too long unless
+  // the layer says otherwise. Everything in a group scales from the group's size, so it stays in proportion.
+  function fitLayer(node, l, H) {
+    const fixed = l.size_mode === 'fixed';
+    const cap = fixed ? (H * l.size) / 100 : Infinity;
+    node.style.fontSize = px(cap === Infinity ? 16 : cap);
+    if (fixed && !l.shrink) return;
+    const over = () => node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth
+      || [...node.children].some((c) => c.scrollHeight > c.clientHeight || c.scrollWidth > c.clientWidth);
+    if (fixed && !over()) return; // the usual case: the text fits at its size, so one measurement is enough
+    const cs = getComputedStyle(node);
+    const availH = node.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    fitHints.set(l.id, bisect((size) => { node.style.fontSize = px(size); }, over, availH, cap, fixed ? 8 : 16, fitHints.get(l.id) ?? 0));
+  }
+
+  // Draws every layer of the theme for the current content. Pictures are reused; text is rebuilt (cheap).
+  let animated = [];
+  function drawLayers(t, cols) {
+    const W = stage.offsetWidth;
+    const H = stage.offsetHeight;
+    const k = H / 1080; // pixel sizes in a theme are for a 1080-pixel-high screen
+    layerHost.style.lineHeight = String(t.line_height ?? 1.5);
+    layerHost.style.textShadow = SHADOWS[t.shadow] ?? 'none';
+    liveTicks = [];
+    animated = [];
+    const fits = [];
+    const nodes = [];
+    const seen = new Set();
+    for (const l of t.layers ?? []) {
+      if (l.kind === 'image') seen.add(l.id);
+      for (const c of l.children ?? []) if (c.kind === 'image') seen.add(c.id);
+      if (!l.visible) continue;
+      let node = null;
+      if (l.kind === 'group') node = buildGroup(l, cols, k, W, H);
+      else if (TEXT_KINDS.includes(l.kind)) {
+        node = buildText(l, cols, k, H, null);
+        if (node) place(node, l, W, H);
+      } else if (l.kind === 'image') {
+        node = buildImage(l, k);
+        place(node, l, W, H);
+      } else if (l.kind === 'shape') {
+        node = buildShape(l, k, W, H);
+        place(node, l, W, H);
+      }
+      if (!node) continue;
+      nodes.push(node);
+      if (l.kind === 'group' || TEXT_KINDS.includes(l.kind)) fits.push({ node, l });
+      if (ANIMATED.includes(l.kind)) animated.push(node);
+    }
+    for (const id of [...imageNodes.keys()]) if (!seen.has(id)) imageNodes.delete(id);
+    layerHost.replaceChildren(...nodes);
+    for (const { node, l } of fits) fitLayer(node, l, H);
+  }
+
+  // The first group (or lyrics layer) gives the clock / timer widget its place and box.
+  const anchorOf = (t) => (t.layers ?? []).find((l) => l.visible && (l.kind === 'group' || l.kind === 'lyrics')) ?? FALLBACK_THEME.layers[0];
+
+  function layoutWidget(t) {
+    const a = anchorOf(t);
+    const W = stage.offsetWidth;
+    const H = stage.offsetHeight;
+    widgetArea.style.left = px((W * a.x) / 100);
+    widgetArea.style.top = px((H * a.y) / 100);
+    widgetArea.style.width = px((W * a.w) / 100);
+    widgetArea.style.height = px((H * a.h) / 100);
+    const back = (a.children ?? []).find((c) => c.visible && c.kind === 'shape');
+    boxStyle(widgetPanel, back ? { ...back, pad: a.pad } : { ...a, fill_mode: 'none', border_color: null, box_shadow: 'none' }, H / 1080, H);
+    content.style.margin = 'auto 0';
+    content.style.lineHeight = String(t.line_height ?? 1.5);
+  }
+
+  function fitWidget(t) {
+    const a = anchorOf(t);
+    const cs = getComputedStyle(widgetPanel);
+    const availH = widgetPanel.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    const availW = widgetPanel.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const cap = a.size_mode === 'fixed' ? (stage.offsetHeight * a.size) / 100 : Infinity;
+    bisect((size) => { content.style.fontSize = px(size); }, () => content.scrollHeight > availH || content.scrollWidth > availW, availH, cap);
+  }
+
+  // Clock / timer: fitted once using the widest possible text, then only the text changes each second.
+  // A one-shot timeout aimed at the next second boundary runs only while the widget actually changes.
+  function renderWidget(w) {
+    content.replaceChildren();
+    const col = document.createElement('div');
+    col.className = 'col';
+    if (w.title) {
+      const t = document.createElement('div');
+      t.className = 'widget-title';
+      t.textContent = w.title;
+      col.append(t);
+    }
+    const time = document.createElement('div');
+    time.className = 'widget-time';
+    time.lang = 'en';
+    col.append(time);
+    content.append(col);
+    const first = widgetTime(w).text;
+    time.textContent = w.type === 'timer' && w.mode === 'up' ? '88:88:88' : first.replace(/\d/g, '8');
+    fitWidget(theme);
+    const update = () => {
+      const { text, done } = widgetTime(w);
+      time.textContent = text;
+      time.classList.toggle('done', done);
+      ticker = ticks(w) && !done ? setTimeout(update, 1000 - (Date.now() % 1000)) : null;
+    };
+    update();
+  }
+
+  return {
+    render(state, { animate = false } = {}) {
+      current = state;
+      stopTicking();
+      backdrop.style.background = '#000';
+      theme = state.theme ?? FALLBACK_THEME;
+      info = state.info ?? {};
+      setLanguageStyles(state.display?.langFonts);
+      layoutWidget(theme);
+      // A theme can force a plain screen colour (a lower third keyed over video).
+      const background = state.background ?? { kind: 'color', color: state.display.bg };
+      setBackground(themeBackground(theme.background) ?? background, state.display);
+      syncVideo(state.black);
+      // An item can have its own transition; otherwise the theme's applies.
+      const transition = state.transition ?? theme.transition ?? 'fade';
+      const speed = theme.transition_ms ?? 250;
+      applyThemeStyle(stage, theme);
+      if (state.background?.text) stage.style.color = state.background.text; // set with the background, so it stays readable
+      stage.classList.toggle('hidden', state.black);
+      if (state.widget && visible(state)) {
+        lastLayerKey = null;
+        drawLayers(theme, []);
+        scheduleLive(state.black);
+        widgetArea.hidden = false;
+        renderWidget(state.widget);
+        const w = state.widget;
+        const signature = [w.type, w.mode, w.title, w.format, w.seconds, w.target].join('|');
+        if (animate && signature !== lastSignature) playTransition(content, transition, speed);
+        lastSignature = signature;
+        return;
+      }
+      widgetArea.hidden = true;
+      const cols = visible(state) ? state.columns : [];
+      const key = JSON.stringify([theme, cols, info, languageStylesKey(), stage.offsetWidth, stage.offsetHeight]);
+      if (key !== lastLayerKey) {
+        lastLayerKey = key;
+        drawLayers(theme, cols);
+      }
+      scheduleLive(state.black); // stage items such as a clock keep ticking, and a logo shows even with no text on screen
+      if (!visible(state)) return;
+      // Animate only when the slide itself changed, not when a setting did.
+      const signature = JSON.stringify(state.columns);
+      if (animate && signature !== lastSignature) for (const node of animated) playTransition(node, transition, speed);
+      lastSignature = signature;
+    },
+    // Commands from the control window's video player: toggle, seek (0 to 1), volume (0 to 1), mute and loop (true or false).
+    control(cmd) {
+      const v = bgHost.lastElementChild?.querySelector('video[data-once]');
+      if (!v) return;
+      if (cmd.type === 'toggle') {
+        if (v.ended) v.currentTime = 0;
+        if (v.paused) v.play().catch(() => {});
+        else v.pause();
+      } else if (cmd.type === 'seek' && Number.isFinite(v.duration)) {
+        v.currentTime = Math.min(1, Math.max(0, cmd.value)) * v.duration;
+      } else if (cmd.type === 'volume') {
+        v.volume = Math.min(1, Math.max(0, cmd.value));
+        v.muted = v.volume === 0;
+      } else if (cmd.type === 'loop') {
+        v.loop = !!cmd.value;
+      } else if (cmd.type === 'mute') {
+        v.muted = !!cmd.muted;
+      }
+    },
+    refit() {
+      if (!current) return;
+      lastLayerKey = null;
+      layoutWidget(theme);
+      if (current.widget && visible(current)) {
+        fitWidget(theme);
+        drawLayers(theme, []);
+      } else {
+        drawLayers(theme, visible(current) ? current.columns : []);
+      }
+      scheduleLive(current.black);
+    },
+  };
+}

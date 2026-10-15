@@ -1,0 +1,25 @@
+/* The printable run sheet: invisible on screen, and the only thing on the page when printing. */
+#print-sheet { display: none; }
+
+@page { margin: 16mm; }
+
+@media print {
+  html, body { height: auto !important; overflow: visible !important; background: #fff !important; color: #000 !important; }
+  body > *:not(#print-sheet) { display: none !important; }
+  #print-sheet { display: block; font-family: var(--font-ui, sans-serif); font-size: 11pt; line-height: 1.5; color: #000; }
+  #print-sheet h1 { margin: 0 0 2pt; font-size: 20pt; }
+  .print-date { margin-bottom: 14pt; color: #555; }
+  .print-items { margin: 0; padding-left: 22pt; }
+  .print-item { margin-bottom: 9pt; break-inside: avoid-page; }
+  .print-item-head { display: flex; align-items: baseline; gap: 8pt; }
+  .print-kind { min-width: 38pt; font-size: 8.5pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #555; }
+  .print-title { font-weight: 700; font-size: 12pt; }
+  .print-details { color: #555; }
+  .print-stanza { margin: 6pt 0 0 46pt; break-inside: avoid; }
+  .print-label { font-size: 8.5pt; font-weight: 700; color: #555; }
+  .print-line { line-height: 1.7; }
+  .print-line.with-chords { line-height: 1.2; margin-top: 3pt; }
+  .print-seg { display: inline-flex; flex-direction: column; vertical-align: bottom; }
+  .print-chord { min-height: 1.2em; font-weight: 700; color: #1a4d99; padding-right: 3pt; }
+  .print-words { white-space: pre; }
+}

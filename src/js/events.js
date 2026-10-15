@@ -1,0 +1,710 @@
+import * as api from './api.js';
+import { on } from './shortcuts.js';
+import { createListbox } from './components/listbox.js';
+import { createSelect } from './components/select.js';
+import { el } from './components/form.js';
+import { openBackgroundPicker } from './background-picker.js';
+import { describeBackground, toPayload } from './background.js';
+import { loadMedia } from './media.js';
+import { createVersionSelect } from './bible-library.js';
+import { createTransposeControl } from './components/transpose-control.js';
+import { songOptions } from './transpose.js';
+import { toggleAudio, stopAudio, audioPlayingId } from './media-player.js';
+import { openMediaItemDialog } from './media-item-dialog.js';
+import { resolveTheme } from './theme.js';
+import { fromSongSlide, renderSlideRow, slidesHaveChords } from './slide-view.js';
+import { openEventDialog, openNameDialog, today, confirmDeleteEvent, openSongPicker, openBibleDialog, openTextDialog, openClockDialog, openTimerDialog } from './event-dialogs.js';
+import { createTabs } from './components/tabs.js';
+import { openRunSheetExport } from './run-sheet-export.js';
+
+const KIND_TAG = { song: ['Song', 'verse'], bible: ['Bible', 'bridge'], slide: ['Text', 'chorus'], clock: ['Clock', 'ends'], timer: ['Timer', 'ends'], image: ['Image', 'verse'], video: ['Video', 'bridge'], audio: ['Audio', 'ends'] };
+
+// Events tab: events list, the selected event's run sheet, and the slides of the selected run-sheet item.
+// Presenting steps through the slides of an item and then on to the next item.
+// editSong(songId, onChanged) opens the song editor (lyrics, chords, tags) and calls onChanged after a save or delete.
+export function createEventsView({ store, setLive, versions, defaultTranslations, editSong }) {
+  const $ = (id) => document.getElementById(id);
+  const langOfVersion = (t) => versions.find((v) => v.id === t)?.lang ?? '';
+
+  let events = [];
+  let event = null;       // selected event row
+  let items = [];         // run sheet of the selected event
+  let shown = -1;         // index of the item whose slides are in the slides list
+  let slides = [];        // normalized slides of `shown`
+  const cache = new Map(); // item id -> slides, cleared whenever the run sheet reloads
+  const songMeta = new Map(); // item id -> { id, key, original_key } of the song, for the key control
+  let loadToken = 0;
+
+  // ----- lists -----
+  const eventsList = createListbox({
+    label: 'Events',
+    rowHeight: 30,
+    getLabel: (e) => e.name,
+    renderRow(row, e) {
+      row.append(el('span', 'grow', e.name));
+      row.append(el('span', 'dim', `${e.items}`));
+    },
+    onSelect: (e) => openEvent(e.id),
+    onActivate: () => runList.focus(),
+  });
+  $('events-list-body').append(eventsList.el);
+
+  const runList = createListbox({
+    label: 'Run sheet',
+    renderRow(row, it) {
+      const [text, kind] = KIND_TAG[it.kind];
+      row.classList.add('run-item');
+      row.classList.toggle('missing', it.missing);
+      row.append(el('span', `tag tag-${kind}`, text));
+      const title = el('span', 'grow', it.title);
+      if (it.lang) title.lang = it.lang;
+      row.append(title);
+      // Background chip: solid where an item sets its own background, faded where it just inherits one.
+      const { display, media } = store.get();
+      const d = describeBackground(it.eff, display, media);
+      const chip = el('span', it.bg.mode === 'inherit' ? 'bg-chip inherited' : 'bg-chip');
+      chip.style.backgroundColor = d.color;
+      if (d.image) chip.style.backgroundImage = `url("${d.image}")`;
+      chip.title = `Background: ${d.label}${it.bg.mode === 'inherit' ? ' (same as above)' : ''}`;
+      row.append(chip);
+    },
+    onSelect: (_, i) => showItem(i),
+    onActivate: () => { if (slidesList.length) slidesList.focus(); },
+  });
+  $('runsheet-body').append(runList.el);
+
+  const slidesList = createListbox({
+    label: 'Slides of this item',
+    pageKeys: false,
+    renderRow(row, slide, i) {
+      const { display, showChords } = store.get();
+      slide.start = () => goLive(i); // a video player starts its video by taking the item live
+      slide.setRepeat = (value) => setRepeat(slide.item, value);
+      renderSlideRow(row, slide, i, display, showChords);
+    },
+    onPick: (_, i) => { if (store.get().autoLive && !slides[i]?.audio) goLive(i); }, // audio never starts by itself
+    onActivate: (_, i) => goLive(i),
+  });
+  $('ev-slides-body').append(slidesList.el);
+
+  // ----- events and templates -----
+  // Templates are run sheets kept to start new events from. They have their own tab and are edited like events.
+  let showingTemplates = false;
+  const listTabs = createTabs({
+    label: 'Events or templates',
+    tabs: [{ id: 'events', label: 'Events' }, { id: 'templates', label: 'Templates' }],
+    onChange: (id) => { showingTemplates = id === 'templates'; loadEvents(null); },
+  });
+  $('events-tabs-slot').append(listTabs.el);
+  function showList(templates) { // switch to a list without reloading it twice
+    showingTemplates = templates;
+    listTabs.select(templates ? 'templates' : 'events', { notify: false });
+  }
+
+  // ----- loading -----
+  async function loadEvents(selectId = event?.id) {
+    events = await api.listEvents(showingTemplates);
+    eventsList.setItems(events);
+    $('events-count').textContent = events.length ? String(events.length) : '';
+    $('events-empty').hidden = events.length > 0;
+    $('events-empty').textContent = showingTemplates
+      ? 'No templates yet. Open an event, choose Edit event and then Save as template.'
+      : 'No events yet. Create one to plan your service.';
+    $('btn-event-new').hidden = showingTemplates;
+    $('btn-template-use').hidden = !showingTemplates;
+    const i = events.findIndex((e) => e.id === selectId);
+    const pick = i >= 0 ? i : events.length ? 0 : -1;
+    if (pick >= 0) {
+      eventsList.select(pick, { notify: false });
+      await openEvent(events[pick].id);
+    } else {
+      event = null;
+      await loadItems();
+    }
+  }
+
+  async function openEvent(id) {
+    event = events.find((e) => e.id === id) ?? null;
+    await loadItems();
+  }
+
+  async function loadItems(selectItemId = null) {
+    const token = ++loadToken;
+    cache.clear();
+    items = event ? await api.listEventItems(event.id) : [];
+    if (token !== loadToken) return;
+    $('runsheet-title').textContent = event ? event.name : 'Run sheet';
+    $('runsheet-empty').hidden = !event || items.length > 0;
+    $('runsheet-empty-text').textContent = event ? 'This run sheet is empty. Use Add to put songs, Bible passages, text slides, images, videos or audio in it.' : '';
+    runList.setItems(items);
+    syncButtons();
+    refreshMarks();
+    refreshLiveBackground();
+    const i = selectItemId == null ? (items.length ? 0 : -1) : items.findIndex((it) => it.id === selectItemId);
+    if (i >= 0) {
+      runList.select(i, { notify: false });
+      await showItem(i);
+    } else {
+      shown = -1;
+      slides = [];
+      slidesList.setItems([]);
+      $('btn-chords-ev').hidden = true;
+      $('ev-slides-title').textContent = 'Slides';
+    }
+  }
+
+  async function slidesFor(i) {
+    const item = items[i];
+    if (!cache.has(item.id)) cache.set(item.id, await resolve(item));
+    return cache.get(item.id);
+  }
+
+  // ----- clock and timer items -----
+  // Running state lives here (per item, in memory); widgets carry absolute timestamps so every window agrees.
+  const timers = new Map();
+  const timerState = (item) => {
+    if (!timers.has(item.id)) timers.set(item.id, { running: false, endsAt: null, startedAt: null, remainingMs: (item.duration_secs ?? 0) * 1000, elapsedMs: 0 });
+    return timers.get(item.id);
+  };
+  const widgetOf = (item) =>
+    item.kind === 'clock'
+      ? { type: 'clock', format: item.clock_format, seconds: item.show_seconds, title: item.custom_title ?? '' }
+      : { type: 'timer', mode: item.timer_mode, target: item.target_time, title: item.custom_title ?? '', ...timerState(item) };
+
+  function describe(item) {
+    if (item.kind === 'clock') return `Shows the current time (${item.clock_format === '12h' ? '12-hour' : '24-hour'}${item.show_seconds ? ', with seconds' : ''}).`;
+    if (item.timer_mode === 'down') return `Counts down from ${item.subtitle.split('Countdown ')[1]}. Use Start in this pane's header.`;
+    if (item.timer_mode === 'until') return `Counts down to ${item.target_time} today, by itself.`;
+    return 'Stopwatch: counts up from 0:00 when you press Start.';
+  }
+
+  // Turns a run-sheet item into the slides to show.
+  async function resolve(item) {
+    if (item.kind === 'clock' || item.kind === 'timer') {
+      const [text] = KIND_TAG[item.kind];
+      return [{ tag: { text, kind: 'ends' }, key: null, lang: 'en', song: null, columns: [], item, summary: describe(item) }];
+    }
+    if (item.kind === 'image' || item.kind === 'video' || item.kind === 'audio') {
+      if (item.missing) return [];
+      const [text, kind] = KIND_TAG[item.kind];
+      const media = store.get().media[item.media_id];
+      const base = { tag: { text, kind }, key: null, lang: 'en', song: null, columns: [], item };
+      if (item.kind === 'audio') return [media ? { ...base, audio: media } : { ...base, summary: 'This file is not in the library.' }];
+      return [{ ...base, media }];
+    }
+    if (item.kind === 'song') {
+      if (item.missing) return [];
+      const song = await api.getSong(item.song_id, songOptions(store, item.song_id));
+      songMeta.set(item.id, { id: song.id, key: song.key, original_key: song.original_key });
+      return song.slides.map((s) => fromSongSlide(s, song.lang));
+    }
+    if (item.kind === 'slide') {
+      const parsed = await api.previewSlides(item.body);
+      return parsed.map((s) => fromSongSlide(s, item.lang || 'en'));
+    }
+    const verses = await api.biblePassage(item.translations, item.book, item.chapter, item.verse_start, item.verse_end);
+    const langs = item.translations.map(langOfVersion);
+    return verses.map((v) => {
+      const columns = v.texts.map((text, k) => ({ text, lang: langs[k], ref: v.refs[k], translit: null })).filter((c) => c.text);
+      return { tag: null, verse: v.num, key: null, lang: langs[0], song: null, columns };
+    });
+  }
+
+  async function showItem(i) {
+    if (i < 0 || i >= items.length) return;
+    const list = await slidesFor(i);
+    shown = i;
+    slides = list;
+    runList.select(i, { notify: false });
+    $('ev-slides-title').textContent = items[i].title;
+    $('ev-slides-title').lang = items[i].lang ?? '';
+    slidesList.setItems(slides);
+    if (slides.length) slidesList.select(0, { notify: false });
+    refreshMarks();
+    syncButtons();
+    syncTimerButtons();
+    syncVersions();
+    $('btn-chords-ev').hidden = !slidesHaveChords(slides); // only useful when the slides have chords
+    songKey.show(items[i].kind === 'song' ? songMeta.get(items[i].id) ?? null : null, slidesHaveChords(slides));
+  }
+
+  // What an item puts behind (or instead of) its text: an image or video item fills the screen with its file.
+  const bgOf = (item) => (item.kind === 'image' || item.kind === 'video') && !item.missing
+    ? { mode: 'media', color: null, media_id: item.media_id, dim: 0, text: null, fit: 'contain', once: item.kind === 'video', autoplay: item.autoplay, loop: item.repeat }
+    : item.eff ?? null;
+
+  // The live slide keeps the background of its item, which can change when the run sheet is edited.
+  function refreshLiveBackground() {
+    const { live } = store.get();
+    if (live?.kind !== 'event') return;
+    const it = items.find((x) => live.key.startsWith(`${x.id}:`));
+    const changed = JSON.stringify(live.bg ?? null) !== JSON.stringify(it ? bgOf(it) : null)
+      || (live.transition ?? null) !== (it?.transition ?? null)
+      || (live.theme ?? null) !== (it?.theme_eff ?? null);
+    if (it && changed) setLive({ ...live, bg: bgOf(it), transition: it.transition ?? null, theme: it.theme_eff ?? null });
+  }
+
+  // The text of the next slide, for stage screens: in this item, else the first slide of the next item.
+  const nextLinesOf = (slide) => {
+    const col = slide?.columns?.[0];
+    return col?.text ? { lines: col.text.split('\n').filter(Boolean).map((text) => ({ text, lang: col.lang })) } : null;
+  };
+  // Returns undefined while the next item's slides are still being loaded (then fills it in).
+  function nextAfter(slideIndex) {
+    if (slides[slideIndex + 1]) return nextLinesOf(slides[slideIndex + 1]);
+    const following = items[shown + 1];
+    if (!following) return null;
+    if (cache.has(following.id)) return nextLinesOf(cache.get(following.id)[0]);
+    const forKey = liveKey(shown, slideIndex);
+    slidesFor(shown + 1).then((list) => {
+      const cur = store.get().live;
+      if (cur?.kind === 'event' && cur.key === forKey) setLive({ ...cur, next: nextLinesOf(list[0]) });
+    });
+    return undefined;
+  }
+
+  // The repeat button of an audio or video player is saved with the item (the player itself changes at once).
+  async function setRepeat(item, value) {
+    if (!item) return;
+    item.repeat = value;
+    const { id, kind, media_id: mediaId, custom_title: title, autoplay } = item;
+    try {
+      await api.updateEventItem(id, { kind, media_id: mediaId, title, autoplay, repeat: value });
+    } catch {
+      await loadItems(id); // it could not be saved: show what is really stored
+    }
+  }
+
+  // The key of a song item (and how long stanzas are split) changes what its slides look like.
+  const songKey = createTransposeControl({ onChange: () => refreshSlides() });
+  $('transpose-slot-ev').append(songKey.el);
+  function refreshSlides() {
+    cache.clear();
+    if (shown >= 0) showItem(shown);
+  }
+
+  // ----- going live -----
+  const liveKey = (itemIndex, slideIndex) => `${items[itemIndex].id}:${slideIndex}`;
+
+  function goLive(slideIndex) {
+    if (shown < 0 || slideIndex < 0 || slideIndex >= slides.length) return;
+    slidesList.select(slideIndex, { notify: false });
+    const slide = slides[slideIndex];
+    if (slide.audio) { toggleAudio(slide.audio, !!slide.item?.repeat); return; } // audio plays here only, the output screens are not touched
+    const key = liveKey(shown, slideIndex);
+    const upNext = nextAfter(slideIndex);
+    setLive({
+      kind: 'event',
+      key,
+      index: slideIndex,
+      columns: slide.columns,
+      title: items[shown].title,
+      eventName: event?.name ?? '',
+      next: upNext === undefined ? null : upNext,
+      bg: bgOf(items[shown]),
+      transition: items[shown].transition ?? null,
+      theme: items[shown].theme_eff ?? null,
+      ...(slide.item && (slide.item.kind === 'clock' || slide.item.kind === 'timer') ? { widget: widgetOf(slide.item) } : {}),
+    });
+  }
+
+  // ----- Bible versions for the shown item (Slides pane header, max 2) -----
+  const versionSel = createVersionSelect({ versions, onChange: (list) => changeVersions(list), live: true });
+  $('ev-versions-slot').append(versionSel.el);
+
+  function syncVersions() {
+    const it = items[shown];
+    const isBible = it?.kind === 'bible';
+    $('ev-versions-slot').hidden = !isBible;
+    if (isBible) versionSel.setValue(it.translations);
+  }
+
+  async function changeVersions(list) {
+    const it = items[shown];
+    if (!it || it.kind !== 'bible') return;
+    const { live } = store.get();
+    const wasLive = live?.kind === 'event' && live.key.startsWith(`${it.id}:`);
+    const at = live?.index ?? 0;
+    await api.updateEventItem(it.id, {
+      kind: 'bible',
+      translations: list,
+      book: it.book,
+      chapter: it.chapter,
+      verse_start: it.verse_start,
+      verse_end: it.verse_end,
+    });
+    await loadItems(it.id);
+    if (wasLive) goLive(at); // keep what is on screen in step with the new versions
+  }
+
+  // ----- timer controls (Slides pane header) -----
+  const shownTimer = () => {
+    const it = items[shown];
+    return it && it.kind === 'timer' && it.timer_mode !== 'until' ? it : null;
+  };
+
+  function syncTimerButtons() {
+    const it = shownTimer();
+    $('btn-timer-toggle').hidden = !it;
+    $('btn-timer-reset').hidden = !it;
+    if (!it) return;
+    const st = timerState(it);
+    const started = st.running || (it.timer_mode === 'down' ? st.remainingMs < it.duration_secs * 1000 : st.elapsedMs > 0);
+    $('btn-timer-toggle').textContent = st.running ? 'Pause' : started ? 'Resume' : 'Start';
+  }
+
+  function pushLiveWidget(item) {
+    const { live } = store.get();
+    if (live?.kind === 'event' && live.key.startsWith(`${item.id}:`)) setLive({ ...live, widget: widgetOf(item) });
+  }
+
+  function toggleTimer() {
+    const it = shownTimer();
+    if (!it) return false;
+    const st = timerState(it);
+    const now = Date.now();
+    if (it.timer_mode === 'down') {
+      if (st.running) {
+        st.remainingMs = Math.max(0, st.endsAt - now);
+        st.running = false;
+        st.endsAt = null;
+      } else {
+        if (st.remainingMs <= 0) st.remainingMs = it.duration_secs * 1000;
+        st.endsAt = now + st.remainingMs;
+        st.running = true;
+      }
+    } else if (st.running) {
+      st.elapsedMs += now - st.startedAt;
+      st.running = false;
+      st.startedAt = null;
+    } else {
+      st.startedAt = now;
+      st.running = true;
+    }
+    pushLiveWidget(it);
+    syncTimerButtons();
+  }
+
+  function resetTimer() {
+    const it = shownTimer();
+    if (!it) return;
+    timers.delete(it.id);
+    pushLiveWidget(it);
+    syncTimerButtons();
+  }
+
+  // Next / previous slide; at the end of an item, carries on into the neighbouring item.
+  async function step(delta) {
+    const { live } = store.get();
+    let itemIndex = shown;
+    let slideIndex;
+    const liveItem = live?.kind === 'event' ? items.findIndex((it) => live.key.startsWith(`${it.id}:`)) : -1;
+    if (liveItem >= 0) {
+      itemIndex = liveItem;
+      slideIndex = live.index + delta;
+    } else {
+      slideIndex = Math.max(slidesList.selectedIndex, 0); // nothing live yet: show the selected slide
+    }
+    if (itemIndex < 0) return;
+    // Audio items are played from their own pane, so stepping passes over them.
+    const steppable = (list, i) => i >= 0 && i < list.length && !list[i].audio;
+    for (;;) {
+      const list = await slidesFor(itemIndex);
+      if (steppable(list, slideIndex)) break;
+      itemIndex += delta;
+      if (itemIndex < 0 || itemIndex >= items.length) return; // end of the run sheet
+      const next = await slidesFor(itemIndex);
+      slideIndex = delta > 0 ? 0 : next.length - 1;
+      if (steppable(next, slideIndex)) break;
+    }
+    if (itemIndex !== shown) await showItem(itemIndex);
+    goLive(slideIndex);
+  }
+
+  // Hotkeys from stanza tags (1-9, c, b ...): next slide of the shown item with that key.
+  function jump(key) {
+    const matches = slides.flatMap((s, i) => (s.key === key ? [i] : []));
+    if (!matches.length) return false;
+    const { live } = store.get();
+    const current = live?.kind === 'event' && shown >= 0 && live.key.startsWith(`${items[shown].id}:`) ? live.index : slidesList.selectedIndex;
+    goLive(matches.find((i) => i > current) ?? matches[0]);
+  }
+
+  function refreshMarks() {
+    const { live } = store.get();
+    const isEvent = live?.kind === 'event';
+    items.forEach((it, i) => runList.markRow(i, 'is-live', isEvent && live.key.startsWith(`${it.id}:`)));
+    slides.forEach((_, i) => slidesList.markRow(i, 'is-live', isEvent && shown >= 0 && live.key === liveKey(shown, i)));
+  }
+  let shownBg = store.get().display.bgMode;
+  let shownBgColor = store.get().display.bg;
+  let shownBgMedia = store.get().display.bgMedia;
+  let shownTranslit = store.get().display.translit;
+  let shownChords = store.get().showChords;
+  store.subscribe((s, changed) => {
+    if (changed.includes('live')) refreshMarks();
+    if (changed.includes('media') || (changed.includes('display') && (s.display.bgMode !== shownBg || s.display.bg !== shownBgColor || s.display.bgMedia !== shownBgMedia))) {
+      shownBg = s.display.bgMode;
+      shownBgColor = s.display.bg;
+      shownBgMedia = s.display.bgMedia;
+      if (items.length) runList.setItems(items, { keepSelection: true }); // chips show the new default
+      notifyBackground();
+    }
+    if ((changed.includes('display') && s.display.translit !== shownTranslit) || (changed.includes('showChords') && s.showChords !== shownChords)) {
+      shownTranslit = s.display.translit;
+      shownChords = s.showChords;
+      if (slides.length) { slidesList.setItems(slides, { keepSelection: true }); refreshMarks(); }
+    }
+  });
+
+  // ----- run sheet editing -----
+  const addMenu = createSelect({
+    label: 'Add to run sheet',
+    placeholder: 'Add',
+    onChange: (v) => { addMenu.setValue(''); addItem(v); },
+  });
+  addMenu.setOptions([
+    { value: 'song', label: 'Song' },
+    { value: 'bible', label: 'Bible passage' },
+    { value: 'slide', label: 'Text slide' },
+    { value: 'clock', label: 'Clock' },
+    { value: 'timer', label: 'Timer' },
+    { value: 'image', label: 'Image' },
+    { value: 'video', label: 'Video' },
+    { value: 'audio', label: 'Audio' },
+  ]);
+  $('add-item-slot').append(addMenu.el);
+
+  const selectedItem = () => items[runList.selectedIndex] ?? null;
+
+  function syncButtons() {
+    const it = selectedItem();
+    $('btn-event-edit').disabled = !event;
+    $('btn-event-export').disabled = !event || !items.length;
+    addMenu.el.disabled = !event;
+    $('btn-item-up').disabled = !it || runList.selectedIndex === 0;
+    $('btn-item-down').disabled = !it || runList.selectedIndex === items.length - 1;
+    $('btn-item-edit').disabled = !it || it.missing;
+    $('btn-item-remove').disabled = !it;
+    notifyBackground();
+  }
+
+  async function addItem(kind) {
+    if (!event) return;
+    const add = async (payload) => {
+      const id = await api.addEventItem(event.id, payload);
+      await loadEvents(event.id); // refresh the item counts too
+      await loadItems(id);
+    };
+    if (kind === 'song') openSongPicker({ onPick: (song) => add({ kind: 'song', song_id: song.id }) });
+    else if (kind === 'bible') openBibleDialog({ versions, defaultTranslations, onSave: add });
+    else if (kind === 'clock') openClockDialog({ onSave: add });
+    else if (kind === 'timer') openTimerDialog({ onSave: add });
+    else if (kind === 'image' || kind === 'video' || kind === 'audio') openMediaItemDialog({ store, kind, onSave: add });
+    else openTextDialog({ onSave: add });
+  }
+
+  function editItem() {
+    const it = selectedItem();
+    if (!it) return;
+    const save = async (payload) => {
+      await api.updateEventItem(it.id, payload);
+      timers.delete(it.id); // changed settings start the timer afresh
+      await loadItems(it.id);
+    };
+    if (it.kind === 'song') {
+      // Edit the lyrics themselves; keep what is on screen in step if this song is live.
+      const { live } = store.get();
+      const wasLive = live?.kind === 'event' && live.key.startsWith(`${it.id}:`);
+      const at = live?.index ?? 0;
+      editSong(it.song_id, async () => {
+        await loadEvents(event.id);
+        await loadItems(it.id);
+        if (wasLive) (slides.length ? goLive(Math.min(at, slides.length - 1)) : setLive(null));
+      });
+    } else if (it.kind === 'bible') openBibleDialog({ versions, defaultTranslations, item: it, onSave: save });
+    else if (it.kind === 'slide') openTextDialog({ item: it, onSave: save });
+    else if (it.kind === 'clock') openClockDialog({ item: it, onSave: save });
+    else if (it.kind === 'timer') openTimerDialog({ item: it, onSave: save });
+    else openMediaItemDialog({ store, kind: it.kind, item: it, onSave: save });
+  }
+
+  async function removeItem() {
+    const it = selectedItem();
+    if (!it) return;
+    const at = runList.selectedIndex;
+    await api.removeEventItem(it.id);
+    timers.delete(it.id);
+    if (it.kind === 'audio' && audioPlayingId() === it.media_id) stopAudio();
+    const { live } = store.get();
+    if (live?.kind === 'event' && live.key.startsWith(`${it.id}:`)) setLive(null);
+    await loadEvents(event.id);
+    const after = items[Math.min(at, items.length - 1)];
+    await loadItems(after?.id ?? null);
+    runList.focus();
+  }
+
+  async function moveItem(delta) {
+    const it = selectedItem();
+    if (!it) return false;
+    await api.moveEventItem(it.id, delta);
+    await loadItems(it.id);
+    runList.focus();
+  }
+
+  // The right pane's Background setting edits the selected item while this tab is open.
+  const bgListeners = [];
+  const notifyBackground = () => bgListeners.forEach((f) => f());
+  function describeSelectedBackground() {
+    const it = selectedItem();
+    if (!it) return { color: '#000000', image: null, label: 'Select an item', disabled: true };
+    const { display, media } = store.get();
+    const d = describeBackground(it.eff, display, media);
+    return { ...d, label: it.bg.mode === 'inherit' ? `${d.label} (same as above)` : d.label, disabled: false };
+  }
+
+  function changeBackground() {
+    const it = selectedItem();
+    if (!it) return;
+    openBackgroundPicker({
+      store,
+      title: `Background from "${it.title}" on`,
+      current: it.bg,
+      inheritLabel: 'Same as the item above',
+      onPick: async (bg) => {
+        await api.setItemBackground(it.id, toPayload(bg));
+        await loadItems(it.id);
+        await loadMedia(store); // an image just used moves to the top of the picker
+      },
+    });
+  }
+
+  async function newEvent() {
+    if (showingTemplates) showList(false); // a new event always goes in the events list
+    const templates = await api.listEvents(true);
+    openEventDialog({ store, templates, onSaved: async (id) => { showList(false); await loadEvents(id); } });
+  }
+
+  // A new event from the selected template (also offered in the template's Edit dialog).
+  function useTemplate(template, closeEditor = () => {}) {
+    openNameDialog({
+      title: 'New event from this template',
+      label: 'Event name',
+      value: today(),
+      confirmLabel: 'Create',
+      async onSubmit(name) {
+        const id = await api.copyEvent(template.id, name, false);
+        closeEditor();
+        showList(false);
+        await loadEvents(id);
+      },
+    });
+  }
+
+  function editEvent() {
+    if (!event) return;
+    openEventDialog({
+      store,
+      event,
+      onSaved: (id) => loadEvents(id),
+      onDuplicate: (ev, closeEditor) => openNameDialog({
+        title: 'Duplicate event',
+        label: 'Name of the copy',
+        value: `${ev.name} (copy)`,
+        confirmLabel: 'Duplicate',
+        async onSubmit(name) {
+          const id = await api.copyEvent(ev.id, name, false);
+          closeEditor();
+          await loadEvents(id);
+        },
+      }),
+      onSaveTemplate: (ev, closeEditor) => openNameDialog({
+        title: 'Save as template',
+        label: 'Template name',
+        value: `${ev.name} template`,
+        confirmLabel: 'Save',
+        async onSubmit(name) {
+          const id = await api.copyEvent(ev.id, name, true);
+          closeEditor();
+          showList(true); // show where it went
+          await loadEvents(id);
+        },
+      }),
+      onUseTemplate: (ev, closeEditor) => useTemplate(ev, closeEditor),
+      async onDelete(ev, closeEditor) {
+        if (!(await confirmDeleteEvent(ev))) return;
+        await api.deleteEvent(ev.id);
+        const { live } = store.get();
+        if (live?.kind === 'event') setLive(null);
+        event = null;
+        closeEditor();
+        await loadEvents(null);
+      },
+    });
+  }
+
+  $('btn-event-edit').addEventListener('click', editEvent);
+  $('btn-event-export').addEventListener('click', () => event && items.length && openRunSheetExport({ event, items }));
+  $('btn-template-use').addEventListener('click', () => event && useTemplate(event));
+  $('btn-event-new').addEventListener('click', newEvent);
+  $('btn-item-up').addEventListener('click', () => moveItem(-1));
+  $('btn-item-down').addEventListener('click', () => moveItem(1));
+  $('btn-item-edit').addEventListener('click', editItem);
+  $('btn-item-remove').addEventListener('click', removeItem);
+  $('btn-timer-toggle').addEventListener('click', toggleTimer);
+  $('btn-timer-reset').addEventListener('click', resetTimer);
+  on('item.delete', () => (document.activeElement === runList.el ? removeItem() : false));
+
+  return {
+    el: runList.el,
+    focus: () => (items.length ? runList.focus() : eventsList.focus()),
+    // Reload on every visit: items may have been added from the Songs or Bible tab.
+    activate: () => loadEvents(event?.id).then(() => (items.length ? runList.focus() : eventsList.focus())),
+    step,
+    jump,
+    refreshSlides,
+    toggleTimer,
+    edit: editItem,
+    backgroundTarget: {
+      describe: describeSelectedBackground,
+      open: changeBackground,
+      onChange: (cb) => bgListeners.push(cb),
+      // Text colour of the selected item. It is stored with the background (and so inherited with it): changing
+      // it on an item that only inherits copies the background it shows into the item first.
+      getText: () => selectedItem()?.eff?.text ?? resolveTheme(selectedItem()?.theme_eff ?? null, store).color,
+      textDisabled: () => !selectedItem(),
+      canResetText: () => !!selectedItem() && selectedItem().bg.mode !== 'inherit' && !!selectedItem().bg.text,
+      async setText(text) {
+        const it = selectedItem();
+        if (!it) return;
+        const { display } = store.get();
+        const base = it.bg.mode !== 'inherit'
+          ? it.bg
+          : it.eff
+            ? { mode: it.eff.mode, color: it.eff.color, media_id: it.eff.media_id, dim: it.eff.dim, fit: it.eff.fit }
+            : { mode: display.bgMode, color: display.bg, media_id: display.bgMedia, dim: display.bgDim, fit: display.bgFit };
+        await api.setItemBackground(it.id, toPayload({ ...base, text }));
+        await loadItems(it.id);
+      },
+      getTheme: () => selectedItem()?.theme_id ?? null,
+      themeDisabled: () => !selectedItem(),
+      async setTheme(themeId) {
+        const it = selectedItem();
+        if (!it) return;
+        await api.setItemTheme(it.id, themeId);
+        await loadItems(it.id);
+      },
+      getTransition: () => selectedItem()?.transition ?? null,
+      transitionDisabled: () => !selectedItem(),
+      async setTransition(transition) {
+        const it = selectedItem();
+        if (!it) return;
+        await api.setItemTransition(it.id, transition);
+        await loadItems(it.id);
+      },
+    },
+    newEvent,
+    moveSelected: (delta) => (document.activeElement === runList.el ? moveItem(delta) : false),
+    ready: loadEvents(null),
+  };
+}

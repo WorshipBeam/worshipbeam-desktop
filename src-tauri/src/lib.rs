@@ -1,0 +1,794 @@
+mod app_menu;
+mod bible;
+mod bible_search;
+mod bible_store;
+mod db;
+mod events;
+mod fonts;
+mod legacy_data;
+mod log;
+mod lyrics;
+mod media;
+mod run_sheet;
+mod songs;
+mod theme_file;
+mod themes;
+mod updates;
+mod tokenchars;
+mod windows;
+
+use rusqlite::Connection;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, RwLock};
+use serde::Serialize;
+use tauri::{Emitter, Manager, State, WindowEvent};
+
+#[derive(Serialize, Clone)]
+struct BibleVersion {
+    id: String,
+    name: String,
+    abbr: String,
+    lang: String,
+    /// Downloaded by the user (can be removed); the bundled ones cannot.
+    removable: bool,
+    revision: i64,
+}
+
+type BibleConn = Arc<Mutex<Connection>>;
+
+struct Dbs {
+    songs: Mutex<Connection>,
+    bibles: RwLock<HashMap<String, BibleConn>>,
+    versions: RwLock<Vec<BibleVersion>>,
+    /// Folder for Bibles the user downloads (inside the app data folder).
+    bible_dir: std::path::PathBuf,
+    /// Bibles being downloaded right now.
+    downloading: Mutex<std::collections::HashSet<String>>,
+    /// Folder of the verse search indexes, and a lock so one Bible's index is not built twice at once.
+    search_dir: std::path::PathBuf,
+    index_lock: Mutex<()>,
+    crossrefs: Mutex<Connection>,
+    events: Mutex<Connection>,
+    media_dir: std::path::PathBuf,
+}
+
+fn lang_code(name: &str) -> &'static str {
+    match name.to_lowercase().as_str() {
+        "malayalam" => "ml",
+        "english" => "en",
+        "tamil" => "ta",
+        "telugu" => "te",
+        "kannada" => "kn",
+        "hindi" => "hi",
+        "bengali" => "bn",
+        _ => "",
+    }
+}
+
+/// Opens one `<id>.sqlite` Bible; None when it is not a valid Bible file.
+fn open_bible(path: &std::path::Path, removable: bool) -> Option<(BibleVersion, BibleConn)> {
+    let id = path.file_stem()?.to_str()?.to_string();
+    if id == "crossrefs" {
+        return None;
+    }
+    let conn = db::open_readonly(path).ok()?;
+    let (name, abbr, language, revision): (String, Option<String>, String, Option<i64>) = conn
+        .query_row("SELECT title, abbreviation, language, revision FROM meta LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .ok()?;
+    let version = BibleVersion { abbr: abbr.unwrap_or_else(|| id.to_uppercase()), lang: lang_code(&language).into(), name, id, removable, revision: revision.unwrap_or(0) };
+    Some((version, Arc::new(Mutex::new(conn))))
+}
+
+/// Every `<id>.sqlite` with a `meta` row in the bundled data folder and in the downloads folder is a Bible version.
+fn discover_bibles(bundled: &std::path::Path, downloaded: &std::path::Path) -> (HashMap<String, BibleConn>, Vec<BibleVersion>) {
+    let mut bibles = HashMap::new();
+    let mut versions = Vec::new();
+    for (dir, removable) in [(bundled, false), (downloaded, true)] {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if entry.path().extension().and_then(|e| e.to_str()) != Some("sqlite") {
+                continue;
+            }
+            let Some((v, conn)) = open_bible(&entry.path(), removable) else { continue };
+            if bibles.contains_key(&v.id) {
+                continue;
+            }
+            bibles.insert(v.id.clone(), conn);
+            versions.push(v);
+        }
+    }
+    versions.sort_by(|a, b| a.name.cmp(&b.name));
+    (bibles, versions)
+}
+
+fn err(e: impl ToString) -> String {
+    let message = e.to_string();
+    log::error(&message); // internal failures are kept in the log file
+    message
+}
+
+fn is_ml(s: &Dbs, translation: &str) -> bool {
+    s.versions.read().map(|v| v.iter().any(|v| v.id == translation && v.lang == "ml")).unwrap_or(false)
+}
+
+/// Locks several Bibles at once. Always in the same order whatever order they were asked for, so two requests that
+/// want the same pair the other way round cannot each wait on the other for ever; the same Bible twice is refused,
+/// since locking it again would wait on itself.
+fn lock_all(handles: &[BibleConn]) -> Result<Vec<std::sync::MutexGuard<'_, Connection>>, String> {
+    let mut order: Vec<usize> = (0..handles.len()).collect();
+    order.sort_by_key(|&i| Arc::as_ptr(&handles[i]) as usize);
+    if order.windows(2).any(|w| Arc::ptr_eq(&handles[w[0]], &handles[w[1]])) {
+        return Err("Choose two different Bible versions.".into());
+    }
+    let mut slots: Vec<Option<std::sync::MutexGuard<'_, Connection>>> = handles.iter().map(|_| None).collect();
+    for i in order {
+        slots[i] = Some(handles[i].lock().map_err(err)?);
+    }
+    Ok(slots.into_iter().flatten().collect())
+}
+
+fn bible(s: &Dbs, id: &str) -> Result<BibleConn, String> {
+    s.bibles.read().map_err(err)?.get(id).cloned().ok_or_else(|| format!("unknown translation: {id}"))
+}
+
+/// An error the web view could not handle by itself (a script error or an unhandled rejection).
+#[tauri::command]
+async fn log_frontend_error(message: String, source: Option<String>) {
+    let text: String = message.chars().take(4000).collect();
+    log::write("UI-ERROR", &match source {
+        Some(src) => format!("{} ({text})", src.chars().take(200).collect::<String>()),
+        None => text,
+    });
+}
+
+/// The end of the log file, for "Copy log" in Settings.
+#[tauri::command]
+async fn read_log() -> String {
+    log::tail(64 * 1024)
+}
+
+/// The version of the app that is running.
+#[tauri::command]
+fn get_app_version(app: tauri::AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+/// Looks for a newer version on worshipbeam.com. `None` when the site has no update file; an error when it cannot be
+/// reached (the page decides whether to say so).
+#[tauri::command]
+async fn check_for_updates(app: tauri::AppHandle) -> Result<Option<updates::Status>, String> {
+    let current = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || updates::fetch(&current)).await.map_err(err)?
+}
+
+/// Opens a download page or file from worshipbeam.com in the browser. Only our own links are opened.
+#[tauri::command]
+async fn open_download(url: String) -> Result<(), String> {
+    if !updates::trusted_link(&url) {
+        return Err("That link is not on worshipbeam.com.".into());
+    }
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(windows)]
+    let opener = "explorer";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let opener = "xdg-open";
+    std::process::Command::new(opener).arg(url).spawn().map(|_| ()).map_err(err)
+}
+
+/// Shows the log folder in Finder, Explorer or the file manager.
+#[tauri::command]
+async fn open_log_folder() -> Result<(), String> {
+    let dir = log::dir().ok_or("There is no log folder yet.")?;
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(windows)]
+    let opener = "explorer";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let opener = "xdg-open";
+    std::process::Command::new(opener).arg(dir).spawn().map(|_| ()).map_err(err)
+}
+
+#[tauri::command]
+async fn search_songs(s: State<'_, Dbs>, query: String, lang: Option<String>) -> Result<Vec<songs::SongHit>, String> {
+    let c = s.songs.lock().map_err(err)?;
+    songs::search(&c, &query, lang.as_deref(), 10_000).map_err(err)
+}
+
+#[tauri::command]
+async fn create_song(s: State<'_, Dbs>, song: songs::SongInput) -> Result<i64, String> {
+    let c = s.songs.lock().map_err(err)?;
+    songs::create(&c, song)
+}
+
+#[tauri::command]
+async fn update_song(s: State<'_, Dbs>, id: i64, song: songs::SongInput) -> Result<(), String> {
+    let c = s.songs.lock().map_err(err)?;
+    songs::update(&c, id, song)
+}
+
+#[tauri::command]
+async fn delete_song(s: State<'_, Dbs>, id: i64) -> Result<(), String> {
+    let c = s.songs.lock().map_err(err)?;
+    songs::delete(&c, id).map_err(err)
+}
+
+/// Parses lyrics text the way the app will show it (used by the editor for transliteration).
+#[tauri::command]
+async fn preview_slides(body: String) -> Vec<lyrics::Slide> {
+    lyrics::slides(&db::nfc(&body))
+}
+
+/// Stanzas from the editor -> the text format stored in the database (used when switching to text view).
+#[tauri::command]
+async fn compose_body(stanzas: Vec<lyrics::StanzaInput>) -> String {
+    lyrics::compose(&stanzas)
+}
+
+#[tauri::command]
+async fn list_events(s: State<'_, Dbs>, templates: Option<bool>) -> Result<Vec<events::EventRow>, String> {
+    let c = s.events.lock().map_err(err)?;
+    events::list_events(&c, templates.unwrap_or(false)).map_err(err)
+}
+
+/// Duplicates an event (or turns it into a template, or starts an event from a template).
+#[tauri::command]
+async fn copy_event(s: State<'_, Dbs>, id: i64, name: String, as_template: bool) -> Result<i64, String> {
+    let c = s.events.lock().map_err(err)?;
+    events::copy_event(&c, id, &name, as_template)
+}
+
+#[tauri::command]
+async fn create_event(s: State<'_, Dbs>, event: events::EventInput) -> Result<i64, String> {
+    let c = s.events.lock().map_err(err)?;
+    events::create_event(&c, event)
+}
+
+#[tauri::command]
+async fn update_event(s: State<'_, Dbs>, id: i64, event: events::EventInput) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    events::update_event(&c, id, event)
+}
+
+#[tauri::command]
+async fn delete_event(s: State<'_, Dbs>, id: i64) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    events::delete_event(&c, id).map_err(err)
+}
+
+/// Looks up the display name of a book in a version, reading each version's book list only once.
+fn book_namer(s: &Dbs) -> impl Fn(&str, &str) -> Option<String> + '_ {
+    let cache: std::cell::RefCell<HashMap<String, Vec<bible::Book>>> = Default::default();
+    move |translation: &str, usfm: &str| {
+        let mut cache = cache.borrow_mut();
+        if !cache.contains_key(translation) {
+            let handle = bible(s, translation).ok()?;
+            let conn = handle.lock().ok()?;
+            cache.insert(translation.to_string(), bible::books(&conn, is_ml(s, translation)).ok()?);
+        }
+        cache.get(translation)?.iter().find(|b| b.usfm == usfm).map(|b| b.name.clone())
+    }
+}
+
+#[tauri::command]
+async fn list_event_items(s: State<'_, Dbs>, event_id: i64) -> Result<Vec<events::ItemView>, String> {
+    let book_name = book_namer(&s);
+    let ev = s.events.lock().map_err(err)?;
+    let songs = s.songs.lock().map_err(err)?;
+    events::list_items(&ev, &songs, &book_name, event_id).map_err(err)
+}
+
+/// The run sheet as plain text, for saving or sharing. `transposes` are the key changes chosen for songs (song id -> semitones).
+#[tauri::command]
+async fn export_run_sheet_text(
+    s: State<'_, Dbs>,
+    event_id: i64,
+    include_lyrics: bool,
+    include_chords: bool,
+    transposes: Option<HashMap<i64, i32>>,
+) -> Result<String, String> {
+    let book_name = book_namer(&s);
+    let ev = s.events.lock().map_err(err)?;
+    let songs = s.songs.lock().map_err(err)?;
+    run_sheet::text(&ev, &songs, &book_name, event_id, &run_sheet::Options { lyrics: include_lyrics, chords: include_chords }, &transposes.unwrap_or_default())
+}
+
+/// Saves text at a place the user chose in the Save dialog. Only `.txt` files, and only at full paths.
+#[tauri::command]
+async fn save_text_file(path: String, content: String) -> Result<(), String> {
+    let target = std::path::Path::new(&path);
+    if !target.is_absolute() || target.extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref() != Some("txt") {
+        return Err("Choose a place to save a .txt file.".into());
+    }
+    std::fs::write(target, content).map_err(err)
+}
+
+#[tauri::command]
+async fn add_event_item(s: State<'_, Dbs>, event_id: i64, item: events::ItemInput) -> Result<i64, String> {
+    let c = s.events.lock().map_err(err)?;
+    events::add_item(&c, event_id, item)
+}
+
+#[tauri::command]
+async fn update_event_item(s: State<'_, Dbs>, id: i64, item: events::ItemInput) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    events::update_item(&c, id, item)
+}
+
+#[tauri::command]
+async fn remove_event_item(s: State<'_, Dbs>, id: i64) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    events::remove_item(&c, id).map_err(err)
+}
+
+#[tauri::command]
+async fn move_event_item(s: State<'_, Dbs>, id: i64, delta: i64) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    events::move_item(&c, id, delta).map_err(err)
+}
+
+/// Verses of one chapter (a range, or all) in one to three translations, with display references.
+#[tauri::command]
+async fn bible_passage(
+    s: State<'_, Dbs>,
+    translations: Vec<String>,
+    book: String,
+    chapter: i64,
+    verse_start: Option<i64>,
+    verse_end: Option<i64>,
+) -> Result<Vec<bible::PassageVerse>, String> {
+    let handles = translations.iter().map(|t| bible(&s, t)).collect::<Result<Vec<_>, _>>()?;
+    let guards = lock_all(&handles)?;
+    let pairs: Vec<(&Connection, bool)> = guards.iter().zip(&translations).map(|(g, t)| (&**g, is_ml(&s, t))).collect();
+    bible::passage(&pairs, &book, chapter, verse_start, verse_end).map_err(err)
+}
+
+#[tauri::command]
+async fn list_media(s: State<'_, Dbs>) -> Result<Vec<media::MediaItem>, String> {
+    let c = s.events.lock().map_err(err)?;
+    media::list(&c, &s.media_dir).map_err(err)
+}
+
+/// Imports files by path (from the file chooser or a drop). The files are copied by the OS, so even a
+/// multi-gigabyte video never passes through the webview.
+#[tauri::command]
+async fn import_media_paths(app: tauri::AppHandle, paths: Vec<String>) -> Result<Vec<media::ImportOutcome>, String> {
+    // On a worker thread of its own: copying a big video must not hold up the other commands.
+    tauri::async_runtime::spawn_blocking(move || {
+        let s = app.state::<Dbs>();
+        media::import_paths(&s.events, &s.media_dir, &paths)
+    })
+    .await
+    .map_err(err)
+}
+
+#[tauri::command]
+async fn save_media_thumb(s: State<'_, Dbs>, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else { return Err("No thumbnail data was received.".into()) };
+    let id: i64 = request.headers().get("x-id").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).ok_or("Missing id")?;
+    let c = s.events.lock().map_err(err)?;
+    media::save_thumb(&c, &s.media_dir, id, data)
+}
+
+#[tauri::command]
+async fn rename_media(s: State<'_, Dbs>, id: i64, name: String) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    media::rename(&c, id, &name)
+}
+
+#[tauri::command]
+async fn media_usage(s: State<'_, Dbs>, id: i64) -> Result<media::Usage, String> {
+    let c = s.events.lock().map_err(err)?;
+    media::usage(&c, id).map_err(err)
+}
+
+#[tauri::command]
+async fn delete_media(s: State<'_, Dbs>, id: i64) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    media::delete(&c, &s.media_dir, id).map_err(err)
+}
+
+#[tauri::command]
+async fn set_event_background(s: State<'_, Dbs>, id: i64, background: events::Bg) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    events::set_event_background(&c, id, background)
+}
+
+#[tauri::command]
+async fn set_item_background(s: State<'_, Dbs>, id: i64, background: events::Bg) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    events::set_item_background(&c, id, background)
+}
+
+/// The fonts installed on this computer, with the scripts each can draw. Scanned on the first call.
+#[tauri::command]
+async fn list_system_fonts() -> Result<Vec<fonts::FontInfo>, String> {
+    tauri::async_runtime::spawn_blocking(|| fonts::installed().to_vec()).await.map_err(err)
+}
+
+#[tauri::command]
+async fn list_themes(s: State<'_, Dbs>) -> Result<Vec<themes::ThemeRow>, String> {
+    let c = s.events.lock().map_err(err)?;
+    themes::list(&c).map_err(err)
+}
+
+#[tauri::command]
+async fn create_theme(s: State<'_, Dbs>, name: String, theme: themes::Theme) -> Result<i64, String> {
+    let c = s.events.lock().map_err(err)?;
+    themes::create(&c, &name, theme)
+}
+
+#[tauri::command]
+async fn update_theme(s: State<'_, Dbs>, id: i64, name: String, theme: themes::Theme) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    themes::update(&c, id, &name, theme)
+}
+
+#[tauri::command]
+async fn delete_theme(s: State<'_, Dbs>, id: i64) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    themes::delete(&c, id)
+}
+
+/// A path the user chose in a file dialog, which must be a full path to a `.wbtheme` file.
+fn theme_file_path(path: &str) -> Result<&std::path::Path, String> {
+    let p = std::path::Path::new(path);
+    if !p.is_absolute() || p.extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref() != Some("wbtheme") {
+        return Err("Choose a .wbtheme file.".into());
+    }
+    Ok(p)
+}
+
+/// Saves a theme and its pictures as one `.wbtheme` file at a place the user chose.
+#[tauri::command]
+async fn export_theme(app: tauri::AppHandle, id: i64, path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let target = theme_file_path(&path)?;
+        let s = app.state::<Dbs>();
+        // Only the quick database reads are done under the lock; the picture files are read after it is released.
+        let (name, mut theme, found) = {
+            let c = s.events.lock().map_err(err)?;
+            let row = themes::list(&c).map_err(err)?.into_iter().find(|t| t.id == id).ok_or("Theme not found")?;
+            // A picture that was deleted from the library is simply left out.
+            let found: Vec<(i64, media::MediaItem)> =
+                row.theme.media_ids().into_iter().filter_map(|mid| media::get(&c, &s.media_dir, mid).ok().map(|item| (mid, item))).filter(|(_, item)| item.kind == "image").collect();
+            (row.name, row.theme, found)
+        };
+        let mut pictures: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut ids = Vec::new();
+        for (mid, item) in found {
+            let bytes = std::fs::read(&item.path).map_err(|_| format!("Could not read the picture \"{}\".", item.name))?;
+            pictures.push((item.name, bytes));
+            ids.push(mid);
+        }
+        theme.remap_media(|m| ids.iter().position(|x| *x == m).map(|i| i as i64));
+        let data = theme_file::pack(&name, &theme, &pictures)?;
+        std::fs::write(target, data).map_err(err)
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Adds the theme in a `.wbtheme` file (and the pictures it brings) and returns the new theme's id.
+#[tauri::command]
+async fn import_theme(app: tauri::AppHandle, path: String) -> Result<i64, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let source = theme_file_path(&path)?;
+        let size = std::fs::metadata(source).map_err(|_| "Could not read that file.".to_string())?.len();
+        if size > theme_file::MAX_FILE {
+            return Err("That file is too large to be a theme.".to_string());
+        }
+        let data = std::fs::read(source).map_err(|_| "Could not read that file.".to_string())?;
+        let mut file = theme_file::unpack(&data)?;
+        let s = app.state::<Dbs>();
+        // Each picture goes into the media library like any other image.
+        let mut new_ids: Vec<Option<i64>> = Vec::new();
+        for (n, (name, bytes)) in file.pictures.iter().enumerate() {
+            std::fs::create_dir_all(&s.media_dir).map_err(err)?;
+            let temp = s.media_dir.join(format!(".wbtheme-{}-{n}.tmp", std::process::id()));
+            std::fs::write(&temp, bytes).map_err(err)?;
+            let staged = media::stage_file(&s.media_dir, &temp);
+            let _ = std::fs::remove_file(&temp);
+            let staged = staged?;
+            if !staged.is_image() {
+                return Err(format!("The picture \"{name}\" is not an image."));
+            }
+            let c = s.events.lock().map_err(err)?;
+            let item = media::commit_staged(&c, &s.media_dir, staged)?;
+            let _ = media::rename(&c, item.id, name);
+            new_ids.push(Some(item.id));
+        }
+        file.theme.remap_media(|i| usize::try_from(i).ok().and_then(|i| new_ids.get(i).copied().flatten()));
+        let c = s.events.lock().map_err(err)?;
+        themes::create(&c, &file.name, file.theme)
+    })
+    .await
+    .map_err(err)?
+}
+
+#[tauri::command]
+async fn reset_themes(s: State<'_, Dbs>) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    themes::reset(&c)
+}
+
+#[tauri::command]
+async fn set_event_theme(s: State<'_, Dbs>, id: i64, theme_id: Option<i64>) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    events::set_event_theme(&c, id, theme_id)
+}
+
+#[tauri::command]
+async fn set_item_theme(s: State<'_, Dbs>, id: i64, theme_id: Option<i64>) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    events::set_item_theme(&c, id, theme_id)
+}
+
+#[tauri::command]
+async fn set_item_transition(s: State<'_, Dbs>, id: i64, transition: Option<String>) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    events::set_item_transition(&c, id, transition)
+}
+
+/// Marks an image as just used (the picker lists recently used images first).
+#[tauri::command]
+async fn touch_media(s: State<'_, Dbs>, id: i64) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    media::touch(&c, id).map_err(err)
+}
+
+#[tauri::command]
+async fn song_languages(s: State<'_, Dbs>) -> Result<Vec<String>, String> {
+    let c = s.songs.lock().map_err(err)?;
+    songs::languages(&c).map_err(err)
+}
+
+#[tauri::command]
+async fn bible_versions(s: State<'_, Dbs>) -> Result<Vec<BibleVersion>, String> {
+    Ok(s.versions.read().map_err(err)?.clone())
+}
+
+#[tauri::command]
+async fn get_song(s: State<'_, Dbs>, id: i64, max_lines: Option<usize>, transpose: Option<i32>) -> Result<songs::Song, String> {
+    let c = s.songs.lock().map_err(err)?;
+    songs::view(&c, id, max_lines.unwrap_or(0), transpose.unwrap_or(0)).map_err(err)
+}
+
+#[tauri::command]
+async fn bible_books(s: State<'_, Dbs>, translation: String) -> Result<Vec<bible::Book>, String> {
+    let h = bible(&s, &translation)?;
+    let c = h.lock().map_err(err)?;
+    bible::books(&c, is_ml(&s, &translation)).map_err(err)
+}
+
+#[tauri::command]
+async fn parse_reference(s: State<'_, Dbs>, translation: String, input: String) -> Result<Option<bible::Reference>, String> {
+    let h = bible(&s, &translation)?;
+    let c = h.lock().map_err(err)?;
+    bible::parse_reference(&c, &input).map_err(err)
+}
+
+#[tauri::command]
+async fn bible_chapter(s: State<'_, Dbs>, translations: Vec<String>, book: String, chapter: i64) -> Result<Vec<bible::MultiVerse>, String> {
+    let mut chapters = Vec::with_capacity(translations.len());
+    for t in &translations {
+        let h = bible(&s, t)?;
+        let c = h.lock().map_err(err)?;
+        chapters.push(bible::chapter(&c, &book, chapter).map_err(err)?);
+    }
+    Ok(bible::merge_chapters(chapters))
+}
+
+/// A verse found by a word search.
+#[derive(Serialize)]
+struct BibleHit {
+    book: String,
+    chapter: i64,
+    verse: i64,
+    /// "John 3:16", with the book name of that version.
+    label: String,
+    text: String,
+}
+
+/// Verses that contain the words typed. The first search of a Bible builds its index (a moment), after that it is instant.
+#[tauri::command]
+async fn search_bible(app: tauri::AppHandle, translation: String, query: String) -> Result<Vec<BibleHit>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let s = app.state::<Dbs>();
+        let handle = bible(&s, &translation)?;
+        let path = s.search_dir.join(format!("{translation}.fts"));
+        {
+            let _building = s.index_lock.lock().map_err(err)?;
+            let conn = handle.lock().map_err(err)?;
+            bible_search::ensure_index(&conn, &path)?;
+        }
+        let hits = bible_search::search(&path, &query, 100)?;
+        let names: HashMap<String, String> = {
+            let conn = handle.lock().map_err(err)?;
+            bible::books(&conn, is_ml(&s, &translation)).map_err(err)?.into_iter().map(|b| (b.usfm, b.name)).collect()
+        };
+        Ok(hits
+            .into_iter()
+            .map(|h| BibleHit {
+                label: format!("{} {}:{}", names.get(&h.book).unwrap_or(&h.book), h.chapter, h.verse),
+                book: h.book,
+                chapter: h.chapter,
+                verse: h.verse,
+                text: h.text,
+            })
+            .collect())
+    })
+    .await
+    .map_err(err)?
+}
+
+#[tauri::command]
+async fn cross_refs(s: State<'_, Dbs>, translation: String, reference: String) -> Result<Vec<bible::CrossRef>, String> {
+    let h = bible(&s, &translation)?;
+    let b = h.lock().map_err(err)?;
+    let x = s.crossrefs.lock().map_err(err)?;
+    bible::cross_refs(&b, &x, &reference, is_ml(&s, &translation), 30).map_err(err)
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .on_menu_event(|app, event| {
+            if event.id() == "new-song" {
+                let _ = app.emit("menu:new-song", ());
+            } else if event.id() == "new-event" {
+                let _ = app.emit("menu:new-event", ());
+            }
+        })
+        .setup(|app| {
+            app.set_menu(app_menu::build_menu(app.handle())?)?;
+            let dir = db::data_dir(app.path().resource_dir().ok());
+            // Everything the user creates lives in the app data folder (writable in a packaged app).
+            let data = app.path().app_data_dir()?;
+            log::init(&data.join("logs"));
+            legacy_data::migrate_legacy_data(&data, "app.hymns.presenter");
+            std::fs::create_dir_all(&data)?;
+            // The shipped songs are only a starting copy; from then on the library is the user's own.
+            let songs = songs::open_user_library(&data.join("songs.db"), &dir.join("songs.db"))?;
+            let events_conn = Connection::open(data.join("events.db"))?;
+            events::open(&events_conn)?;
+            media::clean_staging(&data.join("media"));
+            let bible_dir = data.join("bibles");
+            std::fs::create_dir_all(&bible_dir)?;
+            bible_store::clean_leftovers(&bible_dir);
+            let (bibles, versions) = discover_bibles(&dir, &bible_dir);
+            app.manage(Dbs {
+                songs: Mutex::new(songs),
+                bibles: RwLock::new(bibles),
+                versions: RwLock::new(versions),
+                bible_dir,
+                downloading: Mutex::new(Default::default()),
+                search_dir: data.join("search"),
+                index_lock: Mutex::new(()),
+                crossrefs: Mutex::new(db::open_readonly(&dir.join("crossrefs.sqlite"))?),
+                events: Mutex::new(events_conn),
+                media_dir: data.join("media"),
+            });
+            Ok(())
+        })
+        .on_window_event(|w, e| {
+            if windows::is_screen_label(w.label()) && matches!(e, WindowEvent::Destroyed) {
+                let _ = w.app_handle().emit("screen:closed", w.label().to_string());
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            log_frontend_error,
+            read_log,
+            open_log_folder,
+            search_songs,
+            windows::open_stream_window,
+            bible_store::remote_bibles,
+            bible_store::download_bible,
+            bible_store::remove_bible,
+            song_languages,
+            list_media,
+            import_media_paths,
+            save_media_thumb,
+            rename_media,
+            media_usage,
+            delete_media,
+            set_event_background,
+            set_item_background,
+            set_item_transition,
+            list_themes,
+            get_app_version,
+            check_for_updates,
+            open_download,
+            list_system_fonts,
+            create_theme,
+            update_theme,
+            delete_theme,
+            reset_themes,
+            export_theme,
+            import_theme,
+            set_event_theme,
+            set_item_theme,
+            touch_media,
+            list_events,
+            copy_event,
+            create_event,
+            update_event,
+            delete_event,
+            list_event_items,
+            export_run_sheet_text,
+            save_text_file,
+            add_event_item,
+            update_event_item,
+            remove_event_item,
+            move_event_item,
+            bible_passage,
+            preview_slides,
+            compose_body,
+            create_song,
+            update_song,
+            delete_song,
+            bible_versions,
+            get_song,
+            bible_books,
+            parse_reference,
+            bible_chapter,
+            cross_refs,
+            search_bible,
+            windows::list_monitors,
+            windows::open_screen,
+            windows::close_screen,
+            windows::close_all_screens,
+            windows::identify_screens
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running app");
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+
+    fn handle(tag: i64) -> BibleConn {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(&format!("CREATE TABLE t (v INTEGER); INSERT INTO t VALUES ({tag});")).unwrap();
+        Arc::new(Mutex::new(c))
+    }
+
+    #[test]
+    fn bibles_are_locked_together_in_the_order_asked_and_never_twice() {
+        let (a, b) = (handle(1), handle(2));
+        for pair in [vec![a.clone(), b.clone()], vec![b.clone(), a.clone()]] {
+            let guards = lock_all(&pair).unwrap();
+            let seen: Vec<i64> = guards.iter().map(|g| g.query_row("SELECT v FROM t", [], |r| r.get(0)).unwrap()).collect();
+            assert_eq!(seen, if Arc::ptr_eq(&pair[0], &a) { vec![1, 2] } else { vec![2, 1] }); // results follow the request order
+        }
+        assert!(lock_all(&[a.clone(), a]).is_err());
+    }
+}
+
+#[cfg(test)]
+mod permission_tests {
+    /// The names registered in `generate_handler!`.
+    fn handler_commands() -> Vec<String> {
+        let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lib.rs")).unwrap();
+        let start = src.find("generate_handler![").unwrap() + "generate_handler![".len();
+        let block = &src[start..start + src[start..].find("])").unwrap()];
+        block.split(',').map(|n| n.trim().rsplit("::").next().unwrap().to_string()).filter(|n| !n.is_empty()).collect()
+    }
+
+    #[test]
+    fn every_command_is_listed_for_the_main_window_and_only_the_output_needs_one() {
+        let manifest = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/build.rs")).unwrap();
+        let main_window = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/capabilities/default.json")).unwrap();
+        let output = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/capabilities/output.json")).unwrap();
+        let commands = handler_commands();
+        assert!(commands.len() > 40);
+        for name in &commands {
+            assert!(manifest.contains(&format!("\"{name}\"")), "{name} is missing from build.rs");
+            assert!(main_window.contains(&format!("\"allow-{}\"", name.replace('_', "-"))), "{name} is missing from capabilities/default.json");
+        }
+        assert_eq!(manifest.matches("    \"").count(), commands.len(), "build.rs lists a command that is not registered");
+        // Output windows may only end the presentation.
+        assert!(output.contains("allow-close-all-screens") && !output.contains("dialog"));
+        assert_eq!(output.matches("allow-").count(), 1);
+    }
+}

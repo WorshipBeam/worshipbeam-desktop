@@ -1,0 +1,123 @@
+import { createListbox } from './listbox.js';
+import { on } from '../shortcuts.js';
+import { placePopup } from './popup.js';
+
+// Dropdown built from a button + popup listbox, so it looks the same on every OS and can grow.
+// Single mode: value is a string. Multi mode: value is an array in selection order (min 1, max `max`).
+// options: [{ value, label, short?, sub?, lang? }]
+export function createSelect({ label, multi = false, max = 2, placeholder = '', onChange = () => {} }) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'select-btn';
+  btn.setAttribute('aria-haspopup', 'listbox');
+  btn.setAttribute('aria-expanded', 'false');
+  btn.setAttribute('aria-label', label);
+  const btnText = document.createElement('span');
+  btnText.className = 'select-text';
+  btn.append(btnText);
+
+  let options = [];
+  let value = multi ? [] : '';
+  let popup = null;
+  let list = null;
+  let offEscape = () => {};
+
+  const find = (v) => options.find((o) => o.value === v);
+  const isOn = (o) => (multi ? value.includes(o.value) : value === o.value);
+
+  function renderButton() {
+    const picked = (multi ? value : [value]).map(find).filter(Boolean);
+    btnText.textContent = picked.length ? picked.map((o) => o.short ?? o.label).join(' + ') : placeholder;
+    btnText.lang = picked.length === 1 ? picked[0].lang ?? '' : '';
+  }
+
+  function close() {
+    if (!popup) return;
+    offEscape();
+    document.removeEventListener('mousedown', outside, true);
+    list.destroy();
+    popup.remove();
+    popup = list = null;
+    btn.setAttribute('aria-expanded', 'false');
+    btn.focus();
+  }
+
+  function outside(e) {
+    if (!popup.contains(e.target) && !btn.contains(e.target)) close();
+  }
+
+  function choose(o) {
+    if (multi) {
+      const on = value.includes(o.value);
+      if (on && value.length === 1) return;
+      if (!on && value.length >= max) return;
+      value = on ? value.filter((v) => v !== o.value) : [...value, o.value];
+      list.setItems(options, { keepSelection: true });
+      renderButton();
+      onChange([...value]);
+    } else {
+      value = o.value;
+      renderButton();
+      close();
+      onChange(value);
+    }
+  }
+
+  function open() {
+    if (popup || !options.length) return;
+    list = createListbox({
+      label,
+      renderRow(row, o) {
+        if (multi) {
+          const c = document.createElement('span');
+          c.className = 'check' + (isOn(o) ? ' on' : '');
+          row.append(c);
+          row.classList.toggle('disabled', !isOn(o) && value.length >= max);
+        }
+        const t = document.createElement('span');
+        t.className = 'grow';
+        t.lang = o.lang ?? '';
+        t.textContent = o.label;
+        row.append(t);
+        if (o.sub) {
+          const d = document.createElement('span');
+          d.className = 'dim';
+          d.textContent = o.sub;
+          row.title = `${o.label}: ${o.sub}`; // the full name when it is shortened
+          row.append(d);
+        }
+      },
+      onActivate: choose,
+    });
+    popup = document.createElement('div');
+    popup.className = 'select-popup';
+    popup.append(list.el);
+    const r = btn.getBoundingClientRect();
+    popup.style.minWidth = `${Math.max(r.width, 200)}px`;
+    document.body.append(popup);
+    list.setItems(options);
+    placePopup(popup, btn, list.el);
+    list.select(Math.max(0, options.findIndex(isOn)), { notify: false });
+    list.focus();
+    btn.setAttribute('aria-expanded', 'true');
+    list.el.addEventListener('click', (e) => {
+      const row = e.target.closest('.row');
+      if (row) choose(options[Number(row.dataset.index)]);
+    });
+    list.el.addEventListener('keydown', (e) => { if (e.key === 'Tab') close(); });
+    document.addEventListener('mousedown', outside, true);
+    offEscape = on('escape', () => { close(); return true; });
+  }
+
+  btn.addEventListener('click', () => (popup ? close() : open()));
+  btn.addEventListener('keydown', (e) => {
+    if (['ArrowDown', 'ArrowUp'].includes(e.key)) { open(); e.preventDefault(); }
+  });
+
+  return {
+    el: btn,
+    setOptions(next) { options = next; renderButton(); },
+    setValue(v) { value = v; renderButton(); },
+    get value() { return multi ? [...value] : value; },
+  };
+}

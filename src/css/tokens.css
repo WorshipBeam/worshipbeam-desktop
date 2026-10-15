@@ -1,0 +1,68 @@
+:root {
+  --font-ui: "Inter", "Noto Sans Malayalam", "Noto Sans Tamil", sans-serif;
+  --fs-ui: 13px;
+  --lh-latin: 1.4;
+  --lh-indic: 1.75;
+  --radius: 4px;
+  --row-h: 30px;
+  --t-fast: 120ms;
+
+  color-scheme: light;
+  --bg: #eceef2;
+  --panel: #ffffff;
+  --panel-alt: #f6f7f9;
+  --border: #d3d7de;
+  --text: #1b1f26;
+  --text-dim: #5b6572;
+  --accent: #2f6fdc;
+  --accent-text: #ffffff;
+  --hover: rgba(20, 30, 50, 0.06);
+  --pressed: rgba(20, 30, 50, 0.13);
+  --sel-muted: #dadde4;
+  --sel-strong: var(--accent);
+  --sel-text: var(--accent-text);
+  --focus-ring: #2f6fdc;
+  --live: #d6402f;
+  --live-text: #ffffff;
+  --input-bg: #ffffff;
+  --tag-verse: #2f6fdc;
+  --tag-chorus: #d9822b;
+  --tag-prechorus: #8b5cf6;
+  --tag-bridge: #1f9d6b;
+  --tag-tag: #d6457a;
+  --tag-ends: #0e8f9d;
+  --tag-custom: #6b7280;
+  --scroll-thumb: rgba(60, 70, 90, 0.28);
+  --scroll-thumb-hover: rgba(60, 70, 90, 0.5);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  /* Near-black neutral surfaces with low-contrast borders, in the spirit of VS Code's dark themes. */
+  --bg: #121314;
+  --panel: #191a1b;
+  --panel-alt: #141516;
+  --border: #2b2c2d;
+  --text: #c6c8ca;
+  --text-dim: #868a8e;
+  --accent: #0e639c;
+  --accent-text: #ffffff;
+  --hover: rgba(255, 255, 255, 0.05);
+  --pressed: rgba(255, 255, 255, 0.10);
+  --sel-muted: #262829;
+  --sel-strong: #094771;
+  --sel-text: #ffffff;
+  --focus-ring: #3794d6;
+  --live: #f14c4c;
+  --live-text: #ffffff;
+  --input-bg: #1d1e1f;
+  --tag-verse: #3d8bd9;
+  --tag-chorus: #d98a3a;
+  --tag-prechorus: #9d7bf0;
+  --tag-bridge: #2fae7e;
+  --tag-tag: #e0568c;
+  --tag-ends: #2aa5b3;
+  --tag-custom: #7a8089;
+  --scroll-thumb: rgba(255, 255, 255, 0.14);
+  --scroll-thumb-hover: rgba(255, 255, 255, 0.28);
+}
