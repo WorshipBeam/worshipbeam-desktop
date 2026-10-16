@@ -20,7 +20,7 @@ import { renderLines, setLanguageStyles } from './render.js';
 function resetSection(store, themeSelect) {
   const status = el('div', 'form-hint');
   const THEMES = 'All themes go back to the originals (Default, Boxed, Lower third, Lower third on green screen, Side panel). Custom themes and your edits are deleted, and events and run-sheet items that used a theme go back to the default theme.';
-  const SETTINGS = 'The default background, the background fade, the fonts by language, Auto-live, the Chords toggle, light or dark mode, pane sizes, the languages you added, and which event was used last.';
+  const SETTINGS = 'The default background, the background fade, the fonts by language, Live on select, the Chords toggle, light or dark mode, pane sizes, the languages you added, and which event was used last.';
   const KEPT = 'Songs, the Bible, events and run sheets, and imported media are never touched. Each item\'s own background, text colour and transition stay as they are.';
 
   function entry(title, text, label, run, steps) {

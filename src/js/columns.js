@@ -7,9 +7,19 @@ import { transliterate, supports } from './vendor/transliterationkit/index.js';
 // A line that is already in Latin letters (English words in a Malayalam song, say) needs no transliteration.
 const latinOnly = (line) => !/[^\u0000-\u024F\u1E00-\u1EFF\u2000-\u206F\s]/.test(line);
 
-export function buildColumn({ text, lang, ref, translit }, mode) {
-  const lines = text.split('\n');
-  const latin = translit ? translit.split('\n') : supports(lang) ? lines.map((l) => transliterate(l, lang)) : null;
+// Song lines often carry a stanza number ("1. ") or a repeat mark ("(2)", "(3x)", "x2", "[x2]") that the singers do not need
+// on screen. A Bible column has a reference and is never touched.
+const LEADING_NUMBER = /^\s*\p{Nd}{1,2}(?:\s*[.)]\s*|\s+)(?=\S)/u;
+const REPEAT_MARK = /\s*[(\[]\s*(?:\d{1,2}\s*[x×]?|[x×]\s*\d{1,2})\s*[)\]]\s*$|\s+(?:\d{1,2}\s*[x×]|[x×]\s*\d{1,2})\s*$/iu;
+export const stripMarks = (line, { numbers = true, repeats = true } = {}) => {
+  if (numbers) line = line.replace(LEADING_NUMBER, '');
+  return repeats ? line.replace(REPEAT_MARK, '') : line;
+};
+
+export function buildColumn({ text, lang, ref, translit }, mode, hide = {}) {
+  const clean = (hide.numbers || hide.repeats) && !ref ? (l) => stripMarks(l, hide) : (l) => l;
+  const lines = text.split('\n').map(clean);
+  const latin = translit ? translit.split('\n').map(clean) : supports(lang) ? lines.map((l) => transliterate(l, lang)) : null;
   if (mode === 'off' || !latin) {
     return { ref, lines: lines.map((t) => ({ text: t, lang })) };
   }

@@ -159,10 +159,13 @@ loadThemes(store);
 initFileDrop(); // register the file-drop listeners once
 
 // ---------- Live / output ----------
+// Which song markings the display settings hide.
+const hiddenMarks = (d) => ({ numbers: d.hideNumbers === 'hide', repeats: d.hideRepeats === 'hide' });
+
 function outputState() {
   const { live, black, display, media } = store.get();
   return {
-    columns: (live?.columns ?? []).map((c) => buildColumn(c, display.translit)),
+    columns: (live?.columns ?? []).map((c) => buildColumn(c, display.translit, hiddenMarks(display))),
     widget: live?.widget ?? null,
     background: resolveBackground(live?.bg, display, media),
     transition: live?.transition ?? null,
@@ -284,7 +287,11 @@ store.subscribe((s, changed) => {
     renderLiveMonitor(s);
   }
   if (changed.includes('black')) $('btn-black').setAttribute('aria-pressed', String(s.black));
-  if (changed.includes('outputOpen')) $('btn-output').setAttribute('aria-pressed', String(s.outputOpen));
+  if (changed.includes('outputOpen')) {
+    $('btn-output').setAttribute('aria-pressed', String(s.outputOpen));
+    $('btn-output-label').textContent = s.outputOpen ? 'Stop presenting' : 'Present';
+    $('btn-output').title = s.outputOpen ? 'Stop presenting (Cmd/Ctrl+O)' : 'Present on the chosen screens (Cmd/Ctrl+O)';
+  }
 });
 
 // With no output open, a video item plays in the Live preview that is on screen; its buttons control that.
@@ -296,7 +303,7 @@ setVideoCommander((cmd) => { screens.sendVideo(cmd); for (const m of monitors) m
 
 function renderLiveMonitor(s) {
   const state = {
-    columns: s.live ? s.live.columns.map((c) => buildColumn(c, s.display.translit)) : [],
+    columns: s.live ? s.live.columns.map((c) => buildColumn(c, s.display.translit, hiddenMarks(s.display))) : [],
     widget: s.live?.widget ?? null,
     background: resolveBackground(s.live?.bg, s.display, s.media),
     transition: s.live?.transition ?? null,

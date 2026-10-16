@@ -12,6 +12,8 @@ export const DEFAULT_DISPLAY = {
   bgFit: 'cover',        // 'cover' | 'contain' | 'stretch'
   themeId: null,         // the default theme (null: the first one)
   langFonts: {},         // per-language text style: { ml: { font, weight, line_height, scale } }
+  hideNumbers: 'show',   // 'show' | 'hide': the number in front of a song line, such as "1."
+  hideRepeats: 'show',   // 'show' | 'hide': repeat marks at the end of a song line, such as (2) or x2
   translit: 'off',     // 'off' | 'both' | 'only'
   maxLines: 0,         // 0 = every line of a stanza on one slide; otherwise longer stanzas are split into slides of at most this many lines
   bgTransition: 'fade', // 'fade' | 'none': how a changed background appears
@@ -125,6 +127,8 @@ export function createDisplayPanel(store, { background = null, backgroundLabel =
   const controls = [
     [backgroundLabel, backgroundControl(store, background)],
     ['Transliteration', choice('Transliteration', [['off', 'Original only'], ['both', 'Original + Latin'], ['only', 'Latin only']], get('translit'), set('translit'))],
+    ['Stanza numbers', choice('Stanza numbers', [['show', 'Show'], ['hide', 'Hide']], get('hideNumbers'), set('hideNumbers'))],
+    ['Repeat marks', choice('Repeat marks such as (2) or x2', [['show', 'Show'], ['hide', 'Hide']], get('hideRepeats'), set('hideRepeats'))],
     ['Lines per slide', choice('Lines per slide', [[0, 'All lines'], [1, '1 line'], [2, '2 lines'], [3, '3 lines'], [4, '4 lines'], [6, '6 lines']], get('maxLines'), set('maxLines', true))],
   ];
   // Theme: the default one on Songs and Bible; on the Events tab, the selected item's own choice.

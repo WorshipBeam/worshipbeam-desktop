@@ -21,6 +21,44 @@ export function createVersionSelect({ versions, onChange, live = false }) {
   return select;
 }
 
+// Downloads belong to the app, not the dialog: closing the dialog does not stop them, and reopening it shows them.
+const downloads = { busy: null, queued: [], progress: '', error: '', listeners: new Set(), watching: false };
+const notify = () => downloads.listeners.forEach((f) => f());
+
+function watchProgress() {
+  if (downloads.watching) return;
+  downloads.watching = true;
+  api.listen('bible:progress', (e) => {
+    const { id, done, total } = e.payload;
+    if (id !== downloads.busy) return;
+    downloads.progress = total ? `Downloading ${Math.min(100, Math.round((done / total) * 100))}%` : `Downloading ${(done / 1048576).toFixed(1)} MB`;
+    notify();
+  });
+}
+
+// Downloads run one after another; choosing more while one is running adds them to the queue.
+async function queueDownload(id, versions) {
+  if (downloads.busy === id || downloads.queued.includes(id)) return;
+  watchProgress();
+  downloads.queued.push(id);
+  downloads.error = '';
+  notify();
+  if (downloads.busy !== null) return;
+  while (downloads.queued.length) {
+    downloads.busy = downloads.queued.shift();
+    downloads.progress = '';
+    notify();
+    try {
+      await api.downloadBible(downloads.busy);
+      await refreshVersions(versions);
+    } catch (e) {
+      downloads.error = String(e);
+    }
+  }
+  downloads.busy = null;
+  notify();
+}
+
 // The Bibles dialog body (call dispose() when it closes): installed Bibles first, then the ones that
 // can be downloaded. Actions apply to the selected row, like the other lists in the app.
 function createBibleSettings(versions) {
@@ -30,11 +68,10 @@ function createBibleSettings(versions) {
   const removeBtn = el('button', 'btn small', 'Remove');
   download.type = removeBtn.type = 'button';
   let remote = null; // null until the online list has arrived
-  let busy = null;   // id being downloaded
-  let progress = '';
 
   const stateOf = (item) => {
-    if (busy === item.id) return progress || 'Starting';
+    if (downloads.busy === item.id) return downloads.progress || 'Starting';
+    if (downloads.queued.includes(item.id)) return 'Waiting';
     if (!item.local) return 'Not downloaded';
     if (item.update) return 'Update available';
     return item.local.removable ? 'Downloaded' : 'Built in';
@@ -70,7 +107,9 @@ function createBibleSettings(versions) {
     download.hidden = !b || (b.local && !b.update);
     download.textContent = b?.local ? 'Update' : 'Download';
     removeBtn.hidden = !b?.local?.removable;
-    download.disabled = removeBtn.disabled = busy !== null;
+    const inQueue = !!b && (downloads.busy === b.id || downloads.queued.includes(b.id));
+    download.disabled = inQueue;
+    removeBtn.disabled = inQueue;
   }
 
   function render() {
@@ -81,21 +120,7 @@ function createBibleSettings(versions) {
     syncButtons();
   }
 
-  async function startDownload(b) {
-    if (busy !== null) return;
-    busy = b.id;
-    progress = '';
-    status.textContent = '';
-    render();
-    try {
-      await api.downloadBible(b.id);
-      await refreshVersions(versions);
-    } catch (e) {
-      status.textContent = String(e);
-    }
-    busy = null;
-    render();
-  }
+  const startDownload = (b) => queueDownload(b.id, versions);
 
   async function remove(b) {
     const ok = await confirmDialog({
@@ -120,20 +145,16 @@ function createBibleSettings(versions) {
   download.addEventListener('click', () => { const b = list.selectedItem; if (b) startDownload(b); });
   removeBtn.addEventListener('click', () => { const b = list.selectedItem; if (b?.local) remove(b); });
 
-  const unlisten = api.listen('bible:progress', (e) => {
-    const { id, done, total } = e.payload;
-    if (id !== busy) return;
-    progress = total ? `Downloading ${Math.min(100, Math.round((done / total) * 100))}%` : `Downloading ${(done / 1048576).toFixed(1)} MB`;
-    render();
-  });
+  const refresh = () => { status.textContent = downloads.error; render(); };
+  downloads.listeners.add(refresh);
 
   render();
-  status.textContent = 'Checking for more Bibles';
+  status.textContent = downloads.error || 'Checking for more Bibles';
   api.remoteBibles().then(
     (r) => { remote = r; status.textContent = ''; render(); },
     () => { status.textContent = 'Could not reach the online list. Downloaded Bibles still work.'; },
   );
-  return { el: root, focus: () => list.focus(), dispose: () => { unlisten.then((f) => f()); list.destroy(); } };
+  return { el: root, focus: () => list.focus(), dispose: () => { downloads.listeners.delete(refresh); list.destroy(); } };
 }
 
 // A dialog with just the Bible list, for the "Download a Bible" buttons.

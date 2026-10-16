@@ -222,3 +222,8 @@
 .search-popup .row { white-space: nowrap; }
 .search-popup .row .ref { flex: none; font-weight: 700; min-width: 96px; }
 .search-popup .row .grow { min-width: 0; }
+
+.btn-present { display: inline-flex; align-items: center; gap: 6px; }
+.btn-present .ico { width: 11px; height: 11px; fill: currentColor; flex: none; }
+.btn-present .ico-stop, .btn-present[aria-pressed="true"] .ico-play { display: none; }
+.btn-present[aria-pressed="true"] .ico-stop { display: block; }
