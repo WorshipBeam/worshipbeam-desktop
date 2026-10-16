@@ -72,3 +72,6 @@ export const remoteBibles = () => invoke('remote_bibles');
 export const downloadBible = (id) => invoke('download_bible', { id });
 export const removeBible = (id) => invoke('remove_bible', { id });
 export const openStreamWindow = () => invoke('open_stream_window');
+export const browserOutputStart = (port, lan) => invoke('browser_output_start', { port, lan });
+export const browserOutputStop = () => invoke('browser_output_stop');
+export const browserOutputPublish = (json) => invoke('browser_output_publish', { json });

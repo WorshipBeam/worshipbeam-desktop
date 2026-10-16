@@ -21,6 +21,22 @@ export function button(label, className, onClick, title) {
   return b;
 }
 
+// An on/off switch. Returns the button; onChange gets the new value.
+export function toggle(label, value, onChange) {
+  const b = el('button', 'switch');
+  b.type = 'button';
+  b.setAttribute('role', 'switch');
+  b.setAttribute('aria-label', label);
+  b.setAttribute('aria-checked', String(!!value));
+  b.append(el('span', 'switch-knob'));
+  b.addEventListener('click', () => {
+    const next = b.getAttribute('aria-checked') !== 'true';
+    b.setAttribute('aria-checked', String(next));
+    onChange(next);
+  });
+  return b;
+}
+
 export function field(labelText, id, control) {
   const wrap = el('div', 'field');
   const label = el('label', '', labelText);

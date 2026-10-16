@@ -247,6 +247,8 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .screens-body { flex: 1; min-height: 0; overflow: auto; padding: 12px; display: grid; gap: 10px; align-content: start; }
 .screen-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-alt); padding: 10px 12px; max-width: 760px; }
 .screen-card.presenting { border-color: var(--accent); }
+.obs-url { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.obs-url-text { user-select: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .screen-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
 .screen-title { font-weight: 700; }
 .screen-card .setting-row { grid-template-columns: 130px minmax(0, 1fr); }
@@ -288,3 +290,14 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 /* A song slide with its transliteration beside the lyrics: one row per line. */
 .slide .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .slide .pair > div { min-width: 0; }
+
+.switch { appearance: none; position: relative; width: 36px; height: 20px; padding: 0; border: 0; border-radius: 10px; background: var(--border); flex: none; transition: background-color var(--t-fast); }
+.setting-row > .switch { margin-top: 4px; justify-self: start; }
+.switch:hover { background: var(--text-dim); }
+.switch:active { background: var(--pressed); }
+.switch[aria-checked="true"] { background: var(--accent); }
+.switch[aria-checked="true"]:hover { background: var(--accent); filter: brightness(1.1); }
+.switch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.switch:disabled { opacity: 0.5; }
+.switch-knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform var(--t-fast); }
+.switch[aria-checked="true"] .switch-knob { transform: translateX(16px); }

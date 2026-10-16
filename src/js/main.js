@@ -185,6 +185,7 @@ function outputStateFor(config) {
   const { themes } = store.get();
   if (config.themeId != null && themes[config.themeId]) state.theme = enrichTheme(themes[config.themeId].theme, store);
   if (config.bgMode === 'color') state.background = { kind: 'color', color: config.bgColor, text: state.background.text };
+  if (config.bgMode === 'transparent') state.background = { kind: 'color', color: 'transparent', text: state.background.text };
   if (config.shows === 'info') {
     state.columns = [];
     state.widget = null;

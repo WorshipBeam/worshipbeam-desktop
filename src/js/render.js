@@ -639,7 +639,7 @@ export function createStage(stage, content, backdrop, { video = true, onVideo = 
     render(state, { animate = false } = {}) {
       current = state;
       stopTicking();
-      backdrop.style.background = '#000';
+      backdrop.style.background = state.background?.color === 'transparent' ? 'transparent' : '#000'; // transparent: the OBS browser source
       theme = state.theme ?? FALLBACK_THEME;
       info = state.info ?? {};
       setLanguageStyles(state.display?.langFonts);

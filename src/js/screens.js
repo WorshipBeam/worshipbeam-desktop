@@ -1,22 +1,27 @@
 import * as api from './api.js';
 import { createSelect } from './components/select.js';
 import { colorControl, BG_PRESETS } from './components/color-control.js';
-import { el } from './components/form.js';
+import { el, button, toggle as switchControl } from './components/form.js';
 import { reportVideo } from './media-player.js';
 import { getJson, setJson } from './prefs.js';
 
 // Screen manager: every connected display can present, each with its own theme, background and content (for
 // example the stage screen shows a stage theme with the clock and timer, while the projector shows the song).
 // Settings are remembered per display.
-const DEFAULT_CONFIG = { on: false, themeId: null, bgMode: 'follow', bgColor: '#000000', shows: 'live' };
+const DEFAULT_CONFIG = { on: false, themeId: null, bgMode: 'follow', bgColor: '#000000', shows: 'live', via: 'window', network: 'local' };
 const STORAGE = 'screens';
 
 // A display's identity. It survives the monitor list changing order, so a screen keeps its settings.
 const screenKey = (m) => `${m.name}|${m.x},${m.y}|${m.width}x${m.height}`;
 const windowLabel = (m) => `out-${m.index}`;
 
-// The stream window (for OBS Window Capture) is a screen that is not tied to a display.
+// The stream output is not tied to a display. It goes out as a window to capture, or as a web address.
 const STREAM = { stream: true, key: 'stream', label: 'out-stream' };
+
+// The web address form of the stream output: a page served on this computer instead of a window.
+const ADDRESS = { label: 'out-browser' };
+const PORT = 8765;
+const viaAddress = (c) => c.via === 'address';
 
 function loadConfig() {
   return getJson(STORAGE, {});
@@ -28,6 +33,7 @@ export function createScreens({ store, outputStateFor }) {
   let monitors = [];
   let config = loadConfig();
   const open = new Map(); // window label -> screen key
+  let server = null; // { port, ip } while the web-address server runs
 
   const cfg = (key) => ({ ...DEFAULT_CONFIG, ...config[key] });
   const patch = (key, change) => {
@@ -43,6 +49,10 @@ export function createScreens({ store, outputStateFor }) {
   // ----- sending state -----
   function pushTo(label) {
     const key = open.get(label);
+    if (label === ADDRESS.label) {
+      if (key) api.browserOutputPublish(JSON.stringify(outputStateFor(cfg(key)))).catch(() => {});
+      return;
+    }
     if (key) api.emitTo(label, 'output:state', outputStateFor(cfg(key)));
   }
   const pushAll = () => { for (const label of open.keys()) pushTo(label); };
@@ -57,7 +67,30 @@ export function createScreens({ store, outputStateFor }) {
   }
 
   // ----- starting and stopping -----
+  // The server runs whenever the stream is switched on as a web address, so a streaming program can load the page before the service starts.
+  // The page stays empty until presenting begins.
+  async function syncObsServer() {
+    try {
+      if (cfg(STREAM.key).on && viaAddress(cfg(STREAM.key))) {
+        if (server === null) server = await api.browserOutputStart(PORT, cfg(STREAM.key).network === 'lan');
+      } else if (server !== null) {
+        await api.browserOutputStop();
+        server = null;
+      }
+    } catch (e) {
+      note(String(e));
+    }
+    render();
+  }
+
   async function start(key) {
+    if (key === STREAM.key && viaAddress(cfg(key))) {
+      await syncObsServer();
+      open.set(ADDRESS.label, key);
+      pushTo(ADDRESS.label);
+      syncStore();
+      return;
+    }
     if (key === STREAM.key) {
       if (open.has(STREAM.label)) return;
       try {
@@ -81,6 +114,11 @@ export function createScreens({ store, outputStateFor }) {
   }
 
   async function stop(key) {
+    if (open.get(ADDRESS.label) === key) {
+      if (server !== null) await api.browserOutputPublish(JSON.stringify({ ...outputStateFor(cfg(key)), black: true, columns: [], widget: null }));
+      open.delete(ADDRESS.label);
+      syncStore();
+    }
     for (const [label, k] of open) if (k === key) await api.closeScreen(label);
   }
 
@@ -99,6 +137,7 @@ export function createScreens({ store, outputStateFor }) {
   }
 
   async function stopAll() {
+    if (open.has(ADDRESS.label)) await stop(STREAM.key);
     await api.closeAllScreens();
   }
 
@@ -131,24 +170,57 @@ export function createScreens({ store, outputStateFor }) {
   function card(m, i) {
     const key = m.stream ? STREAM.key : screenKey(m);
     const c = cfg(key);
-    const live = open.has(m.stream ? STREAM.label : windowLabel(m));
+    const byAddress = m.stream && viaAddress(c);
+    const live = open.has(byAddress ? ADDRESS.label : m.stream ? STREAM.label : windowLabel(m));
     const box = el('div', `screen-card${live ? ' presenting' : ''}`);
 
     const head = el('div', 'screen-head');
     if (m.stream) {
-      head.append(el('span', 'screen-title', 'Stream window'), el('span', 'hint', '1920×1080 window'));
+      head.append(el('span', 'screen-title', 'Stream'), el('span', 'hint', byAddress ? 'Web address' : '1920×1080 window'));
     } else {
       head.append(el('span', 'screen-title', `Screen ${i + 1}`), el('span', 'hint', `${m.name} · ${m.width}×${m.height}`));
       if (m.primary) head.append(el('span', 'screen-chip', 'Control display'));
     }
     if (live) head.append(el('span', 'screen-chip live', 'Presenting'));
     box.append(head);
-    if (m.stream) box.append(el('div', 'form-hint', 'A normal window for OBS. Add a Window Capture source and choose "WorshipBeam Stream". It can show a different theme from the projector, for example the green screen lower third.'));
-
-    box.append(row(m.stream ? 'Use this window' : 'Use this screen', pick(m.stream ? 'Use this window' : 'Use this screen', [[false, 'No'], [true, 'Yes']], c.on, (v) => {
+    box.append(row(m.stream ? 'Use the stream' : 'Use this screen', switchControl(m.stream ? 'Use the stream' : 'Use this screen', c.on, (v) => {
       patch(key, { on: v });
+      if (m.stream) syncObsServer();
       if (presenting()) (v ? start(key) : stop(key));
     })));
+    if (m.stream) {
+      box.append(el('div', 'form-hint', byAddress
+        ? 'Add a browser source (or a web page) in your streaming program and paste the address below. The picture can have a see-through background, so no green screen is needed. Choose below who can open it.'
+        : 'A normal window for your streaming or meeting program to capture: choose "WorshipBeam Stream" as a window or screen source. It can show a different theme from the projector, for example the green screen lower third.'));
+      box.append(row('Send as', pick('Send the stream as', [['window', 'A window to capture'], ['address', 'A web address']], c.via, async (v) => {
+        const was = open.has(STREAM.label) || open.has(ADDRESS.label);
+        if (was) await stop(key);
+        patch(key, { via: v, ...(v === 'window' && c.bgMode === 'transparent' ? { bgMode: 'follow' } : {}) });
+        await syncObsServer();
+        if (was) await start(key);
+        pushAll();
+        render();
+      })));
+      if (byAddress) {
+        box.append(row('Who can open it', pick('Who can open the stream address', [['local', 'This computer only'], ['lan', 'Other computers on this network']], c.network, async (v) => {
+          patch(key, { network: v });
+          if (server !== null) { await api.browserOutputStop(); server = null; }
+          await syncObsServer();
+          if (open.has(ADDRESS.label)) pushTo(ADDRESS.label);
+          render();
+        })));
+        if (c.network === 'lan') box.append(el('div', 'form-hint', server && !server.ip ? 'No network connection was found, so only this computer can open it for now.' : 'Anyone on this network who has the address can watch the screen. Use it on a network you trust. The system may ask to allow the connection through its firewall.'));
+      }
+    }
+    if (byAddress && c.on) {
+      const url = `http://${c.network === 'lan' && server?.ip ? server.ip : '127.0.0.1'}:${server?.port ?? PORT}/`;
+      const copy = button('Copy', 'btn small', async () => {
+        try { await navigator.clipboard.writeText(url); copy.textContent = 'Copied'; } catch { copy.textContent = 'Select and copy'; }
+      });
+      const line = el('div', 'obs-url');
+      line.append(el('span', 'obs-url-text', url), copy);
+      box.append(row('Address', line));
+    }
 
     const themes = store.get().themeList.map((t) => [t.id, t.name]);
     box.append(row('Theme', pick('Theme', [['', 'Follow the live theme'], ...themes], c.themeId ?? '', (v) => {
@@ -157,7 +229,7 @@ export function createScreens({ store, outputStateFor }) {
       render();
     })));
 
-    const bgRow = row('Background', pick('Background', [['follow', 'Follow the live background'], ['color', 'Plain colour']], c.bgMode, (v) => {
+    const bgRow = row('Background', pick('Background', [['follow', 'Follow the live background'], ['color', 'Plain colour'], ...(byAddress ? [['transparent', 'See-through']] : [])], c.bgMode, (v) => {
       patch(key, { bgMode: v });
       pushAll();
       render();
@@ -205,6 +277,7 @@ export function createScreens({ store, outputStateFor }) {
   });
   store.subscribe((_, changed) => { if (changed.includes('themeList')) render(); });
   $('btn-screens-stop').disabled = true;
+  syncObsServer();
 
   return {
     activate: refresh,

@@ -2,6 +2,7 @@ mod app_menu;
 mod bible;
 mod bible_search;
 mod bible_store;
+mod browser_output;
 mod db;
 mod events;
 mod fonts;
@@ -656,6 +657,7 @@ pub fn run() {
             std::fs::create_dir_all(&bible_dir)?;
             bible_store::clean_leftovers(&bible_dir);
             let (bibles, versions) = discover_bibles(&dir, &bible_dir);
+            app.manage(browser_output::BrowserOutput::default());
             app.manage(Dbs {
                 songs: Mutex::new(songs),
                 bibles: RwLock::new(bibles),
@@ -682,6 +684,7 @@ pub fn run() {
                 let _ = app.emit_to("main", "app:closing", ());
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(350));
+                    app.state::<browser_output::BrowserOutput>().stop(); // the stream's web address stops answering
                     app.exit(0);
                 });
             }
@@ -748,7 +751,10 @@ pub fn run() {
             windows::open_screen,
             windows::close_screen,
             windows::close_all_screens,
-            windows::identify_screens
+            windows::identify_screens,
+            browser_output::browser_output_start,
+            browser_output::browser_output_stop,
+            browser_output::browser_output_publish
         ])
         .run(tauri::generate_context!())
         .expect("error while running app");
