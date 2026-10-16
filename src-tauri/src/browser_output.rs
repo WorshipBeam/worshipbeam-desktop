@@ -7,11 +7,14 @@ use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Manager, State};
 
 const CSP: &str = "default-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'";
+/// Most connections served at once; a page and its few files need far fewer.
+const MAX_CONNECTIONS: usize = 48;
 const PAGE_FOLDERS: [&str; 3] = ["css/", "js/", "fonts/"];
 
 #[derive(Default)]
@@ -40,7 +43,6 @@ impl BrowserOutput {
             g.latest = None;
             g.port.take()
         };
-        let port = port;
         if let Some(port) = port {
             let _ = TcpStream::connect(SocketAddr::from((Ipv4Addr::LOCALHOST, port))); // wakes the accept loop so it can end
         }
@@ -229,7 +231,22 @@ pub async fn browser_output_start(app: AppHandle, state: State<'_, BrowserOutput
     let shared = state.inner().clone();
     shared.stop();
     let bind = if lan { Ipv4Addr::UNSPECIFIED } else { Ipv4Addr::LOCALHOST };
-    let listener = TcpListener::bind(SocketAddr::from((bind, port))).or_else(|_| TcpListener::bind(SocketAddr::from((bind, 0)))).map_err(err)?;
+    // The old server may still be letting go of the port for a moment after it was stopped, so ask a few times
+    // before settling for another port (the address people have pasted should stay the same).
+    let mut listener = None;
+    for attempt in 0..10 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        if let Ok(l) = TcpListener::bind(SocketAddr::from((bind, port))) {
+            listener = Some(l);
+            break;
+        }
+    }
+    let listener = match listener {
+        Some(l) => l,
+        None => TcpListener::bind(SocketAddr::from((bind, 0))).map_err(err)?,
+    };
     let port = listener.local_addr().map_err(err)?.port();
     let generation = {
         let mut g = shared.lock();
@@ -238,15 +255,21 @@ pub async fn browser_output_start(app: AppHandle, state: State<'_, BrowserOutput
         g.generation
     };
     let media_dir = app.state::<crate::Dbs>().media_dir.clone();
+    let active = Arc::new(AtomicUsize::new(0));
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             if shared.lock().generation != generation {
                 return; // stopped: the connection that woke us is dropped
             }
             let Ok(stream) = stream else { continue };
-            let (app, shared, media_dir) = (app.clone(), shared.clone(), media_dir.clone());
+            if active.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+                active.fetch_sub(1, Ordering::SeqCst);
+                continue; // dropped: too many open connections
+            }
+            let (app, shared, media_dir, active) = (app.clone(), shared.clone(), media_dir.clone(), active.clone());
             std::thread::spawn(move || {
                 let _ = handle(stream, &app, &shared, port, lan, &media_dir);
+                active.fetch_sub(1, Ordering::SeqCst);
             });
         }
     });
