@@ -5,7 +5,7 @@ use crate::db::nfc;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
-const SCHEMA_VERSION: i64 = 11;
+const SCHEMA_VERSION: i64 = 12;
 
 fn items_ddl(table: &str) -> String {
     format!(
@@ -126,6 +126,33 @@ pub fn open(conn: &Connection) -> rusqlite::Result<()> {
     }
     crate::media::init(conn)?;
     crate::themes::init(conn)?;
+    if version < 12 {
+        // Live video items (a camera or capture card): the table is rebuilt to allow the new kind.
+        let cols = "id, event_id, position, kind, title, song_id, lang, translations, book, chapter, verse_start, verse_end, body,
+                    timer_mode, duration_secs, target_time, clock_format, show_seconds,
+                    bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit, transition, theme_id, media_id, autoplay, repeat";
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(&format!(
+            "CREATE TABLE event_items_new (
+               id INTEGER PRIMARY KEY,
+               event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+               position INTEGER NOT NULL,
+               kind TEXT NOT NULL CHECK (kind IN ('song', 'bible', 'slide', 'clock', 'timer', 'image', 'video', 'audio', 'camera')),
+               title TEXT, song_id INTEGER, lang TEXT,
+               translations TEXT, book TEXT, chapter INTEGER, verse_start INTEGER, verse_end INTEGER,
+               body TEXT,
+               timer_mode TEXT, duration_secs INTEGER, target_time TEXT,
+               clock_format TEXT, show_seconds INTEGER,
+               bg_mode TEXT NOT NULL DEFAULT 'inherit', bg_color TEXT, bg_media INTEGER, bg_dim INTEGER NOT NULL DEFAULT 0,
+               bg_text TEXT, bg_fit TEXT, transition TEXT, theme_id INTEGER,
+               media_id INTEGER, autoplay INTEGER, repeat INTEGER);
+             INSERT INTO event_items_new ({cols}) SELECT {cols} FROM event_items;
+             DROP TABLE event_items;
+             ALTER TABLE event_items_new RENAME TO event_items;
+             CREATE INDEX event_items_event ON event_items(event_id, position);"
+        ))?;
+        tx.commit()?;
+    }
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
 }
@@ -386,6 +413,14 @@ fn valid_time(t: &str) -> bool {
         && t[3..].parse::<u32>().is_ok_and(|m| m < 60)
 }
 
+/// A video source (a camera or capture card) as saved: `{ "id": <device id>, "label": <its name> }`.
+fn clean_source(raw: &str) -> Result<String, String> {
+    let source: serde_json::Value = serde_json::from_str(raw).map_err(|_| "Choose a video source.")?;
+    let text = |k: &str, max: usize| source.get(k).and_then(|v| v.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && s.chars().count() <= max);
+    let (id, label) = (text("id", 512).ok_or("Choose a video source.")?, text("label", 200).unwrap_or_else(|| "Video source".into()));
+    Ok(serde_json::json!({ "id": id, "label": nfc(&label) }).to_string())
+}
+
 fn clean_item(mut i: ItemInput) -> Result<ItemInput, String> {
     i.title = i.title.map(|t| nfc(t.trim())).filter(|t| !t.is_empty());
     match i.kind.as_str() {
@@ -445,6 +480,7 @@ fn clean_item(mut i: ItemInput) -> Result<ItemInput, String> {
         "image" | "video" | "audio" => {
             i.media_id.ok_or_else(|| format!("Choose {} from the library.", if i.kind == "image" { "an image" } else if i.kind == "video" { "a video" } else { "an audio file" }))?;
         }
+        "camera" => i.body = Some(clean_source(i.body.as_deref().unwrap_or(""))?),
         _ => return Err("Unknown item type.".into()),
     }
     Ok(i)
@@ -666,6 +702,11 @@ pub fn list_items(
                     _ => "Stopwatch".to_string(),
                 };
                 (custom_title.clone().unwrap_or_else(|| what.clone()), format!("Timer · {what}"), false)
+            }
+            "camera" => {
+                let source = body.as_deref().and_then(|b| serde_json::from_str::<serde_json::Value>(b).ok());
+                let label = source.as_ref().and_then(|s| s.get("label")).and_then(|l| l.as_str()).unwrap_or("Video source").to_string();
+                (custom_title.clone().unwrap_or(label), "Live video".to_string(), false)
             }
             "image" | "video" | "audio" => {
                 let label = match kind.as_str() { "image" => "Image", "video" => "Video", _ => "Audio" };
@@ -1033,6 +1074,21 @@ mod tests {
         let v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
         assert_eq!(v, SCHEMA_VERSION);
         open(&c).unwrap(); // opening again is a no-op
+    }
+
+    #[test]
+    fn a_live_video_item_needs_a_source_and_keeps_its_name() {
+        let c = Connection::open_in_memory().unwrap();
+        open(&c).unwrap();
+        let ev = create_event(&c, EventInput { name: "E".into() }).unwrap();
+        let item = |body: Option<&str>| ItemInput { kind: "camera".into(), body: body.map(String::from), ..Default::default() };
+        let err = |r: Result<i64, String>| r.unwrap_err();
+        assert_eq!(err(add_item(&c, ev, item(None))), "Choose a video source.");
+        assert_eq!(err(add_item(&c, ev, item(Some("not json")))), "Choose a video source.");
+        assert_eq!(err(add_item(&c, ev, item(Some(r#"{"id":"  "}"#)))), "Choose a video source.");
+        add_item(&c, ev, item(Some(r#"{"id":"abc123","label":"  Capture card  "}"#))).unwrap();
+        let views = list_items(&c, &songs_db(), &|_, _| None, ev).unwrap();
+        assert_eq!((views[0].kind.as_str(), views[0].title.as_str(), views[0].subtitle.as_str(), views[0].missing), ("camera", "Capture card", "Live video", false));
     }
 
     #[test]

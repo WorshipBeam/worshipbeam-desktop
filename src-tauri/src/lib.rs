@@ -676,6 +676,12 @@ async fn cross_refs(s: State<'_, Dbs>, translation: String, reference: String) -
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        // A live video item opens a camera or capture card in the app's own pages. They are asked once by the system
+        // (the first time) and need no extra prompt per window; nothing else is allowed here.
+        .on_permission_request(|_, kind| match kind {
+            tauri::webview::PermissionKind::Camera => tauri::webview::PermissionResponse::Allow,
+            _ => tauri::webview::PermissionResponse::Default,
+        })
         .on_menu_event(|app, event| {
             if event.id() == "new-song" {
                 let _ = app.emit("menu:new-song", ());

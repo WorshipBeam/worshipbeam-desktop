@@ -1,4 +1,5 @@
-// Shared by the control window's live monitor and the output window. No imports, so the output
+import { openVideoSource } from './camera-source.js';
+// Shared by the control window's live monitor and the output window. Almost no imports, so the output
 // window stays tiny. A column is { lines: [{ text, lang, tl? }], ref } (see columns.js).
 const FONTS = {
   sans: '"Inter", "Noto Sans Malayalam", "Noto Sans Tamil", sans-serif',
@@ -133,7 +134,7 @@ const ticks = (w) => w.type === 'clock' || w.mode === 'until' || w.running;
 // state: { columns: [{ lines, ref }], black, display }
 // options.video: false for small previews, which show a video's still frame instead of playing it.
 // options.playItems(): lets such a preview play a video item (not a looping background) while it returns true.
-export function createStage(stage, content, backdrop, { video = true, onVideo = null, playItems = () => false } = {}) {
+export function createStage(stage, content, backdrop, { video = true, camera = false, onVideo = null, playItems = () => false } = {}) {
   let current = null;
   let lastSignature = '';
   const visible = (s) => !s.black && (!!s.widget || s.columns.length > 0);
@@ -166,6 +167,8 @@ export function createStage(stage, content, backdrop, { video = true, onVideo = 
   // Stops a layer's videos and frees their decoders before the layer goes away.
   const release = (layer) => {
     for (const v of layer.querySelectorAll('video')) {
+      v.srcObject?.getTracks().forEach((t) => t.stop()); // a camera or capture card is let go
+      v.srcObject = null;
       if (v.dataset.once) onVideo?.({ gone: true });
       v.pause();
       v.removeAttribute('src');
@@ -175,6 +178,10 @@ export function createStage(stage, content, backdrop, { video = true, onVideo = 
   };
   const syncVideo = (black) => {
     for (const v of bgHost.querySelectorAll('video')) {
+      if (v.srcObject) { // live video: nothing is shown while hidden, so stop sending frames
+        v.srcObject.getTracks().forEach((t) => { t.enabled = !(black || document.hidden); });
+        continue;
+      }
       if (black || document.hidden) {
         if (!v.paused) v.dataset.resume = '1';
         v.pause(); // nothing is visible, so do not decode
@@ -185,6 +192,34 @@ export function createStage(stage, content, backdrop, { video = true, onVideo = 
     }
   };
   document.addEventListener('visibilitychange', () => { syncVideo(!!current?.black); scheduleLive(!!current?.black); });
+
+  // A camera or capture card, drawn full screen. Only the output windows open it; previews show a plain frame.
+  function liveVideoLayer(layer, bg) {
+    const note = (text) => {
+      const n = document.createElement('div');
+      n.className = 'bg-note';
+      n.textContent = text;
+      layer.append(n);
+    };
+    if (!camera) {
+      if (!video) note(bg.label ? `Live video: ${bg.label}` : 'Live video'); // the control window's previews only
+      return;
+    }
+    const v = document.createElement('video');
+    v.className = 'bg-img';
+    v.muted = true;
+    v.autoplay = true;
+    v.playsInline = true;
+    v.disablePictureInPicture = true;
+    v.style.objectFit = FIT[bg.fit] ?? 'contain';
+    layer.append(v);
+    openVideoSource({ id: bg.deviceId, label: bg.label }, { width: { ideal: 1920 }, height: { ideal: 1080 } }).then((stream) => {
+      if (!layer.isConnected) { stream.getTracks().forEach((t) => t.stop()); return; } // this layer went away while it was starting
+      v.srcObject = stream;
+      stream.getVideoTracks()[0]?.addEventListener('ended', () => { v.srcObject = null; note('The video source was disconnected.'); });
+      v.play().catch(() => {});
+    }, () => note('The video source is not available.'));
+  }
 
   function setBackground(bg, display) {
     if (bg.kind === 'video' && !video && !(bg.once && playItems())) bg = { ...bg, kind: 'image', url: bg.poster };
@@ -197,6 +232,7 @@ export function createStage(stage, content, backdrop, { video = true, onVideo = 
     const layer = document.createElement('div');
     layer.className = 'bg-layer';
     layer.style.background = bg.kind === 'gradient' ? bg.css : bg.kind === 'color' ? bg.color : bg.color ?? '#000000';
+    if (bg.kind === 'camera') liveVideoLayer(layer, bg);
     if (bg.kind === 'image' || bg.kind === 'video') {
       let media;
       if (bg.kind === 'video') {

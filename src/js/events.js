@@ -10,6 +10,7 @@ import { createVersionSelect } from './bible-library.js';
 import { createTransposeControl } from './components/transpose-control.js';
 import { songOptions } from './transpose.js';
 import { toggleAudio, stopAudio, audioPlayingId } from './media-player.js';
+import { openCameraItemDialog, cameraOf } from './camera-item-dialog.js';
 import { openMediaItemDialog } from './media-item-dialog.js';
 import { resolveTheme } from './theme.js';
 import { fromSongSlide, renderSlideRow, slidesHaveChords } from './slide-view.js';
@@ -17,7 +18,7 @@ import { openEventDialog, openNameDialog, today, confirmDeleteEvent, openSongPic
 import { createTabs } from './components/tabs.js';
 import { openRunSheetExport } from './run-sheet-export.js';
 
-const KIND_TAG = { song: ['Song', 'verse'], bible: ['Bible', 'bridge'], slide: ['Text', 'chorus'], clock: ['Clock', 'ends'], timer: ['Timer', 'ends'], image: ['Image', 'verse'], video: ['Video', 'bridge'], audio: ['Audio', 'ends'] };
+const KIND_TAG = { song: ['Song', 'verse'], bible: ['Bible', 'bridge'], slide: ['Text', 'chorus'], clock: ['Clock', 'ends'], timer: ['Timer', 'ends'], image: ['Image', 'verse'], video: ['Video', 'bridge'], audio: ['Audio', 'ends'], camera: ['Live', 'bridge'] };
 
 // Events tab: events list, the selected event's run sheet, and the slides of the selected run-sheet item.
 // Presenting steps through the slides of an item and then on to the next item.
@@ -184,6 +185,10 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       const [text] = KIND_TAG[item.kind];
       return [{ tag: { text, kind: 'ends' }, key: null, lang: 'en', song: null, columns: [], item, summary: describe(item) }];
     }
+    if (item.kind === 'camera') {
+      const [text, kind] = KIND_TAG.camera;
+      return [{ tag: { text, kind }, key: null, lang: 'en', song: null, columns: [], item, summary: `Live video: ${cameraOf(item)?.label ?? 'no source'}` }];
+    }
     if (item.kind === 'image' || item.kind === 'video' || item.kind === 'audio') {
       if (item.missing) return [];
       const [text, kind] = KIND_TAG[item.kind];
@@ -229,7 +234,9 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   }
 
   // What an item puts behind (or instead of) its text: an image or video item fills the screen with its file.
-  const bgOf = (item) => (item.kind === 'image' || item.kind === 'video') && !item.missing
+  const bgOf = (item) => item.kind === 'camera'
+    ? { mode: 'camera', color: item.body, dim: 0, text: null, fit: 'contain' }
+    : (item.kind === 'image' || item.kind === 'video') && !item.missing
     ? { mode: 'media', color: null, media_id: item.media_id, dim: 0, text: null, fit: 'contain', once: item.kind === 'video', autoplay: item.autoplay, loop: item.repeat }
     : item.eff ?? null;
 
@@ -472,6 +479,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     { value: 'image', label: 'Image' },
     { value: 'video', label: 'Video' },
     { value: 'audio', label: 'Audio' },
+    { value: 'camera', label: 'Live video' },
   ]);
   $('add-item-slot').append(addMenu.el);
 
@@ -500,6 +508,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     else if (kind === 'bible') openBibleDialog({ versions, defaultTranslations, onSave: add });
     else if (kind === 'clock') openClockDialog({ onSave: add });
     else if (kind === 'timer') openTimerDialog({ onSave: add });
+    else if (kind === 'camera') openCameraItemDialog({ onSave: add });
     else if (kind === 'image' || kind === 'video' || kind === 'audio') openMediaItemDialog({ store, kind, onSave: add });
     else openTextDialog({ onSave: add });
   }
@@ -526,6 +535,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     else if (it.kind === 'slide') openTextDialog({ item: it, onSave: save });
     else if (it.kind === 'clock') openClockDialog({ item: it, onSave: save });
     else if (it.kind === 'timer') openTimerDialog({ item: it, onSave: save });
+    else if (it.kind === 'camera') openCameraItemDialog({ item: it, onSave: save });
     else openMediaItemDialog({ store, kind: it.kind, item: it, onSave: save });
   }
 

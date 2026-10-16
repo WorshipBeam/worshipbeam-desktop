@@ -17,7 +17,7 @@ if (tauri) {
   // The window's own listen() only hears events sent to this label (the global listen() hears every window's).
   const me = tauri.webviewWindow.getCurrentWebviewWindow();
   const label = me.label;
-  const stage = createStage(stageEl, content, document.body, { onVideo: (state) => emit('output:video-state', { label, ...state }) });
+  const stage = createStage(stageEl, content, document.body, { camera: true, onVideo: (state) => emit('output:video-state', { label, ...state }) });
 
   me.listen('output:state', (e) => stage.render(e.payload, { animate: true })).then(() => emit('output:ready', { label }));
   me.listen('output:video', (e) => stage.control(e.payload));

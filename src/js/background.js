@@ -1,11 +1,16 @@
 import { convertFileSrc } from './api.js';
 import { thumbUrl } from './media.js';
+import { cameraOf } from './camera-item-dialog.js';
 
 // The background the output should draw, from a setting { mode, color, media_id, dim } that may be
 // null (use the live/default background from the display settings). Missing images fall back to colour.
 export function resolveBackground(bg, display, media) {
   const src = bg ?? { mode: display.bgMode, color: display.bg, media_id: display.bgMedia, dim: display.bgDim, fit: display.bgFit };
   const text = bg?.text ?? null; // null: the default text colour from the display settings
+  if (src.mode === 'camera') {
+    const source = cameraOf({ body: src.color }); // a Live video item: its source is kept as JSON
+    if (source) return { kind: 'camera', deviceId: source.id, label: source.label, fit: 'contain', color: '#000000', text };
+  }
   if (src.mode === 'media') {
     const m = media[src.media_id];
     if (m?.path) {

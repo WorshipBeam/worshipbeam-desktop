@@ -254,6 +254,8 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .screens-body { flex: 1; min-height: 0; overflow: auto; padding: 12px; display: grid; gap: 10px; align-content: start; }
 .screen-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-alt); padding: 10px 12px; max-width: 760px; }
 .screen-card.presenting { border-color: var(--accent); }
+.camera-preview { display: block; width: 100%; aspect-ratio: 16 / 9; margin: 8px 0; background: #000; border-radius: var(--radius); object-fit: contain; }
+.bg-note { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; opacity: 0.7; font-size: 14px; text-align: center; padding: 8px; }
 .obs-url { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .obs-url-text { user-select: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .screen-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
