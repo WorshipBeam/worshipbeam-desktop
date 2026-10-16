@@ -64,6 +64,52 @@ function resetSection(store, themeSelect) {
   ];
 }
 
+// Songs in and out as one file: a backup, or a way to move the library to another computer.
+function songsSection() {
+  const status = el('div', 'form-hint');
+  const FILES = [{ name: 'WorshipBeam songs', extensions: ['wbsongs'] }];
+  const withExt = (p) => (p.toLowerCase().endsWith('.wbsongs') ? p : `${p}.wbsongs`);
+  const exportBtn = el('button', 'btn', 'Export songs…');
+  const importBtn = el('button', 'btn', 'Import songs…');
+  exportBtn.type = importBtn.type = 'button';
+
+  async function run(button, work) {
+    exportBtn.disabled = importBtn.disabled = true;
+    status.textContent = '';
+    try {
+      await work();
+    } catch (e) {
+      status.textContent = String(e);
+    }
+    exportBtn.disabled = importBtn.disabled = false;
+    button.focus();
+  }
+
+  exportBtn.addEventListener('click', () => run(exportBtn, async () => {
+    const picked = await api.chooseSavePath({ defaultPath: 'WorshipBeam songs.wbsongs', filters: FILES });
+    if (!picked) return;
+    const count = await api.exportSongs(withExt(picked));
+    status.textContent = `Saved ${count} songs.`;
+  }));
+  importBtn.addEventListener('click', () => run(importBtn, async () => {
+    const picked = await api.chooseFiles({ multiple: false, filters: FILES });
+    const path = Array.isArray(picked) ? picked[0] : picked;
+    if (!path) return;
+    const { added, skipped, invalid } = await api.importSongs(path);
+    window.dispatchEvent(new Event('songs-changed'));
+    status.textContent = `Added ${added} songs. ${skipped} were already in the library${invalid ? ` and ${invalid} could not be read` : ''}.`;
+  }));
+
+  const buttons = el('div', 'reset-row');
+  buttons.append(exportBtn, ' ', importBtn);
+  return [
+    el('div', 'form-section', 'Songs'),
+    el('div', 'hint', 'Export saves the whole song library as one file, for a backup or for another computer. Import adds the songs from such a file. Songs that are already in the library are skipped, and a song with the same title but different words is added as a separate song, so nothing is overwritten.'),
+    buttons,
+    status,
+  ];
+}
+
 function settingRow(label, control) {
   const row = el('div', 'setting-row');
   row.append(el('span', 'setting-label', label), control);
@@ -226,6 +272,7 @@ export function showSettings({ store, versions }) {
         output: () => pageOutput(store),
         fonts: () => pageFonts(store, versions),
         bibles: () => pageBibles(versions),
+        data: () => songsSection(),
         support: () => [createDiagnosticsSection(), el('div', 'form-section', 'Reset'), ...resetSection(store, general.select)],
       };
       const pages = {};
@@ -233,7 +280,7 @@ export function showSettings({ store, versions }) {
       const show = (id) => page.replaceChildren(...(pages[id] ??= builders[id]()));
       const tabs = createTabs({
         label: 'Settings sections',
-        tabs: [{ id: 'general', label: 'General' }, { id: 'output', label: 'Output' }, { id: 'fonts', label: 'Fonts' }, { id: 'bibles', label: 'Bibles' }, { id: 'support', label: 'Problems & reset' }],
+        tabs: [{ id: 'general', label: 'General' }, { id: 'output', label: 'Output' }, { id: 'fonts', label: 'Fonts' }, { id: 'bibles', label: 'Bibles' }, { id: 'data', label: 'Data' }, { id: 'support', label: 'Problems & reset' }],
         onChange: show,
       });
       tabs.el.classList.add('settings-tabs');

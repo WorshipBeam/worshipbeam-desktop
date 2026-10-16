@@ -145,13 +145,18 @@ search.addEventListener('keydown', async (e) => {
 // Song language filter: options come from the library, so new languages appear automatically.
 const langSelect = createSelect({ label: 'Song language', onChange: (lang) => store.set({ lang }) });
 $('lang-select').append(langSelect.el);
-api.songLanguages().then((codes) => {
-  langSelect.setOptions([
-    { value: '', label: 'All languages' },
-    ...codes.map((code) => ({ value: code, label: languageName(code) })),
-  ]);
-  langSelect.setValue(store.get().lang);
-});
+function loadSongLanguages() {
+  return api.songLanguages().then((codes) => {
+    langSelect.setOptions([
+      { value: '', label: 'All languages' },
+      ...codes.map((code) => ({ value: code, label: languageName(code) })),
+    ]);
+    langSelect.setValue(store.get().lang);
+  });
+}
+loadSongLanguages();
+// Songs were added from a file (Settings > Data): show them in the list.
+window.addEventListener('songs-changed', () => { loadSongLanguages(); runSearch(); });
 
 runSearch();
 loadMedia(store); // the library, for backgrounds and the Media tab

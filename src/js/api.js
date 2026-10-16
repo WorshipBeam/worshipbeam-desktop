@@ -75,3 +75,5 @@ export const openStreamWindow = () => invoke('open_stream_window');
 export const browserOutputStart = (port, lan) => invoke('browser_output_start', { port, lan });
 export const browserOutputStop = () => invoke('browser_output_stop');
 export const browserOutputPublish = (json) => invoke('browser_output_publish', { json });
+export const exportSongs = (path) => invoke('export_songs', { path });
+export const importSongs = (path) => invoke('import_songs', { path });

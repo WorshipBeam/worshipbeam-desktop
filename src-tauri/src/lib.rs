@@ -11,6 +11,7 @@ mod log;
 mod lyrics;
 mod media;
 mod run_sheet;
+mod song_file;
 mod songs;
 mod theme_file;
 mod themes;
@@ -439,6 +440,48 @@ fn theme_file_path(path: &str) -> Result<&std::path::Path, String> {
     Ok(p)
 }
 
+fn songs_file_path(path: &str) -> Result<&std::path::Path, String> {
+    let p = std::path::Path::new(path);
+    if !p.is_absolute() || p.extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref() != Some("wbsongs") {
+        return Err("Choose a .wbsongs file.".into());
+    }
+    Ok(p)
+}
+
+/// Writes every song in the library to a `.wbsongs` file at a place the user chose. Returns how many songs it holds.
+#[tauri::command]
+async fn export_songs(app: tauri::AppHandle, path: String) -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let target = songs_file_path(&path)?;
+        let (text, count) = {
+            let s = app.state::<Dbs>();
+            let c = s.songs.lock().map_err(err)?;
+            song_file::export(&c)?
+        };
+        std::fs::write(target, text).map_err(err)?;
+        Ok(count)
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Adds the songs of a `.wbsongs` file to the library. Songs that are already there are skipped.
+#[tauri::command]
+async fn import_songs(app: tauri::AppHandle, path: String) -> Result<song_file::ImportResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let source = songs_file_path(&path)?;
+        if std::fs::metadata(source).map_err(err)?.len() > song_file::MAX_FILE_BYTES {
+            return Err("That file is too big to be a songs file.".to_string());
+        }
+        let text = std::fs::read_to_string(source).map_err(|_| "The file could not be read.".to_string())?;
+        let s = app.state::<Dbs>();
+        let c = s.songs.lock().map_err(err)?;
+        song_file::import(&c, &text)
+    })
+    .await
+    .map_err(err)?
+}
+
 /// Saves a theme and its pictures as one `.wbtheme` file at a place the user chose.
 #[tauri::command]
 async fn export_theme(app: tauri::AppHandle, id: i64, path: String) -> Result<(), String> {
@@ -718,6 +761,8 @@ pub fn run() {
             delete_theme,
             reset_themes,
             export_theme,
+            export_songs,
+            import_songs,
             import_theme,
             set_event_theme,
             set_item_theme,
