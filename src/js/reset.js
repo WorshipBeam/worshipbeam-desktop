@@ -9,12 +9,12 @@ import { removePref } from './prefs.js';
 const PREFERENCE_KEYS = [
   'display',      // default background, transitions, default theme
   'autoLive', 'showChords', 'settingsOpen', 'timerOpen',
-  'w-list', 'w-slides', 'w-props', 'h-events', // pane sizes
+  'w-list', 'w-slides', 'w-props', 'w-media', 'h-events', // pane sizes
   'lastEvent', 'customLangs', 'fontLangs',
   'updateCheck', 'lastUpdateCheck', 'updateInfo', // the update check
   'theme',        // light / dark mode
 ];
-const SIZE_VARIABLES = ['--w-list', '--w-slides', '--w-props', '--h-events'];
+const SIZE_VARIABLES = ['--w-list', '--w-slides', '--w-props', '--w-media', '--h-events'];
 
 // Back to the original themes; the default theme choice is cleared because theme numbers are reused.
 export async function resetThemes(store) {

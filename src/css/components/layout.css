@@ -179,7 +179,7 @@
 .bg-preview [hidden] { display: none; }
 
 /* Media tab */
-.media-panes { display: grid; grid-template-columns: minmax(180px, var(--w-list, 340px)) 1px minmax(240px, 1fr); min-height: 0; }
+.media-panes { display: grid; grid-template-columns: minmax(280px, var(--w-media, 640px)) 1px minmax(200px, 1fr); min-height: 0; }
 .media-preview { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; padding: 12px; background: #000; }
 .media-preview-img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .media-info { position: absolute; left: 10px; bottom: 6px; }

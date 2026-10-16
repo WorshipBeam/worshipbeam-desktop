@@ -28,7 +28,7 @@ export function createMediaView({ store }) {
   const previewPlayers = [];
   let selectedId = null;
   let tab = TABS.some((t) => t.id === getPref('mediaTab')) ? getPref('mediaTab') : 'all';
-  let view = getPref('mediaView') === 'grid' ? 'grid' : 'list';
+  let view = getPref('mediaView') === 'list' ? 'list' : 'grid';
 
   const select = (m) => { selectedId = m?.id ?? null; showPreview(m ?? null); };
   const list = createListbox({
@@ -95,6 +95,7 @@ export function createMediaView({ store }) {
     // The preview is only built while the Media tab is on screen. A looping video in a hidden tab would keep
     // decoding (CPU, graphics and file reads) for as long as the app runs.
     if (!m || $('media-panes').hidden) return;
+    const box = $('media-preview');
     let shown;
     if (m.kind === 'audio') {
       const player = createAudioPlayer(m);

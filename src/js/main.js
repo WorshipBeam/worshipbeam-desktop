@@ -665,7 +665,8 @@ initSplitter($('split-rows'), {
 });
 initSplitter($('split-t1'), { container: root, variable: '--w-list', ...widths['--w-list'] });
 initSplitter($('split-t2'), { container: root, variable: '--w-props', min: 260, max: 620, storageKey: 'w-props', invert: true });
-initSplitter($('split-m1'), { container: root, variable: '--w-list', ...widths['--w-list'] });
+// The media library gets most of the width; the preview beside it stays small.
+initSplitter($('split-m1'), { container: root, variable: '--w-media', min: 320, max: 1200, storageKey: 'w-media' });
 initSplitter($('split-e1'), { container: root, variable: '--w-list', ...widths['--w-list'] });
 initSplitter($('split-e2'), { container: root, variable: '--w-slides', ...widths['--w-slides'] });
 initSplitter($('split-b1'), { container: root, variable: '--w-list', ...widths['--w-list'], measure: leftWidth });
