@@ -95,7 +95,9 @@
 .row.xref .votes { color: var(--text-dim); font-size: 11px; }
 .listbox:focus .row.xref[aria-selected="true"] .votes { color: inherit; opacity: 0.8; }
 
-.xrefs-body { flex: 0 0 40%; }
+.xrefs-body { flex: 0 0 var(--h-xrefs, 40%); }
+.history-body { flex: 0 0 var(--h-history, 35%); }
+.history-foot { padding: 6px 10px; border-top: 1px solid var(--border); }
 .input.invalid { border-color: var(--live); }
 
 .slide-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; }

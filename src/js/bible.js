@@ -2,6 +2,7 @@ import * as api from './api.js';
 import { createListbox } from './components/listbox.js';
 import { buildColumn } from './columns.js';
 import { renderLines } from './render.js';
+import { recordLive } from './bible-history.js';
 
 // Bible tab: books | chapters | verses | cross references. All data comes from Rust.
 export function createBibleView({ store, setLive, versions, initial }) {
@@ -173,6 +174,7 @@ export function createBibleView({ store, setLive, versions, initial }) {
     xrefsToggle.textContent = `Related verses (${xrefsCount})`;
     xrefsToggle.setAttribute('aria-expanded', String(xrefsOpen));
     $('xrefs-body').hidden = xrefsCount === 0 || !xrefsOpen;
+    $('split-xrefs').hidden = $('xrefs-body').hidden;
   }
   xrefsToggle.addEventListener('click', () => { xrefsOpen = !xrefsOpen; syncXrefs(); });
 
@@ -197,6 +199,7 @@ export function createBibleView({ store, setLive, versions, initial }) {
       version: versions.find((x) => x.id === t)?.abbr ?? t,
     }));
     if (columns.some((c) => c.text)) columns = columns.filter((c) => c.text);
+    recordLive({ book, chapter, verse: v.num, translations: [...translations], label: `${bookName(book)} ${chapter}:${v.num}` });
     const following = verses[index + 1]?.texts[0];
     setLive({
       kind: 'verse',
@@ -276,11 +279,19 @@ export function createBibleView({ store, setLive, versions, initial }) {
       if (!translations.length) return;
       await openChapter(usfm, ch, num, true);
     },
+    // Opens a passage from the history, and shows the verse live when Live on select is on.
+    async showVerse(usfm, ch, num) {
+      if (!translations.length) return;
+      await openChapter(usfm, ch, num, true);
+      if (store.get().autoLive && versesList.selectedIndex >= 0) goLive(versesList.selectedIndex);
+    },
     async goTo(text) {
       if (!translations.length) return false;
       const ref = await api.parseReference(primary(), text);
       if (!ref) return false;
       await openChapter(ref.book, ref.chapter, ref.verse, true);
+      // A reference that names a verse shows it live when Live on select is on.
+      if (ref.verse != null && store.get().autoLive && versesList.selectedIndex >= 0) goLive(versesList.selectedIndex);
       return true;
     },
     step,

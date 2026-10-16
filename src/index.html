@@ -98,6 +98,10 @@
         <div id="versions-select"></div>
       </div>
       <div id="books-body" class="pane-body"></div>
+      <button id="history-toggle" type="button" class="settings-toggle" aria-expanded="false" aria-controls="history-body" hidden>History</button>
+      <div id="split-hist" class="splitter-h" aria-label="Resize history" hidden></div>
+      <div id="history-body" class="pane-body history-body" hidden></div>
+      <div id="history-foot" class="history-foot" hidden><button id="btn-history-clear" type="button" class="btn small" title="Forget the verses put live earlier">Clear history</button></div>
     </section>
     <section id="pane-chapters" class="pane" aria-label="Chapters">
       <div class="pane-head"><span class="title">Ch.</span></div>
@@ -109,6 +113,7 @@
       <div id="verses-versions" class="verse-versions" hidden></div>
       <div id="verses-body" class="pane-body"></div>
       <button id="xrefs-toggle" type="button" class="settings-toggle" aria-expanded="false" aria-controls="xrefs-body" hidden>Related verses</button>
+      <div id="split-xrefs" class="splitter-h" aria-label="Resize related verses" hidden></div>
       <div id="xrefs-body" class="pane-body xrefs-body" hidden></div>
     </section>
     <div id="split-b2" class="splitter" aria-label="Resize verses"></div>

@@ -28,6 +28,7 @@ import { loadMedia, initFileDrop } from './media.js';
 import { resolveBackground } from './background.js';
 import { renderSlideRow, fromSongSlide, slidesHaveChords } from './slide-view.js';
 import { setLanguageStyles } from './render.js';
+import { createHistoryPanel } from './bible-history.js';
 import { startUpdates, announceUpdates } from './updates.js';
 import { loadDisplay, createDisplayPanel } from './display.js';
 import { getPref, setPref } from './prefs.js';
@@ -623,6 +624,9 @@ initSplitter($('split-m1'), { container: root, variable: '--w-list', ...widths['
 initSplitter($('split-e1'), { container: root, variable: '--w-list', ...widths['--w-list'] });
 initSplitter($('split-e2'), { container: root, variable: '--w-slides', ...widths['--w-slides'] });
 initSplitter($('split-b1'), { container: root, variable: '--w-list', ...widths['--w-list'], measure: leftWidth });
+// Heights of the related verses (under the verses) and the history (under the books): the bar resizes the area below it.
+initSplitter($('split-xrefs'), { container: root, variable: '--h-xrefs', min: 60, max: () => Math.max(120, $('verses-body').parentElement.clientHeight - 160), storageKey: 'h-xrefs', axis: 'y', invert: true });
+initSplitter($('split-hist'), { container: root, variable: '--h-history', min: 60, max: () => Math.max(120, $('books-body').parentElement.clientHeight - 200), storageKey: 'h-history', axis: 'y', invert: true });
 initSplitter($('split-b2'), { container: root, variable: '--w-slides', ...widths['--w-slides'] });
 
 // ---------- Service timer (right pane) ----------
@@ -694,11 +698,22 @@ const bible = createBibleView({ store, setLive, versions, initial: initialVersio
 const bibleSearch = createBibleSearch({
   input: search,
   getTranslation: () => bible.current().translations[0],
-  onPick: (hit) => bible.openVerse(hit.book, hit.chapter, hit.verse),
+  onPick: (hit) => bible.showVerse(hit.book, hit.chapter, hit.verse),
 });
 const versionSelect = createVersionSelect({ versions, onChange: (list) => bible.setTranslations(list), live: true });
 versionSelect.setValue(initialVersion ? [initialVersion] : []);
 $('versions-select').append(versionSelect.el);
+createHistoryPanel({
+  versions,
+  async onPick(e) {
+    const list = e.translations.filter((id) => versions.some((v) => v.id === id));
+    if (list.length && list.join() !== versionSelect.value.join()) {
+      versionSelect.setValue(list);
+      await bible.setTranslations(list);
+    }
+    await bible.showVerse(e.book, e.chapter, e.verse);
+  },
+});
 // A Bible was downloaded or removed: drop selections that no longer exist (the picker's options update by themselves).
 window.addEventListener('bible-versions', () => {
   const kept = versionSelect.value.filter((id) => versions.some((v) => v.id === id));
