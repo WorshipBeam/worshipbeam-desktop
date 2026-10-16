@@ -21,6 +21,23 @@ export function createBibleView({ store, setLive, versions, initial }) {
   const primary = () => translations[0];
   const lang = () => langOf(primary());
   const bookName = (usfm, t = primary()) => namesByT[t]?.[usfm] ?? usfm;
+  // With more than one Bible chosen, each column is labelled with its version.
+  function showVersionHeader() {
+    const box = $('verses-versions');
+    box.replaceChildren();
+    box.hidden = translations.length < 2;
+    if (box.hidden) return;
+    const spacer = document.createElement('span');
+    spacer.className = 'spacer';
+    const cols = document.createElement('div');
+    cols.className = 'cols';
+    for (const t of translations) {
+      const label = document.createElement('span');
+      label.textContent = versions.find((v) => v.id === t)?.abbr ?? t;
+      cols.append(label);
+    }
+    box.append(spacer, cols);
+  }
   const bookIndex = (usfm) => books.findIndex((b) => b.usfm === usfm);
 
   const booksList = createListbox({
@@ -132,6 +149,7 @@ export function createBibleView({ store, setLive, versions, initial }) {
     chaptersList.select(ch - 1, { notify: false });
     $('verses-title').textContent = `${bookName(usfm)} ${ch}`;
     $('verses-title').lang = lang();
+    showVersionHeader();
     versesList.setItems(verses);
     const idx = verseNum == null ? 0 : Math.max(0, verses.findIndex((v) => v.num === verseNum));
     if (verses.length) {
@@ -176,6 +194,7 @@ export function createBibleView({ store, setLive, versions, initial }) {
       text: v.texts[k],
       lang: langOf(t),
       ref: `${bookName(book, t)} ${chapter}:${v.num}`,
+      version: versions.find((x) => x.id === t)?.abbr ?? t,
     }));
     if (columns.some((c) => c.text)) columns = columns.filter((c) => c.text);
     const following = verses[index + 1]?.texts[0];
@@ -184,7 +203,7 @@ export function createBibleView({ store, setLive, versions, initial }) {
       key: v.id,
       index,
       columns,
-      title: columns[0]?.ref ?? '',
+      title: `${bookName(book)} ${chapter}:${v.num}`,
       eventName: '',
       next: following ? { lines: [{ text: following, lang: langOf(translations[0]) }] } : null,
     });
@@ -232,6 +251,7 @@ export function createBibleView({ store, setLive, versions, initial }) {
       if (list.join() === translations.join()) return;
       const wasEmpty = !translations.length;
       translations = list;
+      showVersionHeader();
       if (!list.length) { // the last Bible was removed
         ready = false;
         book = null;

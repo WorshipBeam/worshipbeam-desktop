@@ -82,6 +82,10 @@
 .row.verse .num { flex: none; width: 28px; text-align: right; color: var(--text-dim); font-size: 11px; padding-top: 4px; }
 .row.verse .cols { flex: 1; min-width: 0; display: flex; gap: 16px; }
 .row.verse .col { flex: 1; min-width: 0; font-size: 15px; }
+.verse-versions { display: flex; gap: 8px; padding: 4px 10px; border-bottom: 1px solid var(--border); background: var(--panel-alt); color: var(--text-dim); font-size: 11px; font-weight: 500; }
+.verse-versions .spacer { flex: none; width: 28px; }
+.verse-versions .cols { flex: 1; min-width: 0; display: flex; gap: 16px; }
+.verse-versions .cols span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row.verse.is-live { box-shadow: inset 2px 0 0 var(--live); }
 .listbox:focus .row.verse[aria-selected="true"] .num { color: inherit; opacity: 0.8; }
 

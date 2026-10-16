@@ -16,8 +16,10 @@ export const stripMarks = (line, { numbers = true, repeats = true } = {}) => {
   return repeats ? line.replace(REPEAT_MARK, '') : line;
 };
 
-export function buildColumn({ text, lang, ref, translit }, mode, hide = {}) {
-  const clean = (hide.numbers || hide.repeats) && !ref ? (l) => stripMarks(l, hide) : (l) => l;
+export function buildColumn({ text, lang, ref: plainRef, version, translit }, mode, hide = {}) {
+  const ref = plainRef && version && hide.version ? `${plainRef} (${version})` : plainRef;
+  const noRef = !plainRef;
+  const clean = (hide.numbers || hide.repeats) && noRef ? (l) => stripMarks(l, hide) : (l) => l;
   const lines = text.split('\n').map(clean);
   const latin = translit ? translit.split('\n').map(clean) : supports(lang) ? lines.map((l) => transliterate(l, lang)) : null;
   if (mode === 'off' || !latin) {

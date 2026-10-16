@@ -12,6 +12,7 @@ export const DEFAULT_DISPLAY = {
   bgFit: 'cover',        // 'cover' | 'contain' | 'stretch'
   themeId: null,         // the default theme (null: the first one)
   langFonts: {},         // per-language text style: { ml: { font, weight, line_height, scale } }
+  showVersion: 'show',   // 'show' | 'hide': the Bible version after a reference, such as John 3:16 (KJV)
   hideNumbers: 'show',   // 'show' | 'hide': the number in front of a song line, such as "1."
   hideRepeats: 'show',   // 'show' | 'hide': repeat marks at the end of a song line, such as (2) or x2
   translit: 'off',     // 'off' | 'both' | 'only'
@@ -120,13 +121,23 @@ export function createOutputSettings(store) {
 
 // Builds the "Display" panel. Several instances can exist; all follow store.display.
 // `background` (optional) replaces what the Background button edits, e.g. the selected run-sheet item.
-export function createDisplayPanel(store, { background = null, backgroundLabel = 'Background', itemTransition = null, itemText = null, theme = null, openThemes = () => {} } = {}) {
+// Which tabs a setting is for. The Events tab holds both songs and Bible items, so it shows everything.
+const ONLY_ON = {
+  'Bible version': ['bible', 'events'],
+  'Stanza numbers': ['songs', 'events'],
+  'Repeat marks': ['songs', 'events'],
+  'Lines per slide': ['songs', 'events'],
+  'Item transition': ['events'],
+};
+
+export function createDisplayPanel(store, { tab = 'songs', background = null, backgroundLabel = 'Background', itemTransition = null, itemText = null, theme = null, openThemes = () => {} } = {}) {
   const get = (k) => () => store.get().display[k];
   const set = settingSetter(store);
 
   const controls = [
     [backgroundLabel, backgroundControl(store, background)],
     ['Transliteration', choice('Transliteration', [['off', 'Original only'], ['both', 'Original + Latin'], ['only', 'Latin only']], get('translit'), set('translit'))],
+    ['Bible version', choice('Show the Bible version after the reference', [['show', 'Show'], ['hide', 'Hide']], get('showVersion'), set('showVersion'))],
     ['Stanza numbers', choice('Stanza numbers', [['show', 'Show'], ['hide', 'Hide']], get('hideNumbers'), set('hideNumbers'))],
     ['Repeat marks', choice('Repeat marks such as (2) or x2', [['show', 'Show'], ['hide', 'Hide']], get('hideRepeats'), set('hideRepeats'))],
     ['Lines per slide', choice('Lines per slide', [[0, 'All lines'], [1, '1 line'], [2, '2 lines'], [3, '3 lines'], [4, '4 lines'], [6, '6 lines']], get('maxLines'), set('maxLines', true))],
@@ -186,12 +197,13 @@ export function createDisplayPanel(store, { background = null, backgroundLabel =
     controls.splice(at, 0, ['Item transition', { el: sel.el, sync() { sel.setValue(itemTransition.get() ?? ''); sel.el.disabled = itemTransition.disabled(); } }]);
   }
 
+  const shown = controls.filter(([label]) => !ONLY_ON[label] || ONLY_ON[label].includes(tab));
   const body = document.createElement('div');
   body.className = 'settings';
-  for (const [label, c] of controls) body.append(row(label, c.el));
+  for (const [label, c] of shown) body.append(row(label, c.el));
 
   const sync = () => {
-    for (const [, c] of controls) c.sync();
+    for (const [, c] of shown) c.sync();
   };
   store.subscribe((_, changed) => { if (changed.includes('display') || changed.includes('media') || changed.includes('themeList')) sync(); });
   background?.onChange(sync);

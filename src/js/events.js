@@ -205,7 +205,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     const verses = await api.biblePassage(item.translations, item.book, item.chapter, item.verse_start, item.verse_end);
     const langs = item.translations.map(langOfVersion);
     return verses.map((v) => {
-      const columns = v.texts.map((text, k) => ({ text, lang: langs[k], ref: v.refs[k], translit: null })).filter((c) => c.text);
+      const columns = v.texts.map((text, k) => ({ text, lang: langs[k], ref: v.refs[k], version: versions.find((x) => x.id === item.translations[k])?.abbr ?? item.translations[k], translit: null })).filter((c) => c.text);
       return { tag: null, verse: v.num, key: null, lang: langs[0], song: null, columns };
     });
   }

@@ -164,8 +164,8 @@ loadThemes(store);
 initFileDrop(); // register the file-drop listeners once
 
 // ---------- Live / output ----------
-// Which song markings the display settings hide.
-const hiddenMarks = (d) => ({ numbers: d.hideNumbers === 'hide', repeats: d.hideRepeats === 'hide' });
+// Which song markings the display settings hide, and whether a Bible reference names its version.
+const hiddenMarks = (d) => ({ numbers: d.hideNumbers === 'hide', repeats: d.hideRepeats === 'hide', version: d.showVersion !== 'hide' });
 
 function outputState() {
   const { live, black, display, media } = store.get();
@@ -656,14 +656,16 @@ for (const slot of document.querySelectorAll('.settings-slot')) {
   toggle.className = 'settings-toggle';
   toggle.textContent = 'Display settings';
   // On the Events tab the Background setting edits the selected run-sheet item.
+  const tab = slot.closest('#events-panes') ? 'events' : slot.closest('#bible-panes') ? 'bible' : 'songs';
   const panel = createDisplayPanel(store, slot.closest('#events-panes') ? {
+    tab,
     openThemes: () => switchTab('themes'),
     theme: { get: eventsBackground.getTheme, set: eventsBackground.setTheme, disabled: eventsBackground.themeDisabled },
     background: eventsBackground,
     backgroundLabel: 'Item background',
     itemTransition: { get: eventsBackground.getTransition, set: eventsBackground.setTransition, disabled: eventsBackground.transitionDisabled },
     itemText: { get: eventsBackground.getText, set: eventsBackground.setText, reset: eventsBackground.resetText, disabled: eventsBackground.textDisabled, canReset: eventsBackground.canResetText },
-  } : { openThemes: () => switchTab('themes') });
+  } : { tab, openThemes: () => switchTab('themes') });
   slot.append(toggle, panel);
   const sync = () => {
     const open = store.get().settingsOpen;
