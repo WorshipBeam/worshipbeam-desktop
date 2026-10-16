@@ -440,6 +440,19 @@ fn theme_file_path(path: &str) -> Result<&std::path::Path, String> {
     Ok(p)
 }
 
+/// Files the system asked the app to open (a double-clicked `.wbtheme` or `.wbsongs`), until the page picks them up.
+struct OpenedFiles(Mutex<Vec<String>>);
+
+fn is_openable_file(path: &str) -> bool {
+    let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).map(str::to_lowercase);
+    matches!(ext.as_deref(), Some("wbtheme" | "wbsongs"))
+}
+
+#[tauri::command]
+fn take_opened_files(opened: State<'_, OpenedFiles>) -> Vec<String> {
+    std::mem::take(&mut *opened.0.lock().unwrap())
+}
+
 fn songs_file_path(path: &str) -> Result<&std::path::Path, String> {
     let p = std::path::Path::new(path);
     if !p.is_absolute() || p.extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref() != Some("wbsongs") {
@@ -674,7 +687,15 @@ async fn cross_refs(s: State<'_, Dbs>, translation: String, reference: String) -
 }
 
 pub fn run() {
+    // Windows and Linux hand a double-clicked file over as an argument; macOS sends an open-file event (below).
+    let launched_with: Vec<String> = std::env::args_os()
+        .skip(1)
+        .filter_map(|a| std::path::absolute(a).ok())
+        .map(|p| p.to_string_lossy().into_owned())
+        .filter(|p| is_openable_file(p))
+        .collect();
     tauri::Builder::default()
+        .manage(OpenedFiles(Mutex::new(launched_with)))
         .plugin(tauri_plugin_dialog::init())
         // A live video item opens a camera or capture card in the app's own pages. They are asked once by the system
         // (the first time) and need no extra prompt per window; nothing else is allowed here.
@@ -759,6 +780,7 @@ pub fn run() {
             set_item_transition,
             list_themes,
             get_app_version,
+            take_opened_files,
             check_for_updates,
             open_download,
             list_system_fonts,
@@ -807,8 +829,23 @@ pub fn run() {
             browser_output::browser_output_stop,
             browser_output::browser_output_publish
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running app");
+        .build(tauri::generate_context!())
+        .expect("error while building app")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = _event {
+                let paths: Vec<String> = urls
+                    .iter()
+                    .filter_map(|u| u.to_file_path().ok())
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .filter(|p| is_openable_file(p))
+                    .collect();
+                if !paths.is_empty() {
+                    _app.state::<OpenedFiles>().0.lock().unwrap().extend(paths);
+                    let _ = _app.emit("file:opened", ());
+                }
+            }
+        });
 }
 
 #[cfg(test)]

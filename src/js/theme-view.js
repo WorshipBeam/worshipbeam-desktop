@@ -1380,8 +1380,17 @@ export function createThemeView({ store }) {
     if (!(await confirmLeave())) return;
     try {
       const picked = await api.chooseFiles({ multiple: false, filters: THEME_FILES });
-      const path = Array.isArray(picked) ? picked[0] : picked;
-      if (!path) return;
+      await importPath(Array.isArray(picked) ? picked[0] : picked, true);
+    } catch (e) {
+      note(String(e), true);
+    }
+  }
+
+  // Adds the theme in a .wbtheme file and opens it. Also used when a theme file is double-clicked.
+  async function importPath(path, leaveChecked = false) {
+    if (!path) return;
+    if (!leaveChecked && !(await confirmLeave())) return;
+    try {
       const id = await api.importTheme(path);
       await loadThemes(store);
       renderThemes(id);
@@ -1430,6 +1439,7 @@ export function createThemeView({ store }) {
   return {
     el: themeList.el,
     focus: () => themeList.focus(),
+    importPath,
     flush: () => flushSave(), // used when the app is closing: unsaved changes are saved rather than lost
     activate() {
       const first = renderThemes(currentId);

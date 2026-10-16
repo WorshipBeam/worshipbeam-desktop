@@ -63,6 +63,7 @@ const COMMANDS: &[&str] = &[
     "set_item_theme",
     "set_item_transition",
     "song_languages",
+    "take_opened_files",
     "touch_media",
     "update_event",
     "update_event_item",

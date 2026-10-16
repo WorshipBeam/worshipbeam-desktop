@@ -785,6 +785,24 @@ function openThemeView() {
   themeViewLoading ??= import('./theme-view.js').then((m) => { themeView = m.createThemeView({ store }); return themeView; });
   themeViewLoading.then((view) => { if (store.get().tab === 'themes') view.activate(); });
 }
+// A .wbtheme file opened from the system (double-click) is added and shown in the Themes tab. Songs are not
+// imported this way: the message points to where that is done.
+async function openOpenedFiles() {
+  const paths = await api.takeOpenedFiles();
+  const themes = paths.filter((p) => p.toLowerCase().endsWith('.wbtheme'));
+  if (paths.length > themes.length) {
+    openModal({
+      title: 'Songs file',
+      build: (body) => body.append(el('div', 'confirm-text', 'To add the songs in this file, open Settings, go to Data and use Import songs.')),
+      actions: [{ label: 'OK', primary: true, onClick: (close) => close() }],
+    });
+  }
+  if (!themes.length) return;
+  switchTab('themes');
+  openThemeView();
+  const view = await themeViewLoading;
+  for (const path of themes) await view.importPath(path);
+}
 const eventsView = createEventsView({ store, setLive, versions, defaultTranslations: bibleVersionIds ? [bibleVersionIds] : [], editSong: editSongById });
 
 function applyTab(tab) {
@@ -831,3 +849,7 @@ $('btn-autolive').addEventListener('click', () => {
 });
 
 renderLiveMonitor(store.get());
+
+// Last, so everything it uses exists: pick up a file the system opened at launch, and any opened later.
+api.listen('file:opened', openOpenedFiles);
+openOpenedFiles();

@@ -49,6 +49,7 @@ export const updateTheme = (id, name, theme) => invoke('update_theme', { id, nam
 export const deleteTheme = (id) => invoke('delete_theme', { id });
 export const resetThemes = () => invoke('reset_themes');
 export const exportTheme = (id, path) => invoke('export_theme', { id, path });
+export const takeOpenedFiles = () => invoke('take_opened_files');
 export const importTheme = (path) => invoke('import_theme', { path });
 export const setEventTheme = (id, themeId) => invoke('set_event_theme', { id, themeId });
 export const setItemTheme = (id, themeId) => invoke('set_item_theme', { id, themeId });

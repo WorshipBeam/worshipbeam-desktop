@@ -18,6 +18,10 @@
     "active": true,
     "targets": "all",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
-    "resources": { "../data/*": "data/" }
+    "resources": { "../data/*": "data/" },
+    "fileAssociations": [
+      { "ext": ["wbtheme"], "name": "WorshipBeam theme", "description": "WorshipBeam theme", "mimeType": "application/x-worshipbeam-theme", "role": "Viewer", "rank": "Owner" },
+      { "ext": ["wbsongs"], "name": "WorshipBeam songs", "description": "WorshipBeam songs", "mimeType": "application/x-worshipbeam-songs", "role": "Viewer", "rank": "Owner" }
+    ]
   }
 }
