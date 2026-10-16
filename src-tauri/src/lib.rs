@@ -674,6 +674,17 @@ pub fn run() {
             if windows::is_screen_label(w.label()) && matches!(e, WindowEvent::Destroyed) {
                 let _ = w.app_handle().emit("screen:closed", w.label().to_string());
             }
+            // Closing the control window ends the app, output windows included. Without this the output and stream
+            // windows keep the app running with nothing to control it. The page gets a moment to save first.
+            if let (true, WindowEvent::CloseRequested { api, .. }) = (w.label() == "main", e) {
+                api.prevent_close();
+                let app = w.app_handle().clone();
+                let _ = app.emit_to("main", "app:closing", ());
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(350));
+                    app.exit(0);
+                });
+            }
         })
         .invoke_handler(tauri::generate_handler![
             log_frontend_error,

@@ -430,6 +430,8 @@ $('btn-black').addEventListener('click', toggleBlack);
 $('btn-clear').addEventListener('click', clearOutput);
 $('btn-output').addEventListener('click', () => screens.toggle());
 $('btn-settings').addEventListener('click', () => showSettings({ store, versions }));
+// The window is closing: let the theme editor save an edit made in the last moment, then the app quits.
+window.__TAURI__.event.listen('app:closing', () => { themeView?.flush(); });
 // A newer version is shown as a small mark on the Settings button, never as a pop-up over a service.
 store.subscribe((s, changed) => {
   if (!changed.includes('update')) return;

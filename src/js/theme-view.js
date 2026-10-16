@@ -1336,6 +1336,7 @@ export function createThemeView({ store }) {
   return {
     el: themeList.el,
     focus: () => themeList.focus(),
+    flush: () => flushSave(), // used when the app is closing
     activate() {
       const first = renderThemes(currentId);
       if (first && !draft) choose(first.id);
