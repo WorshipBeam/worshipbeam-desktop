@@ -1,4 +1,5 @@
 import * as api from './api.js';
+import { on } from './shortcuts.js';
 import { createListbox } from './components/listbox.js';
 import { createSelect } from './components/select.js';
 import { colorControl, BG_PRESETS, FG_PRESETS } from './components/color-control.js';
@@ -10,6 +11,7 @@ import { createFontSelect } from './components/font-select.js';
 import { createMonitor } from './monitor.js';
 import { resolveBackground } from './background.js';
 import { loadThemes, enrichTheme } from './theme.js';
+import { openNameDialog } from './event-dialogs.js';
 import { openMediaPicker } from './media-picker.js';
 import { updateDisplay, TRANSITIONS } from './display.js';
 import { blankLayer } from './render.js';
@@ -138,7 +140,12 @@ export function createThemeView({ store }) {
       r.append(el('span', 'grow', t.name));
       if (t.id === defaultId()) r.append(el('span', 'dim', 'default'));
     },
-    onSelect: (t) => choose(t.id),
+    onSelect: async (t) => {
+      if (t.id === currentId) return;
+      if (await confirmLeave()) { choose(t.id); return; }
+      const i = store.get().themeList.findIndex((x) => x.id === currentId);
+      if (i >= 0) themeList.select(i, { notify: false }); // stay on the theme being edited
+    },
   });
   $('themes-list-body').append(themeList.el);
 
@@ -215,18 +222,22 @@ export function createThemeView({ store }) {
     $('theme-status').classList.toggle('bad', bad);
   }
 
-  // Edits are saved a moment after the last one (holding an arrow key in a number field changes it many times a
-  // second), and always before anything that needs the saved theme or leaves it.
-  let saveTimer = null;
+  // Edits change only the draft and the preview here. The theme (and the live output) changes when Save is pressed.
+  let dirty = false;
+  function syncSave() {
+    $('btn-theme-save').disabled = !dirty;
+    $('btn-theme-revert').disabled = !dirty;
+    $('theme-unsaved').hidden = !dirty;
+  }
   function save() {
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(flushSave, 250);
+    dirty = true;
+    syncSave();
   }
 
   function flushSave() {
-    clearTimeout(saveTimer);
-    saveTimer = null;
-    if (!draft || !currentId) return saving;
+    if (!draft || !currentId || !dirty) return saving;
+    dirty = false;
+    syncSave();
     const id = currentId;
     const snapshot = clone(draft);
     const title = name;
@@ -242,13 +253,34 @@ export function createThemeView({ store }) {
           store.set({ themes: { ...themes, [id]: row }, themeList: themeList.map((t) => (t.id === id ? row : t)) });
         }
       } catch (e) {
+        if (currentId === id) { dirty = true; syncSave(); }
         note(String(e), true);
       }
     });
     return saving;
   }
-  window.addEventListener('pagehide', () => { if (saveTimer) flushSave(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && saveTimer) flushSave(); });
+  window.addEventListener('pagehide', () => { flushSave(); });
+
+  // Asks what to do with unsaved changes before the theme is left. Resolves true when it is fine to go on.
+  function confirmLeave() {
+    if (!dirty) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      let answered = false;
+      const answer = (value, close) => { answered = true; resolve(value); close(); };
+      openModal({
+        title: 'Unsaved changes',
+        build(body) {
+          body.append(el('div', 'confirm-text', `Save the changes to "${name}" before leaving it?`));
+        },
+        onClose: () => { if (!answered) resolve(false); },
+        actions: [
+          { label: 'Cancel', onClick: (close) => answer(false, close) },
+          { label: 'Discard', danger: true, onClick: (close) => answer(true, close) },
+          { label: 'Save', primary: true, onClick: (close) => { flushSave().then(() => answer(true, close)); } },
+        ],
+      });
+    });
+  }
 
   const snapshotKey = () => JSON.stringify({ name, draft });
 
@@ -1207,7 +1239,8 @@ export function createThemeView({ store }) {
   function choose(id) {
     const t = store.get().themes[id];
     if (!t) return;
-    if (saveTimer) flushSave(); // the theme being left
+    dirty = false; // the theme being left was saved or discarded by the caller
+    syncSave();
     currentId = id;
     name = t.name;
     draft = clone(t.theme);
@@ -1233,15 +1266,18 @@ export function createThemeView({ store }) {
 
   async function duplicateTheme() {
     if (!draft) return;
-    try {
-      await flushSave();
-      const id = await api.createTheme(`${name} copy`, draft);
-      await loadThemes(store);
-      renderThemes(id);
-      choose(id);
-    } catch (e) {
-      note(String(e), true);
-    }
+    // The copy takes the draft as it is on screen, unsaved changes included; the original keeps its saved version.
+    openNameDialog({
+      title: 'Duplicate theme',
+      value: `${name} copy`,
+      confirmLabel: 'Duplicate',
+      onSubmit: async (copyName) => {
+        const id = await api.createTheme(copyName.trim(), draft);
+        await loadThemes(store);
+        renderThemes(id);
+        choose(id);
+      },
+    });
   }
 
   async function removeTheme() {
@@ -1258,8 +1294,8 @@ export function createThemeView({ store }) {
       },
     });
     if (!ok) return;
-    clearTimeout(saveTimer);
-    saveTimer = null;
+    dirty = false;
+    syncSave();
     try {
       await api.deleteTheme(currentId);
       if (store.get().display.themeId === currentId) updateDisplay(store, { themeId: null });
@@ -1279,7 +1315,7 @@ export function createThemeView({ store }) {
   async function exportTheme() {
     if (!currentId) return;
     try {
-      await flushSave(); // the file should have the latest edits
+      if (dirty) { note('Save the theme first, then export it.', true); return; }
       const picked = await api.chooseSavePath({ defaultPath: `${name}.wbtheme`, filters: THEME_FILES });
       if (!picked) return;
       await api.exportTheme(currentId, picked.toLowerCase().endsWith('.wbtheme') ? picked : `${picked}.wbtheme`);
@@ -1290,6 +1326,7 @@ export function createThemeView({ store }) {
   }
 
   async function importTheme() {
+    if (!(await confirmLeave())) return;
     try {
       const picked = await api.chooseFiles({ multiple: false, filters: THEME_FILES });
       const path = Array.isArray(picked) ? picked[0] : picked;
@@ -1304,6 +1341,12 @@ export function createThemeView({ store }) {
     }
   }
 
+  $('btn-theme-save').addEventListener('click', () => flushSave());
+  $('btn-theme-revert').addEventListener('click', () => { if (currentId) choose(currentId); });
+  on('theme.save', () => {
+    if ($('btn-theme-save').offsetParent === null) return false; // the Themes tab is not on screen
+    flushSave();
+  });
   $('btn-theme-duplicate').addEventListener('click', duplicateTheme);
   $('btn-theme-delete').addEventListener('click', removeTheme);
   $('btn-theme-export').addEventListener('click', exportTheme);
@@ -1336,7 +1379,7 @@ export function createThemeView({ store }) {
   return {
     el: themeList.el,
     focus: () => themeList.focus(),
-    flush: () => flushSave(), // used when the app is closing
+    flush: () => flushSave(), // used when the app is closing: unsaved changes are saved rather than lost
     activate() {
       const first = renderThemes(currentId);
       if (first && !draft) choose(first.id);

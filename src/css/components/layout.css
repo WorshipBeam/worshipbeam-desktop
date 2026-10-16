@@ -195,6 +195,7 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .theme-monitor { margin: 0; flex: none; border: 0; border-radius: 0; }
 
 /* Canvas editor */
+.canvas-tools .tool-spacer { flex: 1; }
 .canvas-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--panel-alt); }
 .tool-sep { width: 1px; height: 16px; background: var(--border); }
 .canvas-stage { flex: 1; min-height: 0; overflow: auto; padding: 22px 22px 12px; }

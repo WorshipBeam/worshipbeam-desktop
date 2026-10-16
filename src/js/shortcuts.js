@@ -12,6 +12,7 @@ const bindings = {
   'tab.media': ['Mod+4'],
   'tab.themes': ['Mod+5'],
   'tab.screens': ['Mod+6'],
+  'theme.save': ['Mod+s'],
   'timer.toggle': ['Mod+Shift+t'],
   'item.up': ['Alt+ArrowUp'],
   'item.down': ['Alt+ArrowDown'],
