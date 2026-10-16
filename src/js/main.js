@@ -204,6 +204,31 @@ function outputStateFor(config) {
 
 const screens = createScreens({ store, outputStateFor });
 
+// Under each Live preview: which presenting screens follow what goes live. A screen switched off keeps what it
+// shows (the stage screen can stay on the song while the audience screen shows a QR code).
+function drawTargets() {
+  const targets = screens.targets();
+  for (const box of document.querySelectorAll('.live-targets')) {
+    box.hidden = targets.length < 2;
+    const foot = box.closest('.pane-foot.targets-only');
+    if (foot) foot.hidden = box.hidden; // a bar with nothing else in it
+    box.replaceChildren();
+    if (box.hidden) continue;
+    box.append('Send to');
+    for (const t of targets) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn';
+      b.textContent = t.name;
+      b.setAttribute('aria-pressed', String(t.following));
+      b.title = t.following ? `${t.name} follows what goes live. Click to keep it as it is.` : `${t.name} keeps what it shows. Click to follow again.`;
+      b.addEventListener('click', () => screens.setFollowing(t.label, !t.following));
+      box.append(b);
+    }
+  }
+}
+window.addEventListener('screen-targets', drawTargets);
+
 function pushOutput() {
   if (screens.presenting()) screens.pushAll();
 }

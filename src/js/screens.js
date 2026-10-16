@@ -33,6 +33,7 @@ export function createScreens({ store, outputStateFor }) {
   let monitors = [];
   let config = loadConfig();
   const open = new Map(); // window label -> screen key
+  const held = new Set(); // labels of screens that do not follow what goes live (they keep what they show)
   let server = null; // { port, ip } while the web-address server runs
 
   const cfg = (key) => ({ ...DEFAULT_CONFIG, ...config[key] });
@@ -47,7 +48,8 @@ export function createScreens({ store, outputStateFor }) {
   }
 
   // ----- sending state -----
-  function pushTo(label) {
+  function pushTo(label, { force = false } = {}) {
+    if (held.has(label) && !force) return;
     const key = open.get(label);
     if (label === ADDRESS.label) {
       if (key) api.browserOutputPublish(JSON.stringify(outputStateFor(cfg(key)))).catch(() => {});
@@ -57,9 +59,28 @@ export function createScreens({ store, outputStateFor }) {
   }
   const pushAll = () => { for (const label of open.keys()) pushTo(label); };
 
+  // ----- choosing which screens follow what goes live -----
+  const nameOf = (label) => {
+    const i = monitors.findIndex((m) => windowLabel(m) === label);
+    return i >= 0 ? `Screen ${i + 1}` : 'Stream';
+  };
+  const targetsChanged = () => window.dispatchEvent(new Event('screen-targets'));
+  function setFollowing(label, follow) {
+    if (!open.has(label)) return;
+    if (follow) {
+      held.delete(label);
+      pushTo(label); // jump straight to what is live
+    } else {
+      held.add(label);
+    }
+    targetsChanged();
+  }
+
   function syncStore() {
     const first = monitors.find((m) => open.has(windowLabel(m)));
     const aspect = first ? first.width / first.height : open.has(STREAM.label) ? 16 / 9 : null;
+    for (const label of held) if (!open.has(label)) held.delete(label);
+    targetsChanged();
     store.set({ outputOpen: open.size > 0, ...(aspect ? { outputAspect: aspect } : {}) });
     $('btn-screens-stop').disabled = open.size === 0;
     $('btn-screens-start').disabled = open.size > 0;
@@ -284,6 +305,9 @@ export function createScreens({ store, outputStateFor }) {
     toggle,
     presenting,
     pushAll,
+    // The screens that are presenting: [{ label, name, following }]. A screen that does not follow keeps what it shows.
+    targets: () => [...open.keys()].map((label) => ({ label, name: nameOf(label), following: !held.has(label) })),
+    setFollowing,
     // Sends a video player command (toggle, seek, volume, mute, loop) to every output screen.
     sendVideo(cmd) { for (const label of open.keys()) api.emitTo(label, 'output:video', cmd); },
     start: startEnabled,

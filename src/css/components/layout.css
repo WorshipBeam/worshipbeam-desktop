@@ -61,6 +61,11 @@
 .pane-live { overflow: auto; }
 .live-status { display: flex; align-items: center; gap: 6px; padding: 0 10px 4px; min-width: 0; color: var(--text); }
 .live-status[hidden] { display: none; }
+.pane-foot { display: flex; align-items: center; gap: 8px; flex: none; padding: 6px 10px; border-top: 1px solid var(--border); background: var(--panel-alt); }
+.pane-foot .spacer { flex: 1; }
+.live-targets { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; color: var(--text-dim); font-size: 12px; }
+.live-targets .btn { height: 22px; padding: 0 8px; font-size: 12px; }
+.live-targets .btn:not([aria-pressed="true"]) { border-style: dashed; color: var(--text-dim); }
 .live-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--live); }
 .live-dot.black { background: var(--text-dim); }
 .live-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
