@@ -133,14 +133,17 @@ export function createThemeView({ store }) {
   const defaultId = () => store.get().display.themeId ?? store.get().themeList[0]?.id;
 
   // ----- theme list -----
+  let themePicks = new Set(); // several themes selected (Shift or Ctrl/Cmd+click), for deleting them together
   const themeList = createListbox({
     label: 'Themes',
     getLabel: (t) => t.name,
     renderRow(r, t) {
+      r.classList.toggle('multi', themePicks.size > 1 && themePicks.has(t.id));
       r.append(el('span', 'grow', t.name));
       if (t.id === defaultId()) r.append(el('span', 'dim', 'default'));
     },
     onSelect: async (t) => {
+      if (themePicks.size) { themePicks.clear(); markThemes(); }
       if (t.id === currentId) return;
       if (await confirmLeave()) { choose(t.id); return; }
       const i = store.get().themeList.findIndex((x) => x.id === currentId);
@@ -148,6 +151,31 @@ export function createThemeView({ store }) {
     },
   });
   $('themes-list-body').append(themeList.el);
+
+  function markThemes() {
+    themeList.items.forEach((t, n) => themeList.markRow(n, 'multi', themePicks.size > 1 && themePicks.has(t.id)));
+    syncTools();
+  }
+
+  // Shift+click selects a range, Ctrl/Cmd+click adds or removes one. The theme being edited does not change.
+  themeList.el.addEventListener('click', (ev) => {
+    const rowEl = ev.target.closest('.row');
+    if (!rowEl || !(ev.shiftKey || ev.metaKey || ev.ctrlKey)) return;
+    ev.stopPropagation();
+    themeList.focus();
+    const items = themeList.items;
+    const index = Number(rowEl.dataset.index);
+    const id = items[index].id;
+    if (ev.shiftKey) {
+      const a = Math.max(0, items.findIndex((t) => t.id === currentId));
+      themePicks = new Set(items.slice(Math.min(a, index), Math.max(a, index) + 1).map((t) => t.id));
+    } else {
+      if (themePicks.size < 2) themePicks = new Set([currentId]);
+      if (themePicks.has(id) && id !== currentId) themePicks.delete(id);
+      else themePicks.add(id);
+    }
+    markThemes();
+  }, true);
 
   // ----- finding layers -----
   const find = (id) => {
@@ -193,7 +221,7 @@ export function createThemeView({ store }) {
       syncPosition();
     },
     onCommit: () => commit(),
-    onSelect: (id) => setSelected(id, true),
+    onSelect: (ids, primary) => selectFromCanvas(ids, primary),
     onDelete: (id) => removeLayer(id),
     onDuplicate: (id) => duplicateLayer(id),
     onUndo: () => undo(),
@@ -309,7 +337,6 @@ export function createThemeView({ store }) {
     renderLayers();
     drawPreview();
     canvas.refresh();
-    canvas.select(topOf(selected)?.id ?? null, false);
     syncTools();
     save();
   }
@@ -467,7 +494,14 @@ export function createThemeView({ store }) {
   const pickedIds = () => layerEntries().filter((e) => picks.has(e.id)).map((e) => e.id);
   const targetsOf = (id) => (picks.has(id) ? pickedIds() : [id]);
 
+  // The canvas shows top-level layers; a picked layer inside a group is shown as its group.
+  function syncCanvas() {
+    const tops = [...new Set(pickedIds().map((id) => topOf(id)?.id).filter(Boolean))];
+    canvas.setSelection(tops, topOf(selected)?.id ?? tops[0] ?? null, false);
+  }
+
   function renderLayers() {
+    syncCanvas();
     const entries = layerEntries();
     layerList.setItems(entries);
     const i = entries.findIndex((e) => e.id === selected);
@@ -490,7 +524,6 @@ export function createThemeView({ store }) {
       selected = id;
     }
     cursor = id;
-    canvas.select(topOf(selected)?.id ?? null, false);
     renderLayers();
     renderPanel();
     syncTools();
@@ -661,11 +694,20 @@ export function createThemeView({ store }) {
   }
 
   // ----- selection -----
-  function setSelected(id, fromCanvas) {
+  // Clicking, Shift/Ctrl-clicking or dragging an area on the canvas.
+  function selectFromCanvas(ids, primary) {
+    picks = new Set(ids);
+    selected = primary;
+    cursor = primary;
+    renderLayers();
+    renderPanel();
+    syncTools();
+  }
+
+  function setSelected(id) {
     selected = id;
     picks = new Set(id ? [id] : []);
     cursor = id;
-    if (!fromCanvas) canvas.select(topOf(id)?.id ?? null, false);
     renderLayers();
     renderPanel();
     syncTools();
@@ -953,7 +995,7 @@ export function createThemeView({ store }) {
       drawPreview();
       renderLayers();
       canvas.refresh();
-      canvas.select(topOf(selected)?.id ?? null, false);
+      syncCanvas();
       renderPanel();
       commit();
     });
@@ -1176,7 +1218,6 @@ export function createThemeView({ store }) {
     }
     selected = parents.find((p) => find(p)) ?? firstId();
     picks = new Set(selected ? [selected] : []);
-    canvas.select(topOf(selected)?.id ?? null, false);
     drawPreview();
     canvas.refresh();
     renderLayers();
@@ -1223,10 +1264,12 @@ export function createThemeView({ store }) {
     add.el.disabled = !draft;
     $('btn-undo').disabled = hIndex <= 0;
     $('btn-redo').disabled = hIndex >= history.length - 1;
+    const several = themePicks.size > 1;
     $('btn-theme-delete').disabled = !currentId;
-    $('btn-theme-default').disabled = !currentId || currentId === defaultId();
-    $('btn-theme-duplicate').disabled = !currentId;
-    $('btn-theme-export').disabled = !currentId;
+    $('btn-theme-delete').textContent = several ? `Delete ${themePicks.size}` : 'Delete';
+    $('btn-theme-default').disabled = !currentId || several || currentId === defaultId();
+    $('btn-theme-duplicate').disabled = !currentId || several;
+    $('btn-theme-export').disabled = !currentId || several;
   }
 
   const add = createSelect({ label: 'Add a layer', placeholder: 'Add layer', onChange: (value) => { add.setValue(''); addLayer(value); } });
@@ -1241,6 +1284,7 @@ export function createThemeView({ store }) {
     if (!t) return;
     dirty = false; // the theme being left was saved or discarded by the caller
     syncSave();
+    if (themePicks.size) { themePicks.clear(); markThemes(); }
     currentId = id;
     name = t.name;
     draft = clone(t.theme);
@@ -1252,7 +1296,7 @@ export function createThemeView({ store }) {
     renderPanel();
     drawPreview();
     canvas.refresh();
-    canvas.select(topOf(selected)?.id ?? null, false);
+    syncCanvas();
     syncTools();
   }
 
@@ -1282,23 +1326,27 @@ export function createThemeView({ store }) {
 
   async function removeTheme() {
     if (!currentId) return;
-    const t = store.get().themes[currentId];
+    const ids = themePicks.size > 1 ? [...themePicks] : [currentId];
+    const themes = store.get().themes;
     const ok = await confirmDialog({
       openModal,
-      title: 'Delete theme',
+      title: ids.length > 1 ? 'Delete themes' : 'Delete theme',
       confirmLabel: 'Delete',
       build(body) {
         const p = el('div', 'confirm-text');
-        p.append('Delete ', el('strong', '', t.name), '? Events and items that use it go back to the default theme.');
+        if (ids.length > 1) p.append('Delete ', el('strong', '', `${ids.length} themes`), '? Events and items that use them go back to the default theme.');
+        else p.append('Delete ', el('strong', '', themes[ids[0]].name), '? Events and items that use it go back to the default theme.');
         body.append(p);
       },
     });
     if (!ok) return;
     dirty = false;
     syncSave();
+    themePicks.clear();
     try {
-      await api.deleteTheme(currentId);
-      if (store.get().display.themeId === currentId) updateDisplay(store, { themeId: null });
+      const wasDefault = ids.includes(store.get().display.themeId);
+      for (const id of ids) await api.deleteTheme(id);
+      if (wasDefault) updateDisplay(store, { themeId: null });
       currentId = null;
       draft = null;
       await loadThemes(store);
@@ -1306,6 +1354,9 @@ export function createThemeView({ store }) {
       if (next) choose(next.id);
     } catch (e) {
       note(String(e), true);
+      await loadThemes(store);
+      const next = renderThemes(null);
+      if (next) choose(next.id);
     }
   }
 

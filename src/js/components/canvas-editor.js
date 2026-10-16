@@ -1,5 +1,6 @@
 // Interactive editing canvas, drawn as an overlay on top of a preview of the screen (like a slide editor):
-// click to select, drag to move, drag the handles to resize, snap to guides, arrow keys to nudge.
+// click to select, Shift or Ctrl/Cmd+click to add more, drag on empty space to select an area, drag to move,
+// drag the handles to resize one item, snap to guides, arrow keys to nudge.
 // It only edits rectangles. The caller owns the data and draws the real preview underneath, so the editor can
 // be used for themes now and for custom slides later.
 //
@@ -7,7 +8,8 @@
 //   getItems(): [{ id, label, x, y, w, h }], bottom to top
 //   onChange(id, rect): called while dragging or nudging, for a live preview
 //   onCommit(): called when an interaction ends (save, add an undo step)
-//   onSelect(id | null), onDelete(id), onDuplicate(id), onUndo(), onRedo()
+//   onSelect(ids, primaryId | null), onDelete(id), onDuplicate(id), onUndo(), onRedo()
+//   (onDelete and onDuplicate get the main selected id; the caller acts on the whole selection)
 
 const MIN = 1.5;            // smallest width or height, in percent
 const SNAP_PX = 6;          // how close (in screen pixels) an edge must be to snap
@@ -27,7 +29,12 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
   box.append(overlay);
 
   const nodes = new Map(); // id -> element
-  let selected = null;
+  let selected = null;          // the main selected item
+  let picked = new Set();       // every selected item
+  const marquee = document.createElement('div');
+  marquee.className = 'canvas-marquee';
+  marquee.hidden = true;
+  overlay.append(marquee);
   let drag = null;
   let nudged = false;
 
@@ -63,32 +70,39 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
       node.style.top = `${item.y}%`;
       node.style.width = `${item.w}%`;
       node.style.height = `${item.h}%`;
-      const isSel = item.id === selected;
+      const isSel = picked.has(item.id);
       node.classList.toggle('selected', isSel);
-      if (isSel && !node.querySelector('.canvas-handle')) placeHandles(node);
-      if (!isSel) node.querySelectorAll('.canvas-handle').forEach((h) => h.remove());
+      // Only a single selected item can be resized.
+      const handles = isSel && picked.size === 1;
+      if (handles && !node.querySelector('.canvas-handle')) placeHandles(node);
+      if (!handles) node.querySelectorAll('.canvas-handle').forEach((h) => h.remove());
       overlay.insertBefore(node, guides); // keeps the stacking order of the items
       seen.add(item.id);
     }
     for (const [id, node] of nodes) {
       if (!seen.has(id)) { node.remove(); nodes.delete(id); }
     }
-    if (selected && !seen.has(selected)) selected = null;
+    for (const id of [...picked]) if (!seen.has(id)) picked.delete(id);
+    if (selected && !seen.has(selected)) selected = [...picked][0] ?? null;
   }
 
-  function select(id, notify = true) {
-    if (id === selected) return;
-    selected = id;
+  // Selects the items `ids`; `primary` (default: the first) is the one the properties show.
+  function setSelection(ids, primary = ids[0] ?? null, notify = true) {
+    const same = ids.length === picked.size && ids.every((i) => picked.has(i)) && primary === selected;
+    if (same) return;
+    picked = new Set(ids);
+    selected = primary;
     refresh();
-    if (notify) onSelect(id);
+    if (notify) onSelect([...picked], selected);
   }
+  const select = (id, notify = true) => setSelection(id ? [id] : [], id, notify);
 
   // ----- snapping -----
-  function lines(excludeId) {
+  function lines(exclude) {
     const xs = [0, 5, 50, 95, 100];
     const ys = [0, 5, 50, 95, 100];
     for (const i of getItems()) {
-      if (i.id === excludeId) continue;
+      if (exclude.has(i.id)) continue;
       xs.push(i.x, i.x + i.w / 2, i.x + i.w);
       ys.push(i.y, i.y + i.h / 2, i.y + i.h);
     }
@@ -129,19 +143,37 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
     overlay.focus({ preventScroll: true });
     const handle = e.target.closest('.canvas-handle');
     const node = e.target.closest('.canvas-item');
-    if (!node) { select(null); return; }
+    const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+    if (!node) {
+      // Empty space: drag out an area to select what it touches (Shift/Ctrl/Cmd adds to the selection).
+      overlay.setPointerCapture(e.pointerId);
+      drag = { mode: 'area', startX: e.clientX, startY: e.clientY, base: additive ? [...picked] : [], moved: false };
+      if (!additive) select(null);
+      e.preventDefault();
+      return;
+    }
     const id = node.dataset.id;
-    select(id);
-    const item = byId(id);
-    if (!item) return;
+    if (additive) {
+      // Toggle; no drag starts, so a click only changes the selection.
+      const next = picked.has(id) ? [...picked].filter((i) => i !== id) : [...picked, id];
+      setSelection(next, picked.has(id) ? next[0] ?? null : id);
+      return;
+    }
+    // Pressing on something that is already selected keeps the whole selection, so it can be dragged together.
+    if (!picked.has(id)) select(id);
+    else if (selected !== id) setSelection([...picked], id);
+    const ids = [...picked];
+    const starts = new Map(ids.map((i) => [i, byId(i)]).filter(([, it]) => it).map(([i, it]) => [i, { x: it.x, y: it.y, w: it.w, h: it.h }]));
+    if (!starts.size) return;
     overlay.setPointerCapture(e.pointerId);
     drag = {
-      mode: handle ? 'resize' : 'move',
+      mode: handle && starts.size === 1 ? 'resize' : 'move',
       dir: handle?.dataset.dir,
       id,
+      starts,
       startX: e.clientX,
       startY: e.clientY,
-      rect: { x: item.x, y: item.y, w: item.w, h: item.h },
+      rect: starts.get(id) ?? [...starts.values()][0],
       moved: false,
     };
     e.preventDefault();
@@ -150,12 +182,13 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
   overlay.addEventListener('pointermove', (e) => {
     if (!drag) return;
     const bounds = overlay.getBoundingClientRect();
+    if (drag.mode === 'area') { dragArea(e, bounds); return; }
     const dx = ((e.clientX - drag.startX) / bounds.width) * 100;
     const dy = ((e.clientY - drag.startY) / bounds.height) * 100;
     if (!drag.moved && Math.abs(e.clientX - drag.startX) + Math.abs(e.clientY - drag.startY) < 3) return; // a click, not a drag
     drag.moved = true;
     const r = drag.rect;
-    const { xs, ys } = lines(drag.id);
+    const { xs, ys } = lines(new Set(drag.starts.keys()));
     const thX = (SNAP_PX / bounds.width) * 100;
     const thY = (SNAP_PX / bounds.height) * 100;
     const snapping = !e.altKey; // hold Alt to move freely
@@ -164,15 +197,30 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
     let gy = [];
 
     if (drag.mode === 'move') {
-      let x = clamp(r.x + dx, 0, 100 - r.w);
-      let y = clamp(r.y + dy, 0, 100 - r.h);
+      // The selection moves as one block: its outer box is kept on the screen and snapped.
+      const all = [...drag.starts.values()];
+      const box = {
+        x: Math.min(...all.map((a) => a.x)),
+        y: Math.min(...all.map((a) => a.y)),
+        r: Math.max(...all.map((a) => a.x + a.w)),
+        b: Math.max(...all.map((a) => a.y + a.h)),
+      };
+      const bw = box.r - box.x;
+      const bh = box.b - box.y;
+      let x = clamp(box.x + dx, 0, 100 - bw);
+      let y = clamp(box.y + dy, 0, 100 - bh);
       if (snapping) {
-        const sx = snapAxis([x, x + r.w / 2, x + r.w], xs, thX);
-        const sy = snapAxis([y, y + r.h / 2, y + r.h], ys, thY);
-        if (sx) { x = clamp(x + sx.d, 0, 100 - r.w); gx = [sx.at]; }
-        if (sy) { y = clamp(y + sy.d, 0, 100 - r.h); gy = [sy.at]; }
+        const sx = snapAxis([x, x + bw / 2, x + bw], xs, thX);
+        const sy = snapAxis([y, y + bh / 2, y + bh], ys, thY);
+        if (sx) { x = clamp(x + sx.d, 0, 100 - bw); gx = [sx.at]; }
+        if (sy) { y = clamp(y + sy.d, 0, 100 - bh); gy = [sy.at]; }
       }
-      next = { x, y, w: r.w, h: r.h };
+      drawGuides(gx, gy);
+      for (const [id, a] of drag.starts) {
+        onChange(id, { x: round(a.x + x - box.x), y: round(a.y + y - box.y), w: a.w, h: a.h });
+      }
+      refresh();
+      return;
     } else {
       let left = r.x;
       let top = r.y;
@@ -204,12 +252,30 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
     refresh();
   });
 
+  // Rubber band: selects every item the dragged area touches.
+  function dragArea(e, bounds) {
+    if (!drag.moved && Math.abs(e.clientX - drag.startX) + Math.abs(e.clientY - drag.startY) < 3) return;
+    drag.moved = true;
+    const x1 = clamp(Math.min(e.clientX, drag.startX) - bounds.left, 0, bounds.width);
+    const x2 = clamp(Math.max(e.clientX, drag.startX) - bounds.left, 0, bounds.width);
+    const y1 = clamp(Math.min(e.clientY, drag.startY) - bounds.top, 0, bounds.height);
+    const y2 = clamp(Math.max(e.clientY, drag.startY) - bounds.top, 0, bounds.height);
+    marquee.hidden = false;
+    Object.assign(marquee.style, { left: `${x1}px`, top: `${y1}px`, width: `${x2 - x1}px`, height: `${y2 - y1}px` });
+    const [px1, px2] = [x1 / bounds.width * 100, x2 / bounds.width * 100];
+    const [py1, py2] = [y1 / bounds.height * 100, y2 / bounds.height * 100];
+    const hit = getItems().filter((i) => i.x <= px2 && i.x + i.w >= px1 && i.y <= py2 && i.y + i.h >= py1).map((i) => i.id);
+    const ids = [...new Set([...drag.base, ...hit])];
+    setSelection(ids, ids.includes(selected) ? selected : ids[ids.length - 1] ?? null);
+  }
+
   const endDrag = () => {
     if (!drag) return;
-    const moved = drag.moved;
+    const { moved, mode } = drag;
     drag = null;
     guides.replaceChildren();
-    if (moved) onCommit();
+    marquee.hidden = true;
+    if (moved && mode !== 'area') onCommit();
   };
   overlay.addEventListener('pointerup', endDrag);
   overlay.addEventListener('pointercancel', endDrag);
@@ -220,6 +286,7 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); (e.shiftKey ? onRedo : onUndo)(); return; }
     if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); onRedo(); return; }
     if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); if (selected) onDuplicate(selected); return; }
+    if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); const ids = getItems().map((i) => i.id); setSelection(ids, selected ?? ids[ids.length - 1] ?? null); return; }
     if (e.key === 'Escape') { if (selected) { e.stopPropagation(); select(null); } return; }
     if (!selected) return;
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); onDelete(selected); return; }
@@ -227,14 +294,12 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
     const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
     if (!move) return;
     e.preventDefault();
-    const item = byId(selected);
-    if (!item) return;
-    onChange(selected, {
-      x: round(clamp(item.x + move[0], 0, 100 - item.w)),
-      y: round(clamp(item.y + move[1], 0, 100 - item.h)),
-      w: item.w,
-      h: item.h,
-    });
+    // The whole selection moves together, kept on the screen as one block.
+    const items = [...picked].map(byId).filter(Boolean);
+    if (!items.length) return;
+    const dx = clamp(move[0], -Math.min(...items.map((i) => i.x)), 100 - Math.max(...items.map((i) => i.x + i.w)));
+    const dy = clamp(move[1], -Math.min(...items.map((i) => i.y)), 100 - Math.max(...items.map((i) => i.y + i.h)));
+    for (const item of items) onChange(item.id, { x: round(item.x + dx), y: round(item.y + dy), w: item.w, h: item.h });
     nudged = true;
     refresh();
   });
@@ -247,7 +312,9 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
   return {
     refresh,
     select,
+    setSelection,
     focus: () => overlay.focus({ preventScroll: true }),
     get selected() { return selected; },
+    get picked() { return [...picked]; },
   };
 }
