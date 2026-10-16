@@ -28,7 +28,7 @@ import { loadMedia, initFileDrop } from './media.js';
 import { resolveBackground } from './background.js';
 import { renderSlideRow, fromSongSlide, slidesHaveChords } from './slide-view.js';
 import { setLanguageStyles } from './render.js';
-import { startUpdates } from './updates.js';
+import { startUpdates, announceUpdates } from './updates.js';
 import { loadDisplay, createDisplayPanel } from './display.js';
 import { getPref, setPref } from './prefs.js';
 
@@ -451,6 +451,7 @@ store.subscribe((s, changed) => {
   $('btn-settings').classList.toggle('has-update', !!s.update);
   $('btn-settings').title = s.update ? `Settings. Version ${s.update.version} is available.` : 'Settings (Cmd/Ctrl+,)';
 });
+announceUpdates(store);
 startUpdates(store);
 $('btn-song-edit').addEventListener('click', editSong);
 on('song.edit', () => {

@@ -1,5 +1,7 @@
 import * as api from './api.js';
 import { getPref, setPref } from './prefs.js';
+import { openModal } from './components/modal.js';
+import { el } from './components/form.js';
 
 // Looking for a newer version of the app on worshipbeam.com. It only ever tells the user; the user downloads the
 // installer. Every failure is quiet unless the user asked for the check.
@@ -33,4 +35,30 @@ export async function startUpdates(store) {
     if (saved && saved.current === (await api.getAppVersion())) store.set({ update: saved });
   } catch { /* a damaged note is simply ignored */ }
   if (autoCheckOn() && Date.now() - Number(getPref('lastUpdateCheck', '0')) > DAY) checkForUpdates(store);
+}
+
+// A new version is announced once: a small dialog the first time it is found. Never while presenting (the dialog
+// would sit on the control window mid-service); it is offered again at the next start. Settings always shows it.
+export function announceUpdates(store) {
+  let open = false;
+  const maybe = () => {
+    const found = store.get().update;
+    if (!found || open || store.get().outputOpen || document.querySelector('.modal-backdrop') || getPref('updateAnnounced') === found.version) return;
+    open = true;
+    setPref('updateAnnounced', found.version);
+    openModal({
+      title: 'Update available',
+      onClose: () => { open = false; },
+      build(body) {
+        body.append(el('div', 'confirm-text', `WorshipBeam ${found.version} is available. You have ${found.current}.`));
+        if (found.notes) body.append(el('div', 'update-notes', found.notes));
+        body.append(el('div', 'hint', 'Close WorshipBeam, then open the downloaded installer. Your songs, events, themes and settings are kept.'));
+      },
+      actions: [
+        { label: 'Later', onClick: (close) => close() },
+        ...((found.download ?? found.page) ? [{ label: 'Download', primary: true, onClick: (close) => { api.openDownload(found.download ?? found.page).catch(() => {}); close(); } }] : []),
+      ],
+    });
+  };
+  store.subscribe((_, changed) => { if (changed.includes('update')) maybe(); });
 }
