@@ -1,4 +1,5 @@
 import { createStore } from './store.js';
+import { icon } from './icons.js';
 import * as api from './api.js';
 import { initShortcuts, on } from './shortcuts.js';
 import { initDesktopFeel, initTheme } from './desktop.js';
@@ -45,6 +46,8 @@ const store = createStore({
   song: null,        // loaded song
   live: null,        // { kind: 'song'|'verse', key, index, columns: [{ text, lang, ref }] } | null
   black: false,
+  cleared: false,    // Clear was pressed: no content and no background until something goes live
+  blank: false,      // the text is hidden but the background stays; the next slide shows again
   outputOpen: false,
   update: null,      // a newer version of the app on worshipbeam.com, if one was found
   serviceTimer: loadServiceTimer(), // the countdown or stopwatch shown by stage themes
@@ -168,12 +171,15 @@ initFileDrop(); // register the file-drop listeners once
 // Which song markings the display settings hide, and whether a Bible reference names its version.
 const hiddenMarks = (d) => ({ numbers: d.hideNumbers === 'hide', repeats: d.hideRepeats === 'hide', version: d.showVersion !== 'hide' });
 
+// What Clear leaves: no picture or video, only a plain colour.
+const plainBackground = (display) => ({ kind: 'color', color: display.bgMode === 'color' ? display.bg : '#000000', text: null });
+
 function outputState() {
-  const { live, black, display, media } = store.get();
+  const { live, black, blank, cleared, display, media } = store.get();
   return {
-    columns: (live?.columns ?? []).map((c) => buildColumn(c, display.translit, hiddenMarks(display))),
-    widget: live?.widget ?? null,
-    background: resolveBackground(live?.bg, display, media),
+    columns: blank ? [] : (live?.columns ?? []).map((c) => buildColumn(c, display.translit, hiddenMarks(display))),
+    widget: blank ? null : live?.widget ?? null,
+    background: cleared ? plainBackground(display) : resolveBackground(live?.bg, display, media),
     transition: live?.transition ?? null,
     theme: resolveTheme(live?.theme ?? null, store),
     info: infoState(),
@@ -250,7 +256,7 @@ function goLive(index) {
 }
 
 function setLive(live) {
-  store.set({ live });
+  store.set({ live, blank: false, cleared: false }); // a new slide ends a blank or a clear
 }
 
 function step(delta) {
@@ -312,12 +318,13 @@ store.subscribe((s, changed) => {
     for (const id of ['btn-chords', 'btn-chords-ev']) $(id).setAttribute('aria-pressed', String(s.showChords));
     rerenderSlides();
   }
-  if (changed.includes('live') || changed.includes('black') || changed.includes('outputOpen')) {
+  if (changed.includes('live') || changed.includes('black') || changed.includes('blank') || changed.includes('outputOpen')) {
     pushOutput();
     refreshLiveMarks();
     renderLiveMonitor(s);
   }
   if (changed.includes('black')) $('btn-black').setAttribute('aria-pressed', String(s.black));
+  if (changed.includes('blank')) $('btn-blank').setAttribute('aria-pressed', String(s.blank));
   if (changed.includes('outputOpen')) {
     $('btn-output').setAttribute('aria-pressed', String(s.outputOpen));
     $('btn-output-label').textContent = s.outputOpen ? 'Stop presenting' : 'Present';
@@ -334,9 +341,9 @@ setVideoCommander((cmd) => { screens.sendVideo(cmd); for (const m of monitors) m
 
 function renderLiveMonitor(s) {
   const state = {
-    columns: s.live ? s.live.columns.map((c) => buildColumn(c, s.display.translit, hiddenMarks(s.display))) : [],
-    widget: s.live?.widget ?? null,
-    background: resolveBackground(s.live?.bg, s.display, s.media),
+    columns: s.live && !s.blank ? s.live.columns.map((c) => buildColumn(c, s.display.translit, hiddenMarks(s.display))) : [],
+    widget: s.blank ? null : s.live?.widget ?? null,
+    background: s.cleared ? plainBackground(s.display) : resolveBackground(s.live?.bg, s.display, s.media),
     transition: s.live?.transition ?? null,
     theme: resolveTheme(s.live?.theme ?? null, store),
     info: infoState(),
@@ -349,7 +356,7 @@ function renderLiveMonitor(s) {
   for (const st of document.querySelectorAll('.live-status')) {
     st.replaceChildren();
     const ref = s.live?.columns[0]?.ref;
-    const text = s.black ? 'Black screen' : s.live ? `Live · ${ref || `slide ${s.live.index + 1}`}` : '';
+    const text = s.black ? 'Black screen' : s.blank && s.live ? 'Blank (background only)' : s.live ? `Live · ${ref || `slide ${s.live.index + 1}`}` : '';
     st.hidden = !text;
     if (!text) continue;
     const dot = document.createElement('span');
@@ -362,7 +369,8 @@ function renderLiveMonitor(s) {
 }
 
 function toggleBlack() { store.set({ black: !store.get().black }); }
-function clearOutput() { store.set({ live: null }); }
+function toggleBlank() { store.set({ blank: !store.get().blank }); }
+function clearOutput() { store.set({ live: null, cleared: true }); }
 
 // ---------- Song editing ----------
 async function revealSong(id) {
@@ -465,7 +473,15 @@ function jumpToStanza(e) {
 
 
 // ---------- Wiring ----------
+// Black, Blank and Clear are icon buttons; the name stays as the tooltip and the accessible label.
+for (const [id, name] of [['btn-black', 'monitor-off'], ['btn-blank', 'type-off'], ['btn-clear', 'eraser']]) {
+  const b = $(id);
+  b.setAttribute('aria-label', b.textContent);
+  b.classList.add('icon-only');
+  b.replaceChildren(icon(name, 16));
+}
 $('btn-black').addEventListener('click', toggleBlack);
+$('btn-blank').addEventListener('click', toggleBlank);
 $('btn-clear').addEventListener('click', clearOutput);
 $('btn-output').addEventListener('click', () => screens.toggle());
 $('btn-settings').addEventListener('click', () => showSettings({ store, versions }));
@@ -586,6 +602,9 @@ const stepActive = (d) => {
   if (tab === 'media' || tab === 'themes' || tab === 'screens') return false;
   return tab === 'events' ? eventsView.step(d) : tab === 'songs' ? step(d) : bible.step(d);
 };
+// A key pressed in an output window (arrow keys, Page Up / Page Down) steps the slides like the same key here.
+api.listen('output:key', (e) => { if (e.payload?.action === 'black') toggleBlack(); else if (e.payload?.action === 'blank') toggleBlank(); else if (e.payload?.action === 'clear') clearOutput(); });
+api.listen('output:step', (e) => { if (e.payload?.delta) stepActive(Math.sign(e.payload.delta)); });
 on('slide.next', () => stepActive(1));
 on('slide.prev', () => stepActive(-1));
 for (const t of ['events', 'songs', 'bible', 'media', 'themes', 'screens']) on(`tab.${t}`, () => switchTab(t));
@@ -593,6 +612,7 @@ on('timer.toggle', () => (store.get().tab === 'events' ? eventsView.toggleTimer(
 on('item.up', () => (store.get().tab === 'events' ? eventsView.moveSelected(-1) : false));
 on('item.down', () => (store.get().tab === 'events' ? eventsView.moveSelected(1) : false));
 on('output.black', toggleBlack);
+on('output.blank', toggleBlank);
 // Cmd/Ctrl+Backspace deletes a line inside text fields, so only clear the output elsewhere.
 on('output.clear', (e) => (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement ? false : clearOutput()));
 on('output.dialog', () => screens.toggle()); // Cmd/Ctrl+O: start or stop presenting on the chosen screens

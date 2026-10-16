@@ -17,6 +17,7 @@ const bindings = {
   'item.up': ['Alt+ArrowUp'],
   'item.down': ['Alt+ArrowDown'],
   'output.black': ['Mod+b'],
+  'output.blank': ['Mod+Shift+b'],
   'output.clear': ['Mod+Backspace'],
   'output.dialog': ['Mod+o'],
   'settings.open': ['Mod+,'],

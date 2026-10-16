@@ -42,6 +42,10 @@ const SHAPES = {
   languages: [['path', { d: 'm5 8 6 6' }], ['path', { d: 'm4 14 6-6 2-3' }], ['path', { d: 'M2 5h12' }], ['path', { d: 'M7 2h1' }], ['path', { d: 'm22 22-5-10-5 10' }], ['path', { d: 'M14 18h6' }]],
   'chevron-right': [['path', { d: 'm9 6 6 6-6 6' }]],
   'chevron-down': [['path', { d: 'm6 9 6 6 6-6' }]],
+  // The screen controls in the toolbar (Lucide monitor-off and eraser; "blank text" drawn in the same style).
+  'monitor-off': [['path', { d: 'M17 17H4a2 2 0 0 1-2-2V5c0-1.5 1-2 1-2' }], ['path', { d: 'M22 15V5a2 2 0 0 0-2-2H9' }], ['path', { d: 'M8 21h8' }], ['path', { d: 'M12 17v4' }], ['path', { d: 'm2 2 20 20' }]],
+  'type-off': [['path', { d: 'M4 7V5h16v2' }], ['path', { d: 'M12 5v14' }], ['path', { d: 'M9 19h6' }], ['path', { d: 'm3 3 18 18' }]],
+  eraser: [['path', { d: 'm7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21' }], ['path', { d: 'M22 21H7' }], ['path', { d: 'm5 11 9 9' }]],
   music: [['path', { d: 'M9 18V5l12-2v13' }], ['circle', { cx: 6, cy: 18, r: 3 }], ['circle', { cx: 18, cy: 16, r: 3 }]],
 };
 

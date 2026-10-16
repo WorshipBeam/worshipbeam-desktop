@@ -24,10 +24,21 @@ if (tauri) {
   new ResizeObserver(() => stage.refit()).observe(stageEl);
 
   // Escape ends the presentation on every screen (like PowerPoint), instead of leaving fullscreen.
+  // The arrow keys and Page Up / Page Down move the slides from here too, B blacks the screen, X blanks the text and C clears it; the control window does the stepping.
+  const KEYS = { b: 'black', c: 'clear', x: 'blank' };
+  const STEP = { ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1 };
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.preventDefault();
       invoke('close_all_screens');
+    } else if (e.metaKey || e.ctrlKey || e.altKey) {
+      return;
+    } else if (STEP[e.key]) {
+      e.preventDefault();
+      emit('output:step', { delta: STEP[e.key] });
+    } else if (KEYS[e.key.toLowerCase()]) {
+      e.preventDefault();
+      emit('output:key', { action: KEYS[e.key.toLowerCase()] });
     }
   });
 } else {

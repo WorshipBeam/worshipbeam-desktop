@@ -6,6 +6,7 @@
   background: var(--panel);
   white-space: nowrap;
 }
+.btn.icon-only { display: inline-flex; align-items: center; justify-content: center; width: 30px; padding: 0; }
 .btn:hover:not(:disabled):not(.primary):not([aria-pressed="true"]) { background: var(--hover); }
 .btn:active:not(:disabled):not(.primary):not([aria-pressed="true"]) { background: var(--pressed); }
 /* Selected and primary buttons keep their fill and text colour; hover/press only shade them. */
