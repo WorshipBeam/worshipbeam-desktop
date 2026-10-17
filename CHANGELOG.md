@@ -1,0 +1,44 @@
+# Changelog
+
+All notable changes to WorshipBeam are listed here.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Fixed
+
+- Print or save as PDF now opens the print dialog on macOS.
+- When a slide changes, only the text animates. The box behind it stays still.
+
+## [0.1.1] - 2026-10-16
+
+### Added
+
+- Show the stream through a web address, so OBS or a browser can pick it up.
+- Add a live camera or capture card to a service as an item.
+- A history of the Bible verses you have shown.
+- Send slides to chosen screens only.
+- Select several layers at once in the theme designer: Shift or Ctrl/Cmd-click, or drag a box around them, then move, duplicate or delete them together.
+- Select several themes in the list and delete them in one go.
+- Double-click a `.wbtheme` file to add the theme. Theme and song files now show as WorshipBeam files.
+
+### Changed
+
+- Themes have a Save button, so changes go live when you choose.
+- Bible downloads wait in line.
+- Songs can be exported and imported in Settings.
+- A Blank button hides just the text and keeps the background.
+- The media library opens as a grid, with a smaller preview beside it.
+
+### Fixed
+
+- The media preview now shows the image you select.
+- Closing the main window now closes the whole app.
+
+## [0.1.0] - 2026-10-15
+
+First public beta.
+
+- Songs and Bible verses on a projector or stream, with support for Indian languages.
+- Events and run sheets, themes, and a separate output window for any screen.
