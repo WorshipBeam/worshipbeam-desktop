@@ -51,6 +51,7 @@
     "allow-move-event-item",
     "allow-open-download",
     "allow-open-log-folder",
+    "allow-print-page",
     "allow-open-screen",
     "allow-open-stream-window",
     "allow-parse-reference",

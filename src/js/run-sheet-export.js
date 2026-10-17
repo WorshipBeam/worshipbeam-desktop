@@ -79,7 +79,7 @@ async function print(options) {
   await buildSheet(options);
   const clear = () => { document.getElementById('print-sheet').replaceChildren(); window.removeEventListener('afterprint', clear); };
   window.addEventListener('afterprint', clear);
-  window.print();
+  await api.printPage();
 }
 
 export function openRunSheetExport({ event, items }) {

@@ -47,6 +47,7 @@ const COMMANDS: &[&str] = &[
     "open_stream_window",
     "parse_reference",
     "preview_slides",
+    "print_page",
     "read_log",
     "remote_bibles",
     "remove_bible",

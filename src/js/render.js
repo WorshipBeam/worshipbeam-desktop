@@ -285,7 +285,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
   let liveTicker = null;
   let gradientCount = 0;
   const TEXT_KINDS = ['lyrics', 'translit', 'reference', 'title', 'next', 'clock', 'timer', 'text'];
-  const ANIMATED = ['group', 'lyrics', 'translit', 'reference'];
+  const ANIMATED = ['lyrics', 'translit', 'reference']; // only the text moves on a slide change, never its box
   const VALIGN = { top: '0 0 auto 0', middle: 'auto 0', bottom: 'auto 0 0 0' };
   const px = (v) => `${v}px`;
 
@@ -433,6 +433,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
         node = buildText(c, cols, k, H, g);
         if (!node) return;
         flow.push(node);
+        if (ANIMATED.includes(c.kind)) animated.push(node);
         node.style.position = 'relative';
       } else if (c.kind === 'shape' || c.kind === 'image') {
         node = c.kind === 'shape' ? buildShape(c, k, W, H) : buildImage(c, k);

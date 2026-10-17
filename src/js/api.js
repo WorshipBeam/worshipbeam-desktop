@@ -18,6 +18,7 @@ export const chooseSavePath = (options) => window.__TAURI__.dialog.save(options)
 export const logFrontendError = (message, source) => invoke('log_frontend_error', { message, source });
 export const readLog = () => invoke('read_log');
 export const openLogFolder = () => invoke('open_log_folder');
+export const printPage = () => invoke('print_page');
 export const createEvent = (event) => invoke('create_event', { event });
 export const updateEvent = (id, event) => invoke('update_event', { id, event });
 export const deleteEvent = (id) => invoke('delete_event', { id });

@@ -177,6 +177,12 @@ async fn open_download(url: String) -> Result<(), String> {
     std::process::Command::new(opener).arg(url).spawn().map(|_| ()).map_err(err)
 }
 
+/// Opens the system print dialog for the control window. The macOS webview ignores `window.print()`.
+#[tauri::command]
+fn print_page(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.print().map_err(err)
+}
+
 /// Shows the log folder in Finder, Explorer or the file manager.
 #[tauri::command]
 async fn open_log_folder() -> Result<(), String> {
@@ -763,6 +769,7 @@ pub fn run() {
             log_frontend_error,
             read_log,
             open_log_folder,
+            print_page,
             search_songs,
             windows::open_stream_window,
             bible_store::remote_bibles,
