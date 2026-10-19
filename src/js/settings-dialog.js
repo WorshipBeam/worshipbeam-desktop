@@ -11,7 +11,7 @@ import { createFontSelect } from './components/font-select.js';
 import { languageName } from './components/form.js';
 import { SCRIPT_OF, sampleText } from './fonts.js';
 import { openLanguagePicker } from './components/language-select.js';
-import { getJson, setJson } from './prefs.js';
+import { getJson, setJson, getPref, setPref } from './prefs.js';
 import * as api from './api.js';
 import { autoCheckOn, setAutoCheck, checkForUpdates } from './updates.js';
 import { renderLines, setLanguageStyles } from './render.js';
@@ -177,9 +177,14 @@ function pageGeneral(store) {
 }
 
 function pageOutput(store) {
+  const preview = createSelect({ label: 'Preview animation', onChange: (v) => setPref('previewAnimation', v === 'on' ? '1' : '0') });
+  preview.setOptions([{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]);
+  preview.setValue(getPref('previewAnimation') === '0' ? 'off' : 'on');
   return [
     el('div', 'form-section', 'Slides'),
     el('div', 'hint', 'Slide transition, speed and next-slide lines are set per theme, in the Themes tab.'),
+    settingRow('Preview animation', preview.el),
+    el('div', 'hint', 'Plays the slide transition in the small screen preview of the control window. Turn it off on a slow computer. The output screens are not affected.'),
     el('div', 'form-section', 'Background'),
     createOutputSettings(store),
   ];

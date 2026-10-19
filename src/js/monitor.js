@@ -1,4 +1,5 @@
 import { createStage } from './render.js';
+import { getPref } from './prefs.js';
 
 const VIRTUAL_WIDTH = 1920;
 
@@ -27,7 +28,7 @@ export function createMonitor(box, { playsVideoItems = () => false, onVideo = nu
   new ResizeObserver(layout).observe(box);
 
   return {
-    render: (state) => stage.render(state),
+    render: (state) => stage.render(state, { animate: getPref('previewAnimation') !== '0' }), // on unless switched off in Settings
     control: (cmd) => stage.control(cmd),
     visible: () => box.offsetParent !== null, // only the preview that is on screen is drawn
     setAspect(a) {

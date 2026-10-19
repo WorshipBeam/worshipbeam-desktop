@@ -46,6 +46,16 @@
 .settings-page { min-height: 300px; padding-bottom: 8px; }
 .settings-page .setting-row { grid-template-columns: 140px minmax(0, 1fr); }
 .settings-page .select-btn { max-width: 260px; }
+/* Roomier than the property panels: a section title stands out from its labels, and the footnote under a
+   control is smaller and dimmer than both. */
+.settings-page > .form-section { margin: 26px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--border); font-size: 14px; color: var(--text); }
+.settings-page > .form-section:first-child { margin-top: 8px; }
+.settings-page .setting-row { min-height: 34px; }
+.settings-page .setting-row + .setting-row { margin-top: 12px; }
+.settings-page > .hint, .settings-page > .form-hint { margin-top: 8px; max-width: 62ch; font-size: 12px; line-height: 1.5; color: var(--text-dim); opacity: 0.85; }
+.settings-page > .setting-row + .hint { margin-top: 10px; }
+.settings-page > .hint + .setting-row, .settings-page > .setting-row + .setting-row { margin-top: 14px; }
+.settings-page > .hint + .btn, .settings-page > .btn { margin-top: 14px; }
 
 /* Fonts page: one card per language, with a sample line drawn the way the output draws it. */
 .lang-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px 4px; margin-bottom: 10px; }
