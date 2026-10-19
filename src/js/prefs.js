@@ -18,6 +18,9 @@ export function setPref(key, value) {
   }
 }
 
+// The slide transition in the control window's Live pane: on unless switched off in Settings.
+export const previewAnimationOn = () => getPref('previewAnimation') !== '0';
+
 export function removePref(key) {
   try { localStorage.removeItem(key); } catch {}
 }

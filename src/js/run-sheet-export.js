@@ -74,11 +74,12 @@ async function buildSheet({ event, items, content }) {
   sheet.append(list);
 }
 
+const clearSheet = () => document.getElementById('print-sheet').replaceChildren();
+
 // Opens the system print dialog (which can also save a PDF).
 async function print(options) {
   await buildSheet(options);
-  const clear = () => { document.getElementById('print-sheet').replaceChildren(); window.removeEventListener('afterprint', clear); };
-  window.addEventListener('afterprint', clear);
+  window.addEventListener('afterprint', clearSheet, { once: true }); // the same function twice is one listener
   await api.printPage();
 }
 

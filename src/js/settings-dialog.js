@@ -11,7 +11,7 @@ import { createFontSelect } from './components/font-select.js';
 import { languageName } from './components/form.js';
 import { SCRIPT_OF, sampleText } from './fonts.js';
 import { openLanguagePicker } from './components/language-select.js';
-import { getJson, setJson, getPref, setPref } from './prefs.js';
+import { getJson, setJson, previewAnimationOn, setPref } from './prefs.js';
 import * as api from './api.js';
 import { autoCheckOn, setAutoCheck, checkForUpdates } from './updates.js';
 import { renderLines, setLanguageStyles } from './render.js';
@@ -179,7 +179,7 @@ function pageGeneral(store) {
 function pageOutput(store) {
   const preview = createSelect({ label: 'Preview animation', onChange: (v) => setPref('previewAnimation', v === 'on' ? '1' : '0') });
   preview.setOptions([{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]);
-  preview.setValue(getPref('previewAnimation') === '0' ? 'off' : 'on');
+  preview.setValue(previewAnimationOn() ? 'on' : 'off');
   return [
     el('div', 'form-section', 'Slides'),
     el('div', 'hint', 'Slide transition, speed and next-slide lines are set per theme, in the Themes tab.'),

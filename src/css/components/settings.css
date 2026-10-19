@@ -52,10 +52,10 @@
 .settings-page > .form-section:first-child { margin-top: 8px; }
 .settings-page .setting-row { min-height: 34px; }
 .settings-page .setting-row + .setting-row { margin-top: 12px; }
+.settings-page > .setting-row + .setting-row,.settings-page > .hint + .setting-row { margin-top: 14px; }
 .settings-page > .hint, .settings-page > .form-hint { margin-top: 8px; max-width: 62ch; font-size: 12px; line-height: 1.5; color: var(--text-dim); opacity: 0.85; }
 .settings-page > .setting-row + .hint { margin-top: 10px; }
-.settings-page > .hint + .setting-row, .settings-page > .setting-row + .setting-row { margin-top: 14px; }
-.settings-page > .hint + .btn, .settings-page > .btn { margin-top: 14px; }
+.settings-page > .btn { margin-top: 14px; }
 
 /* Fonts page: one card per language, with a sample line drawn the way the output draws it. */
 .lang-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px 4px; margin-bottom: 10px; }

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- The Live pane in the control window now plays the slide transition. Turn it off in Settings, under Output, if the computer is slow.
+
+### Changed
+
+- The Settings pages have clearer section titles and more room between settings.
+
 ### Fixed
 
 - Print or save as PDF now opens the print dialog on macOS.
