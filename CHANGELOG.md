@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Transliteration can be set separately for songs and for the Bible. An existing choice is kept for the Bible too.
 - The Live pane in the control window now plays the slide transition. Turn it off in Settings, under Output, if the computer is slow.
 
 ### Changed

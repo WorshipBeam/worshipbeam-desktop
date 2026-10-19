@@ -1,4 +1,4 @@
-import { buildColumn } from './columns.js';
+import { buildColumn, modeFor } from './columns.js';
 import { createAudioPlayer, createVideoPlayer } from './media-player.js';
 import { thumbUrl } from './media.js';
 import { renderLines } from './render.js';
@@ -91,7 +91,7 @@ export function renderSlideRow(row, slide, index, display, showChords) {
     for (const c of slide.columns) {
       const col = document.createElement('div');
       col.className = 'col';
-      renderLines(col, buildColumn({ ...c, ref: '' }, display.translit).lines, { preview: true });
+      renderLines(col, buildColumn({ ...c, ref: '' }, modeFor(c, display)).lines, { preview: true });
       cols.append(col);
     }
     row.append(num, cols);
@@ -145,7 +145,7 @@ export function renderSlideRow(row, slide, index, display, showChords) {
     for (const c of slide.columns) {
       const col = document.createElement('div');
       col.className = 'col';
-      renderLines(col, buildColumn({ ...c, ref: '' }, display.translit).lines, { preview: true });
+      renderLines(col, buildColumn({ ...c, ref: '' }, modeFor(c, display)).lines, { preview: true });
       cols.append(col);
     }
     body.append(cols);

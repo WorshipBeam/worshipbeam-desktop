@@ -82,7 +82,7 @@ export function createBibleView({ store, setLive, versions, initial }) {
         const c = document.createElement('div');
         c.className = 'col';
         const lang = langOf(translations[k] ?? primary());
-        renderLines(c, buildColumn({ text, lang, ref: '' }, store.get().display.translit).lines, { preview: true });
+        renderLines(c, buildColumn({ text, lang, ref: '' }, store.get().display.translitBible).lines, { preview: true });
         cols.append(c);
       });
       row.append(n, cols);
@@ -123,12 +123,12 @@ export function createBibleView({ store, setLive, versions, initial }) {
     const { live } = store.get();
     verses.forEach((v, i) => versesList.markRow(i, 'is-live', live?.kind === 'verse' && live.key === v.id));
   }
-  let shownTranslit = store.get().display.translit;
+  let shownTranslit = store.get().display.translitBible;
   window.addEventListener('language-fonts', () => { if (verses.length) { versesList.setItems(verses, { keepSelection: true }); refreshLiveMarks(); } });
   store.subscribe((s, changed) => {
     if (changed.includes('live')) refreshLiveMarks();
-    if (changed.includes('display') && s.display.translit !== shownTranslit) {
-      shownTranslit = s.display.translit;
+    if (changed.includes('display') && s.display.translitBible !== shownTranslit) {
+      shownTranslit = s.display.translitBible;
       if (verses.length) { versesList.setItems(verses, { keepSelection: true }); refreshLiveMarks(); }
     }
   });

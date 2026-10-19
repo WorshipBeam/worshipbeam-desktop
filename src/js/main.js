@@ -8,7 +8,7 @@ import { initSplitter } from './components/splitter.js';
 import { openModal } from './components/modal.js';
 import { createBibleView } from './bible.js';
 import { createSelect } from './components/select.js';
-import { buildColumn } from './columns.js';
+import { buildColumn, modeFor } from './columns.js';
 import { createMonitor } from './monitor.js';
 import { openSongEditor } from './song-editor.js';
 import { createEventsView } from './events.js';
@@ -177,7 +177,7 @@ const plainBackground = (display) => ({ kind: 'color', color: display.bgMode ===
 function outputState() {
   const { live, black, blank, cleared, display, media } = store.get();
   return {
-    columns: blank ? [] : (live?.columns ?? []).map((c) => buildColumn(c, display.translit, hiddenMarks(display))),
+    columns: blank ? [] : (live?.columns ?? []).map((c) => buildColumn(c, modeFor(c, display), hiddenMarks(display))),
     widget: blank ? null : live?.widget ?? null,
     background: cleared ? plainBackground(display) : resolveBackground(live?.bg, display, media),
     transition: live?.transition ?? null,
@@ -341,7 +341,7 @@ setVideoCommander((cmd) => { screens.sendVideo(cmd); for (const m of monitors) m
 
 function renderLiveMonitor(s) {
   const state = {
-    columns: s.live && !s.blank ? s.live.columns.map((c) => buildColumn(c, s.display.translit, hiddenMarks(s.display))) : [],
+    columns: s.live && !s.blank ? s.live.columns.map((c) => buildColumn(c, modeFor(c, s.display), hiddenMarks(s.display))) : [],
     widget: s.blank ? null : s.live?.widget ?? null,
     background: s.cleared ? plainBackground(s.display) : resolveBackground(s.live?.bg, s.display, s.media),
     transition: s.live?.transition ?? null,

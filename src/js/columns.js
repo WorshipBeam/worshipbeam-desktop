@@ -16,6 +16,9 @@ export const stripMarks = (line, { numbers = true, repeats = true } = {}) => {
   return repeats ? line.replace(REPEAT_MARK, '') : line;
 };
 
+// Which transliteration mode applies to a column: Bible columns carry the version they came from, songs do not.
+export const modeFor = (column, display) => (column.version ? display.translitBible : display.translit);
+
 export function buildColumn({ text, lang, ref: plainRef, version, translit }, mode, hide = {}) {
   const ref = plainRef && version && hide.version ? `${plainRef} (${version})` : plainRef;
   const noRef = !plainRef;

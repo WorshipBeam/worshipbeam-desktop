@@ -446,7 +446,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   let shownBg = store.get().display.bgMode;
   let shownBgColor = store.get().display.bg;
   let shownBgMedia = store.get().display.bgMedia;
-  let shownTranslit = store.get().display.translit;
+  let shownTranslit = `${store.get().display.translit}|${store.get().display.translitBible}`;
   let shownChords = store.get().showChords;
   store.subscribe((s, changed) => {
     if (changed.includes('live')) refreshMarks();
@@ -457,8 +457,8 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       if (items.length) runList.setItems(items, { keepSelection: true }); // chips show the new default
       notifyBackground();
     }
-    if ((changed.includes('display') && s.display.translit !== shownTranslit) || (changed.includes('showChords') && s.showChords !== shownChords)) {
-      shownTranslit = s.display.translit;
+    if ((changed.includes('display') && `${s.display.translit}|${s.display.translitBible}` !== shownTranslit) || (changed.includes('showChords') && s.showChords !== shownChords)) {
+      shownTranslit = `${s.display.translit}|${s.display.translitBible}`;
       shownChords = s.showChords;
       if (slides.length) { slidesList.setItems(slides, { keepSelection: true }); refreshMarks(); }
     }

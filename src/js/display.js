@@ -15,14 +15,18 @@ export const DEFAULT_DISPLAY = {
   showVersion: 'show',   // 'show' | 'hide': the Bible version after a reference, such as John 3:16 (KJV)
   hideNumbers: 'show',   // 'show' | 'hide': the number in front of a song line, such as "1."
   hideRepeats: 'show',   // 'show' | 'hide': repeat marks at the end of a song line, such as (2) or x2
-  translit: 'off',     // 'off' | 'both' | 'only'
+  translit: 'off',     // 'off' | 'both' | 'only': for songs
+  translitBible: 'off', // the same, for Bible verses
   maxLines: 0,         // 0 = every line of a stanza on one slide; otherwise longer stanzas are split into slides of at most this many lines
   bgTransition: 'fade', // 'fade' | 'none': how a changed background appears
   bgTransitionMs: 400,
 };
 
 export function loadDisplay() {
-  return { ...DEFAULT_DISPLAY, ...getJson('display', {}) };
+  const saved = getJson('display', {});
+  // Before the Bible had its own setting, one choice covered both: keep it for the Bible.
+  if (saved.translit && saved.translitBible === undefined) saved.translitBible = saved.translit;
+  return { ...DEFAULT_DISPLAY, ...saved };
 }
 
 export function updateDisplay(store, patch) {
@@ -136,12 +140,16 @@ export function createDisplayPanel(store, { tab = 'songs', background = null, ba
 
   const controls = [
     [backgroundLabel, backgroundControl(store, background)],
-    ['Transliteration', choice('Transliteration', [['off', 'Original only'], ['both', 'Original + Latin'], ['only', 'Latin only']], get('translit'), set('translit'))],
     ['Bible version', choice('Show the Bible version after the reference', [['show', 'Show'], ['hide', 'Hide']], get('showVersion'), set('showVersion'))],
     ['Stanza numbers', choice('Stanza numbers', [['show', 'Show'], ['hide', 'Hide']], get('hideNumbers'), set('hideNumbers'))],
     ['Repeat marks', choice('Repeat marks such as (2) or x2', [['show', 'Show'], ['hide', 'Hide']], get('hideRepeats'), set('hideRepeats'))],
     ['Lines per slide', choice('Lines per slide', [[0, 'All lines'], [1, '1 line'], [2, '2 lines'], [3, '3 lines'], [4, '4 lines'], [6, '6 lines']], get('maxLines'), set('maxLines', true))],
   ];
+  // Songs and the Bible each have their own transliteration. The Events tab holds both, so it shows both.
+  const TRANSLIT = [['off', 'Original only'], ['both', 'Original + Latin'], ['only', 'Latin only']];
+  const songTranslit = choice('Song transliteration', TRANSLIT, get('translit'), set('translit'));
+  const bibleTranslit = choice('Bible transliteration', TRANSLIT, get('translitBible'), set('translitBible'));
+  controls.splice(1, 0, ...(tab === 'events' ? [['Song transliteration', songTranslit], ['Bible transliteration', bibleTranslit]] : [['Transliteration', tab === 'bible' ? bibleTranslit : songTranslit]]));
   // Theme: the default one on Songs and Bible; on the Events tab, the selected item's own choice.
   {
     const sel = createSelect({
