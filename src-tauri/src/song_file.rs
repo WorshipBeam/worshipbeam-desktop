@@ -72,7 +72,7 @@ pub fn import(conn: &Connection, text: &str) -> Result<ImportResult, String> {
             result.skipped += 1;
             continue;
         }
-        let input = SongInput { title: s.title, lang: s.lang, body: s.body, stanzas: None, author: s.author, key: s.key };
+        let input = SongInput { title: s.title, lang: s.lang, body: s.body, stanzas: None, author: s.author, key: s.key, search_extra: None };
         if songs::create(&tx, input).is_ok() {
             result.added += 1;
         } else {
@@ -101,7 +101,7 @@ mod tests {
     }
 
     fn song(c: &Connection, title: &str, lang: &str, body: &str) {
-        songs::create(c, SongInput { title: title.into(), lang: lang.into(), body: body.into(), stanzas: None, author: Some("A".into()), key: None }).unwrap();
+        songs::create(c, SongInput { title: title.into(), lang: lang.into(), body: body.into(), stanzas: None, author: Some("A".into()), key: None, search_extra: None }).unwrap();
     }
 
     #[test]

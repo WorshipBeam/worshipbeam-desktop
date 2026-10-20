@@ -30,7 +30,7 @@ import { resolveBackground } from './background.js';
 import { renderSlideRow, fromSongSlide, slidesHaveChords } from './slide-view.js';
 import { setLanguageStyles } from './render.js';
 import { createHistoryPanel } from './bible-history.js';
-import { startUpdates, announceUpdates } from './updates.js';
+import { startUpdates, announceUpdates, announceLibraryUpdate } from './updates.js';
 import { loadDisplay, createDisplayPanel } from './display.js';
 import { getPref, setPref } from './prefs.js';
 
@@ -495,6 +495,7 @@ store.subscribe((s, changed) => {
 });
 announceUpdates(store);
 startUpdates(store);
+announceLibraryUpdate(store, () => { const { song } = store.get(); if (song) removeDeleted(song.id); else runSearch(); });
 $('btn-song-edit').addEventListener('click', editSong);
 on('song.edit', () => {
   const { tab, song } = store.get();

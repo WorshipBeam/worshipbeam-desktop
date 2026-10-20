@@ -6,6 +6,8 @@ export const songLanguages = () => invoke('song_languages');
 export const bibleVersions = () => invoke('bible_versions');
 export const createSong = (song) => invoke('create_song', { song });
 export const updateSong = (id, song) => invoke('update_song', { id, song });
+export const libraryUpdateAvailable = () => invoke('library_update_available');
+export const applyLibraryUpdate = () => invoke('apply_library_update');
 export const deleteSong = (id) => invoke('delete_song', { id });
 export const composeBody = (stanzas) => invoke('compose_body', { stanzas });
 export const previewSlides = (body) => invoke('preview_slides', { body });

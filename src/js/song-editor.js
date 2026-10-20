@@ -162,6 +162,13 @@ export async function openSongEditor({ song = null, defaultLang = '', onSaved, o
 
   const fitRows = (ta) => { ta.rows = Math.max(3, Math.min(14, ta.value.split('\n').length + 1)); };
 
+  // The automatic Latin spelling of the lyrics, kept in the search index so the song can be found by typing it.
+  async function autoSearchText(body) {
+    if (!canTransliterate(lang)) return null;
+    const slides = await api.previewSlides(body);
+    return slides.flatMap((s) => s.text.split('\n')).filter(Boolean).map((l) => autoTransliterate(l, lang)).join('\n');
+  }
+
   async function refreshAuto(c) {
     if (!canTransliterate(lang)) {
       c.tlAuto.textContent = "Automatic transliteration isn't available for this language. Type the Latin spelling below.";
@@ -389,6 +396,7 @@ export async function openSongEditor({ song = null, defaultLang = '', onSaved, o
     if (mode === 'text') payload.body = textArea.value;
     else payload.stanzas = stanzas();
     try {
+      payload.search_extra = await autoSearchText(mode === 'text' ? textArea.value : await api.composeBody(stanzas()));
       const id = song ? song.id : await api.createSong(payload);
       if (song) await api.updateSong(song.id, payload);
       dirty = false;

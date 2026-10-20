@@ -40,6 +40,8 @@ type BibleConn = Arc<Mutex<Connection>>;
 
 struct Dbs {
     songs: Mutex<Connection>,
+    /// The user's library in the app data folder, and the one that ships with the app.
+    songs_paths: (std::path::PathBuf, std::path::PathBuf),
     bibles: RwLock<HashMap<String, BibleConn>>,
     versions: RwLock<Vec<BibleVersion>>,
     /// Folder for Bibles the user downloads (inside the app data folder).
@@ -212,6 +214,20 @@ async fn create_song(s: State<'_, Dbs>, song: songs::SongInput) -> Result<i64, S
 async fn update_song(s: State<'_, Dbs>, id: i64, song: songs::SongInput) -> Result<(), String> {
     let c = s.songs.lock().map_err(err)?;
     songs::update(&c, id, song)
+}
+
+/// Whether the song library that came with this version of the app is newer than the user's own.
+#[tauri::command]
+async fn library_update_available(s: State<'_, Dbs>) -> Result<bool, String> {
+    let c = s.songs.lock().map_err(err)?;
+    songs::update_available(&c, &s.songs_paths.1)
+}
+
+/// Replaces the user's songs with the shipped library, keeping a copy of the old one. Returns where the copy is.
+#[tauri::command]
+async fn apply_library_update(s: State<'_, Dbs>) -> Result<String, String> {
+    let mut c = s.songs.lock().map_err(err)?;
+    songs::replace_with_shipped(&mut c, &s.songs_paths.0, &s.songs_paths.1).map(|p| p.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -725,7 +741,8 @@ pub fn run() {
             legacy_data::migrate_legacy_data(&data, "app.hymns.presenter");
             std::fs::create_dir_all(&data)?;
             // The shipped songs are only a starting copy; from then on the library is the user's own.
-            let songs = songs::open_user_library(&data.join("songs.db"), &dir.join("songs.db"))?;
+            let songs_paths = (data.join("songs.db"), dir.join("songs.db"));
+            let songs = songs::open_user_library(&songs_paths.0, &songs_paths.1)?;
             let events_conn = Connection::open(data.join("events.db"))?;
             events::open(&events_conn)?;
             media::clean_staging(&data.join("media"));
@@ -736,6 +753,7 @@ pub fn run() {
             app.manage(browser_output::BrowserOutput::default());
             app.manage(Dbs {
                 songs: Mutex::new(songs),
+                songs_paths,
                 bibles: RwLock::new(bibles),
                 versions: RwLock::new(versions),
                 bible_dir,
@@ -820,6 +838,8 @@ pub fn run() {
             create_song,
             update_song,
             delete_song,
+            library_update_available,
+            apply_library_update,
             bible_versions,
             get_song,
             bible_books,

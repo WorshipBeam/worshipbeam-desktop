@@ -29,6 +29,8 @@
     "allow-delete-event",
     "allow-delete-media",
     "allow-delete-song",
+    "allow-library-update-available",
+    "allow-apply-library-update",
     "allow-delete-theme",
     "allow-download-bible",
     "allow-export-run-sheet-text",

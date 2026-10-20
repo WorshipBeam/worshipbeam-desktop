@@ -131,6 +131,45 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     result
 }
 
+/// The revision of the shipped library, kept in the file's `application_id` (an integer SQLite never uses itself).
+/// A library from before revisions reads as 0. The user's copy is replaced only when the shipped one is newer.
+pub fn library_rev(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.query_row("PRAGMA application_id", [], |r| r.get(0))
+}
+
+/// Whether the library that ships with the app is newer than the user's own copy.
+pub fn update_available(conn: &Connection, shipped_path: &Path) -> Result<bool, String> {
+    let shipped = Connection::open_with_flags(shipped_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
+    Ok(library_rev(&shipped).map_err(|e| e.to_string())? > library_rev(conn).map_err(|e| e.to_string())?)
+}
+
+/// Replaces the user's library with the shipped one. A copy of the old library is saved beside it first (and returned),
+/// because songs the user added or changed are lost. `conn` always ends up open on a usable library: the new one, or the
+/// old one if something failed.
+pub fn replace_with_shipped(conn: &mut Connection, work_path: &Path, shipped_path: &Path) -> Result<std::path::PathBuf, String> {
+    let backup = work_path.with_file_name("songs.before-update.db");
+    let _ = std::fs::remove_file(&backup); // VACUUM INTO refuses to overwrite
+    conn.execute("VACUUM INTO ?1", [backup.to_string_lossy().as_ref()]).map_err(|e| format!("Could not save a copy of your songs: {e}"))?;
+    // The old connection must be closed before the file is replaced (Windows will not replace an open file).
+    *conn = Connection::open_in_memory().map_err(|e| e.to_string())?;
+    let partial = work_path.with_extension("db.part");
+    let swapped = std::fs::copy(shipped_path, &partial).and_then(|_| {
+        for ext in ["db-wal", "db-shm"] {
+            let _ = std::fs::remove_file(work_path.with_extension(ext));
+        }
+        std::fs::rename(&partial, work_path)
+    });
+    if swapped.is_err() {
+        let _ = std::fs::remove_file(&partial);
+    }
+    let reopened = Connection::open(work_path).map_err(|e| e.to_string()).and_then(|c| migrate(&c).map(|_| c).map_err(|e| e.to_string()));
+    match (swapped, reopened) {
+        (Ok(()), Ok(c)) => { *conn = c; Ok(backup) }
+        (Err(e), Ok(c)) => { *conn = c; Err(format!("Could not update your song library: {e}")) }
+        (_, Err(e)) => Err(e),
+    }
+}
+
 /// Fields the editor can change. `notes` and `video_url` are left untouched on update.
 #[derive(Deserialize, Debug)]
 pub struct SongInput {
@@ -144,6 +183,10 @@ pub struct SongInput {
     pub stanzas: Option<Vec<lyrics::StanzaInput>>,
     pub author: Option<String>,
     pub key: Option<String>,
+    /// The automatic Latin spelling of the lyrics, which only the editor can make (the transliteration engine is
+    /// JavaScript). Added to the search index so a song can be found by typing it in English letters.
+    #[serde(default)]
+    pub search_extra: Option<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -174,14 +217,23 @@ fn clean(input: SongInput) -> Result<SongInput, Invalid> {
     if !(2..=8).contains(&lang.len()) || !lang.chars().all(|c| c.is_ascii_alphabetic() || c == '-') {
         return Err(Invalid("Choose a language"));
     }
-    Ok(SongInput { title, lang, body, stanzas: None, author: blank(input.author), key: blank(input.key) })
+    Ok(SongInput { title, lang, body, stanzas: None, author: blank(input.author), key: blank(input.key), search_extra: blank(input.search_extra) })
+}
+
+/// What the search index holds for a song: its lyrics, any hand-written transliteration, then the automatic one.
+fn search_text(s: &SongInput) -> String {
+    let plain = lyrics::plain_text(&s.body);
+    match &s.search_extra {
+        Some(extra) => format!("{plain}\n\n{extra}"),
+        None => plain,
+    }
 }
 
 pub fn create(conn: &Connection, input: SongInput) -> Result<i64, String> {
     let s = clean(input).map_err(|e| e.to_string())?;
     conn.execute(
         "INSERT INTO songs (title, lang, body, author, key, search_text, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'))",
-        params![s.title, s.lang, s.body, s.author, s.key, lyrics::plain_text(&s.body)],
+        params![s.title, s.lang, s.body, s.author, s.key, search_text(&s)],
     )
     .map_err(|e| e.to_string())?;
     Ok(conn.last_insert_rowid())
@@ -192,7 +244,7 @@ pub fn update(conn: &Connection, id: i64, input: SongInput) -> Result<(), String
     let n = conn
         .execute(
             "UPDATE songs SET title=?1, lang=?2, body=?3, author=?4, key=?5, search_text=?6, updated_at=datetime('now') WHERE id=?7",
-            params![s.title, s.lang, s.body, s.author, s.key, lyrics::plain_text(&s.body), id],
+            params![s.title, s.lang, s.body, s.author, s.key, search_text(&s), id],
         )
         .map_err(|e| e.to_string())?;
     if n == 0 { Err("Song not found".into()) } else { Ok(()) }
@@ -327,7 +379,7 @@ mod tests {
     }
 
     fn input(title: &str, lang: &str, body: &str) -> SongInput {
-        SongInput { title: title.into(), lang: lang.into(), body: body.into(), stanzas: None, author: Some("  ".into()), key: Some("G".into()) }
+        SongInput { title: title.into(), lang: lang.into(), body: body.into(), stanzas: None, author: Some("  ".into()), key: Some("G".into()), search_extra: None }
     }
 
     #[test]
@@ -359,7 +411,7 @@ mod tests {
         let id = create(
             &c,
             SongInput {
-                title: "ഘടന".into(), lang: "ml".into(), body: String::new(), author: None, key: None,
+                title: "ഘടന".into(), lang: "ml".into(), body: String::new(), author: None, key: None, search_extra: None,
                 stanzas: Some(vec![stanza("Verse", "[C]ഒന്നാം വരി"), stanza("Chorus", "പല്ലവി")]),
             },
         )
@@ -369,7 +421,7 @@ mod tests {
         assert_eq!(song.slides.len(), 2);
         assert_eq!(ids(&c, "പല്ലവി"), vec![id]);
         // No stanzas with text: same validation message as an empty body.
-        let empty = SongInput { title: "t".into(), lang: "ml".into(), body: String::new(), author: None, key: None, stanzas: Some(vec![stanza("Verse", "  ")]) };
+        let empty = SongInput { title: "t".into(), lang: "ml".into(), body: String::new(), author: None, key: None, search_extra: None, stanzas: Some(vec![stanza("Verse", "  ")]) };
         assert_eq!(create(&c, empty).unwrap_err(), "Lyrics are required");
     }
 
@@ -497,6 +549,52 @@ mod tests {
         let n: i64 = s.query_row("SELECT count(*) FROM songs", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 1);
         assert!(open_user_library(&dir.join("elsewhere").join("songs.db"), &dir.join("missing.db")).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn extra_search_text_is_saved_and_replaced_on_every_save() {
+        let c = fixture();
+        let mut i = input("Song", "ml", "അദ്വിതീയം");
+        i.search_extra = Some("advitheeyam".into());
+        let id = create(&c, i).unwrap();
+        assert_eq!(ids(&c, "advitheeyam"), vec![id]);
+        assert_eq!(ids(&c, "അദ്വിതീയം"), vec![id]);
+        // Saving without the extra drops the old one; a hand-written ~ line is always kept.
+        update(&c, id, input("Song", "ml", "അദ്വിതീയം\n~ kripa")).unwrap();
+        assert!(ids(&c, "advitheeyam").is_empty());
+        assert_eq!(ids(&c, "kripa"), vec![id]);
+    }
+
+    #[test]
+    fn a_newer_shipped_library_replaces_the_users_and_a_backup_is_kept() {
+        let dir = std::env::temp_dir().join(format!("worshipbeam_replace_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (work, shipped) = (dir.join("songs.db"), dir.join("shipped.db"));
+        let make = |path: &Path, rev: i64, title: &str| {
+            let c = Connection::open(path).unwrap();
+            c.execute_batch(&format!(
+                "CREATE TABLE songs (id INTEGER PRIMARY KEY, title TEXT NOT NULL, lang TEXT NOT NULL CHECK (length(lang) BETWEEN 2 AND 8),
+                   body TEXT NOT NULL, author TEXT, video_url TEXT, notes TEXT, key TEXT, updated_at TEXT, search_text TEXT);
+                 CREATE TABLE book_numbers (book TEXT NOT NULL, number TEXT NOT NULL, song_id INTEGER NOT NULL, PRIMARY KEY (book, number));
+                 INSERT INTO songs (title, lang, body) VALUES ('{title}', 'ml', 'x'); PRAGMA application_id = {rev};"
+            ))
+            .unwrap();
+        };
+        make(&work, 0, "mine");
+        make(&shipped, 1, "new");
+        let mut conn = open_user_library(&work, &shipped).unwrap();
+        assert!(update_available(&conn, &shipped).unwrap());
+        let backup = replace_with_shipped(&mut conn, &work, &shipped).unwrap();
+        let title = |c: &Connection| c.query_row("SELECT title FROM songs", [], |r| r.get::<_, String>(0)).unwrap();
+        assert_eq!(title(&conn), "new");
+        assert_eq!(title(&Connection::open(&backup).unwrap()), "mine");
+        assert!(!update_available(&conn, &shipped).unwrap());
+        // A failed copy leaves the user's library in place and open.
+        let mut conn = Connection::open(&work).unwrap();
+        assert!(replace_with_shipped(&mut conn, &work, &dir.join("missing.db")).is_err());
+        assert_eq!(title(&conn), "new");
         let _ = std::fs::remove_dir_all(dir);
     }
 

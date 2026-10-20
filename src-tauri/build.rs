@@ -21,6 +21,8 @@ const COMMANDS: &[&str] = &[
     "delete_event",
     "delete_media",
     "delete_song",
+    "library_update_available",
+    "apply_library_update",
     "delete_theme",
     "download_bible",
     "export_run_sheet_text",
