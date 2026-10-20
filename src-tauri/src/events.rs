@@ -2,7 +2,7 @@
 //! Stored in their own database in the app data folder, separate from the bundled song/Bible data.
 
 use crate::db::nfc;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 const SCHEMA_VERSION: i64 = 12;
@@ -542,6 +542,35 @@ pub fn update_item(conn: &Connection, id: i64, input: ItemInput) -> Result<(), S
     if n == 0 { Err("Item not found".into()) } else { Ok(()) }
 }
 
+/// For a song library that is about to be replaced by `kept`: every song item whose song will not be in it becomes a
+/// plain slide holding the song's lyrics, so the run sheet still works and a song added later cannot take over the old
+/// id. An item whose song was already deleted loses its id for the same reason. Returns how many items were changed.
+pub fn songs_to_slides(events: &Connection, songs: &Connection, kept: &Connection) -> rusqlite::Result<usize> {
+    let items: Vec<(i64, i64)> = {
+        let mut st = events.prepare("SELECT id, song_id FROM event_items WHERE kind='song' AND song_id IS NOT NULL")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<Result<_, _>>()?
+    };
+    let mut changed = 0;
+    for (item, song_id) in items {
+        if kept.query_row("SELECT 1 FROM songs WHERE id=?", [song_id], |_| Ok(())).optional()?.is_some() {
+            continue;
+        }
+        let song: Option<(String, String, String)> = songs
+            .query_row("SELECT title, lang, body FROM songs WHERE id=?", [song_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .optional()?;
+        match song {
+            Some((title, lang, body)) => events.execute(
+                "UPDATE event_items SET kind='slide', title=?, lang=?, body=?, song_id=NULL WHERE id=?",
+                params![title, lang, body, item],
+            )?,
+            None => events.execute("UPDATE event_items SET song_id=NULL WHERE id=?", [item])?,
+        };
+        changed += 1;
+    }
+    Ok(changed)
+}
+
 pub fn remove_item(conn: &Connection, id: i64) -> rusqlite::Result<()> {
     let tx = conn.unchecked_transaction()?;
     let found: Option<(i64, i64)> = tx
@@ -822,6 +851,33 @@ mod tests {
         assert_eq!(items[2].subtitle, "Bible · ENGKJV");
         assert_eq!(items[0].lang.as_deref(), Some("ml"));
         assert_eq!(items[4].lang.as_deref(), Some("ml"));
+    }
+
+    #[test]
+    fn songs_that_will_disappear_become_slides_and_the_rest_stay_linked() {
+        let c = db();
+        let ev = event(&c, "E");
+        let user = Connection::open_in_memory().unwrap();
+        user.execute_batch("CREATE TABLE songs (id INTEGER PRIMARY KEY, title TEXT, lang TEXT, body TEXT);
+            INSERT INTO songs VALUES (1, 'Bundled', 'ml', 'a'); INSERT INTO songs VALUES (7, 'Mine', 'ml', '#Chorus\nമൈൻ വരി');").unwrap();
+        let kept = Connection::open_in_memory().unwrap();
+        kept.execute_batch("CREATE TABLE songs (id INTEGER PRIMARY KEY, title TEXT, lang TEXT, body TEXT); INSERT INTO songs VALUES (1, 'Bundled', 'ml', 'a');").unwrap();
+        for id in [1, 7, 99] {
+            add_item(&c, ev, ItemInput { kind: "song".into(), song_id: Some(id), ..Default::default() }).unwrap();
+        }
+        assert_eq!(songs_to_slides(&c, &user, &kept).unwrap(), 2);
+        let row = |pos: i64| -> (String, Option<i64>, Option<String>, Option<String>) {
+            c.query_row("SELECT kind, song_id, title, body FROM event_items WHERE position=?", [pos], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap()
+        };
+        assert_eq!(row(0).0, "song");
+        assert_eq!(row(0).1, Some(1));
+        assert_eq!((row(1).0.as_str(), row(1).1, row(1).2.as_deref(), row(1).3.as_deref()), ("slide", None, Some("Mine"), Some("#Chorus\nമൈൻ വരി")));
+        // a song that was already deleted: the id is dropped so a new song with that id cannot take its place
+        assert_eq!((row(2).0.as_str(), row(2).1), ("song", None));
+        // the converted slide plays like any other item
+        let names = |_: &str, _: &str| None;
+        let items = list_items(&c, &kept, &names, ev).unwrap();
+        assert_eq!((items[1].kind.as_str(), items[1].title.as_str(), items[1].missing), ("slide", "Mine", false));
     }
 
     #[test]

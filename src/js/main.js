@@ -495,7 +495,11 @@ store.subscribe((s, changed) => {
 });
 announceUpdates(store);
 startUpdates(store);
-announceLibraryUpdate(store, () => { const { song } = store.get(); if (song) removeDeleted(song.id); else runSearch(); });
+announceLibraryUpdate(store, () => {
+  const { song, tab } = store.get();
+  if (song) removeDeleted(song.id); else runSearch();
+  if (tab === 'events') eventsView.activate();
+});
 $('btn-song-edit').addEventListener('click', editSong);
 on('song.edit', () => {
   const { tab, song } = store.get();
