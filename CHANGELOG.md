@@ -4,6 +4,22 @@ All notable changes to WorshipBeam are listed here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.3] - 2026-10-20
+
+### Added
+
+- Songs can be found by typing them in English letters, as well as in their own script.
+- A one-time song library update. The first time you open this version, WorshipBeam offers a corrected song library. It replaces your library, so songs you added or changed are removed, and songs you added stay in your events as text slides.
+
+### Changed
+
+- The song library has tidier titles, and the Chorus, Pre-Chorus, Bridge and Verse labels in the lyrics are now real tags, so slides show them as tags.
+- The layers list in the theme designer lines up its icons, including groups.
+
+### Fixed
+
+- Opening Settings with the keyboard shortcut no longer shows a blank page.
+
 ## [0.1.2] - 2026-10-19
 
 ### Added
