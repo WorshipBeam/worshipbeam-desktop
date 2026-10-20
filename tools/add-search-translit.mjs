@@ -30,8 +30,8 @@ for (const { id, lang, search_text } of rows) {
   out.push(`UPDATE songs SET search_text = ${quote(`${search_text}\n\n${latin.join('\n')}`)} WHERE id = ${id};`);
   changed++;
 }
-out.push(`PRAGMA application_id = ${REV};`, 'COMMIT;', "INSERT INTO songs_fts(songs_fts) VALUES('optimize');", 'VACUUM;');
+out.push(`PRAGMA application_id = ${REV};`, 'COMMIT;', "INSERT INTO songs_fts(songs_fts) VALUES('optimize');", "INSERT INTO songs_fts(songs_fts) VALUES('integrity-check');", 'VACUUM;');
 const file = join(mkdtempSync(join(tmpdir(), 'songs-translit-')), 'update.sql');
 writeFileSync(file, out.join('\n'));
-execFileSync('sqlite3', [db, '.dbconfig trusted_schema on', `.read ${file}`], { stdio: ['ignore', 'ignore', 'inherit'] });
+execFileSync('sqlite3', ['-bail', db, '.dbconfig trusted_schema on', `.read ${file}`], { stdio: ['ignore', 'ignore', 'inherit'] });
 console.log(`Added transliteration to ${changed} of ${rows.length} songs.`);

@@ -144,11 +144,13 @@ pub fn update_available(conn: &Connection, shipped_path: &Path) -> Result<bool, 
 }
 
 /// Replaces the user's library with the shipped one. A copy of the old library is saved beside it first (and returned),
-/// because songs the user added or changed are lost. `conn` always ends up open on a usable library: the new one, or the
-/// old one if something failed.
+/// because songs the user added or changed are lost; an earlier copy is never overwritten. `conn` ends up open on a usable
+/// library: the new one, or the user's old one if something failed.
 pub fn replace_with_shipped(conn: &mut Connection, work_path: &Path, shipped_path: &Path) -> Result<std::path::PathBuf, String> {
-    let backup = work_path.with_file_name("songs.before-update.db");
-    let _ = std::fs::remove_file(&backup); // VACUUM INTO refuses to overwrite
+    let backup = (1..)
+        .map(|n| work_path.with_file_name(if n == 1 { "songs.before-update.db".to_string() } else { format!("songs.before-update-{n}.db") }))
+        .find(|p| !p.exists())
+        .expect("an unused backup name");
     conn.execute("VACUUM INTO ?1", [backup.to_string_lossy().as_ref()]).map_err(|e| format!("Could not save a copy of your songs: {e}"))?;
     // The old connection must be closed before the file is replaced (Windows will not replace an open file).
     *conn = Connection::open_in_memory().map_err(|e| e.to_string())?;
@@ -162,11 +164,17 @@ pub fn replace_with_shipped(conn: &mut Connection, work_path: &Path, shipped_pat
     if swapped.is_err() {
         let _ = std::fs::remove_file(&partial);
     }
-    let reopened = Connection::open(work_path).map_err(|e| e.to_string()).and_then(|c| migrate(&c).map(|_| c).map_err(|e| e.to_string()));
-    match (swapped, reopened) {
+    let open = |path: &Path| Connection::open(path).map_err(|e| e.to_string()).and_then(|c| migrate(&c).map(|_| c).map_err(|e| e.to_string()));
+    match (swapped, open(work_path)) {
         (Ok(()), Ok(c)) => { *conn = c; Ok(backup) }
         (Err(e), Ok(c)) => { *conn = c; Err(format!("Could not update your song library: {e}")) }
-        (_, Err(e)) => Err(e),
+        (_, Err(e)) => {
+            // The new file will not open: put the user's songs back so the app keeps working.
+            if let Ok(c) = std::fs::copy(&backup, work_path).map_err(|e| e.to_string()).and_then(|_| open(work_path)) {
+                *conn = c;
+            }
+            Err(format!("Could not update your song library: {e}"))
+        }
     }
 }
 
@@ -595,6 +603,13 @@ mod tests {
         let mut conn = Connection::open(&work).unwrap();
         assert!(replace_with_shipped(&mut conn, &work, &dir.join("missing.db")).is_err());
         assert_eq!(title(&conn), "new");
+        // A second update keeps the first backup.
+        std::fs::remove_file(&shipped).unwrap();
+        make(&shipped, 2, "newer");
+        let second = replace_with_shipped(&mut conn, &work, &shipped).unwrap();
+        assert_ne!(second, backup);
+        assert_eq!(title(&Connection::open(&backup).unwrap()), "mine");
+        assert_eq!(title(&Connection::open(&second).unwrap()), "new");
         let _ = std::fs::remove_dir_all(dir);
     }
 

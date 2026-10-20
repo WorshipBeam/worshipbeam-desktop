@@ -396,7 +396,8 @@ export async function openSongEditor({ song = null, defaultLang = '', onSaved, o
     if (mode === 'text') payload.body = textArea.value;
     else payload.stanzas = stanzas();
     try {
-      payload.search_extra = await autoSearchText(mode === 'text' ? textArea.value : await api.composeBody(stanzas()));
+      // The Latin spelling only helps search, so a failure to make it never stops the song from being saved.
+      payload.search_extra = await autoSearchText(mode === 'text' ? payload.body : await api.composeBody(payload.stanzas)).catch(() => null);
       const id = song ? song.id : await api.createSong(payload);
       if (song) await api.updateSong(song.id, payload);
       dirty = false;

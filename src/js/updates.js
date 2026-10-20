@@ -70,6 +70,7 @@ export async function announceLibraryUpdate(store, onUpdated) {
   let available = false;
   try { available = await api.libraryUpdateAvailable(); } catch { return; }
   if (!available || store.get().outputOpen || document.querySelector('.modal-backdrop')) return;
+  let busy = false;
   const error = el('div', 'form-error');
   error.setAttribute('role', 'alert');
   openModal({
@@ -77,7 +78,7 @@ export async function announceLibraryUpdate(store, onUpdated) {
     build(body) {
       body.append(
         el('div', 'confirm-text', 'This version comes with an updated song library: corrected lyrics, and songs can now be found by typing them in English letters.'),
-        el('div', 'confirm-text', 'Updating replaces your song library. Songs you added and changes you made to songs will be removed. A copy of your current library is saved first.'),
+        el('div', 'confirm-text', 'Updating replaces your song library. Songs you added and changes you made to songs will be removed, and events that use songs you added will lose them. A copy of your current library is saved first.'),
       );
       body.append(error);
     },
@@ -87,10 +88,13 @@ export async function announceLibraryUpdate(store, onUpdated) {
         label: 'Update songs',
         danger: true,
         async onClick(close) {
+          if (busy) return;
+          busy = true;
           try {
             await api.applyLibraryUpdate();
           } catch (e) {
             error.textContent = String(e);
+            busy = false;
             return;
           }
           close();
