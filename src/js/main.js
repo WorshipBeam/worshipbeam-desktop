@@ -600,7 +600,7 @@ api.listen('menu:new-song', () => {
   store.set({ tab: 'songs' });
   newSong();
 });
-on('settings.open', showSettings);
+on('settings.open', () => showSettings({ store, versions }));
 
 const stepActive = (d) => {
   const { tab } = store.get();
