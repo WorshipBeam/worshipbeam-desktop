@@ -30,7 +30,8 @@ for (const { id, lang, search_text } of rows) {
   out.push(`UPDATE songs SET search_text = ${quote(`${search_text}\n\n${latin.join('\n')}`)} WHERE id = ${id};`);
   changed++;
 }
-out.push(`PRAGMA application_id = ${REV};`, 'COMMIT;', "INSERT INTO songs_fts(songs_fts) VALUES('optimize');", "INSERT INTO songs_fts(songs_fts) VALUES('integrity-check');", 'VACUUM;');
+// The index check runs before COMMIT, so a bad index rolls everything back (-bail stops at the first error).
+out.push("INSERT INTO songs_fts(songs_fts) VALUES('optimize');", "INSERT INTO songs_fts(songs_fts) VALUES('integrity-check');", `PRAGMA application_id = ${REV};`, 'COMMIT;', 'VACUUM;');
 const file = join(mkdtempSync(join(tmpdir(), 'songs-translit-')), 'update.sql');
 writeFileSync(file, out.join('\n'));
 execFileSync('sqlite3', ['-bail', db, '.dbconfig trusted_schema on', `.read ${file}`], { stdio: ['ignore', 'ignore', 'inherit'] });

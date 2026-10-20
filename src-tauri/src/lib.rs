@@ -232,13 +232,15 @@ async fn apply_library_update(app: tauri::AppHandle) -> Result<(), String> {
         // Events first, then songs: the same order as every other command that needs both.
         let ev = s.events.lock().map_err(err)?;
         let mut c = s.songs.lock().map_err(err)?;
-        // Event items for songs that are about to disappear become slides. This is undone (the transaction is dropped)
-        // if the library cannot be replaced.
-        let shipped = Connection::open_with_flags(&s.songs_paths.1, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(err)?;
-        let tx = ev.unchecked_transaction().map_err(err)?;
-        events::songs_to_slides(&tx, &c, &shipped).map_err(err)?;
-        songs::replace_with_shipped(&mut c, &s.songs_paths.0, &s.songs_paths.1)?;
-        tx.commit().map_err(err)
+        // Event items for songs that are about to disappear become slides first. If the library then cannot be
+        // replaced, the items simply stay slides that hold their lyrics.
+        {
+            let shipped = Connection::open_with_flags(&s.songs_paths.1, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(err)?;
+            let tx = ev.unchecked_transaction().map_err(err)?;
+            events::songs_to_slides(&tx, &c, &shipped).map_err(err)?;
+            tx.commit().map_err(err)?;
+        }
+        songs::replace_with_shipped(&mut c, &s.songs_paths.0, &s.songs_paths.1)
     })
     .await
     .map_err(err)?
