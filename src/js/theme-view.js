@@ -454,13 +454,15 @@ export function createThemeView({ store }) {
     renderRow(r, e) {
       const l = e.layer;
       const wrap = el('div', 'layer-row');
-      wrap.style.paddingLeft = `${e.depth * 16}px`;
+      wrap.style.paddingLeft = `${e.depth * 14}px`;
       if (l.kind === 'group') {
-        const fold = el('span', 'layer-toggle');
+        const fold = el('span', 'layer-toggle layer-fold');
         fold.dataset.act = 'fold';
         fold.title = collapsed.has(l.id) ? 'Show the group' : 'Hide the group\'s layers';
         fold.append(icon(collapsed.has(l.id) ? 'chevron-right' : 'chevron-down', 14));
         wrap.append(fold);
+      } else if (draft?.layers.some((x) => x.kind === 'group')) {
+        wrap.append(el('span', 'layer-fold-gap')); // the width of the fold arrow, so every row's icon lines up
       }
       const label = el('span', 'layer-name', nameOf(l));
       const lock = el('span', 'layer-toggle');

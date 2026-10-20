@@ -290,7 +290,9 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .layers-tools { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 10px 6px; }
 .layers-list { flex: 1; min-height: 80px; position: relative; margin: 0 10px 10px; border: 1px solid var(--border); border-radius: var(--radius); }
 .layers-list .listbox { position: absolute; inset: 0; height: auto; }
-.layer-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.layer-row { flex: 1; display: flex; align-items: center; gap: 4px; min-width: 0; } /* fills the row, so the lock and eye icons line up on the right */
+.layer-fold-gap, .layer-toggle.layer-fold { flex: none; width: 16px; }
+.layers-list .row { padding-left: 6px; padding-right: 6px; }
 .layer-row .icon { flex: none; opacity: 0.8; }
 .layer-row .layer-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .layer-toggle { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 3px; color: var(--text-dim); }
