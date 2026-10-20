@@ -78,7 +78,7 @@ export async function announceLibraryUpdate(store, onUpdated) {
     build(body) {
       body.append(
         el('div', 'confirm-text', 'This version comes with an updated song library: corrected lyrics, and songs can now be found by typing them in English letters.'),
-        el('div', 'confirm-text', 'Updating replaces your song library. Songs you added and changes you made to songs will be removed, and events that use songs you added will lose them. A copy of your current library is saved first.'),
+        el('div', 'confirm-text', 'Updating replaces your song library. Songs you added and changes you made to songs will be removed, and events that use songs you added will lose them. This cannot be undone.'),
       );
       body.append(error);
     },

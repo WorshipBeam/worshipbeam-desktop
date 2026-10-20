@@ -223,14 +223,14 @@ async fn library_update_available(s: State<'_, Dbs>) -> Result<bool, String> {
     songs::update_available(&c, &s.songs_paths.1)
 }
 
-/// Replaces the user's songs with the shipped library, keeping a copy of the old one. Returns where the copy is.
+/// Replaces the user's songs with the shipped library.
 #[tauri::command]
-async fn apply_library_update(app: tauri::AppHandle) -> Result<String, String> {
+async fn apply_library_update(app: tauri::AppHandle) -> Result<(), String> {
     // Copying the library takes a moment, so it runs off the async threads.
     tauri::async_runtime::spawn_blocking(move || {
         let s = app.state::<Dbs>();
         let mut c = s.songs.lock().map_err(err)?;
-        songs::replace_with_shipped(&mut c, &s.songs_paths.0, &s.songs_paths.1).map(|p| p.to_string_lossy().into_owned())
+        songs::replace_with_shipped(&mut c, &s.songs_paths.0, &s.songs_paths.1)
     })
     .await
     .map_err(err)?

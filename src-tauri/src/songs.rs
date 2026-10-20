@@ -143,10 +143,10 @@ pub fn update_available(conn: &Connection, shipped_path: &Path) -> Result<bool, 
     Ok(library_rev(&shipped).map_err(|e| e.to_string())? > library_rev(conn).map_err(|e| e.to_string())?)
 }
 
-/// Replaces the user's library with the shipped one. A copy of the old library is saved beside it first (and returned),
-/// because songs the user added or changed are lost; an earlier copy is never overwritten. `conn` ends up open on a usable
-/// library: the new one, or the user's old one if something failed.
-pub fn replace_with_shipped(conn: &mut Connection, work_path: &Path, shipped_path: &Path) -> Result<std::path::PathBuf, String> {
+/// Replaces the user's library with the shipped one. A copy of the old library is saved beside it while the swap runs
+/// and deleted once the new library is open; if anything fails the copy stays (a new copy never overwrites an old one).
+/// `conn` ends up open on a usable library: the new one, or the user's old one if something failed.
+pub fn replace_with_shipped(conn: &mut Connection, work_path: &Path, shipped_path: &Path) -> Result<(), String> {
     let backup = (1..)
         .map(|n| work_path.with_file_name(if n == 1 { "songs.before-update.db".to_string() } else { format!("songs.before-update-{n}.db") }))
         .find(|p| !p.exists())
@@ -166,7 +166,11 @@ pub fn replace_with_shipped(conn: &mut Connection, work_path: &Path, shipped_pat
     }
     let open = |path: &Path| Connection::open(path).map_err(|e| e.to_string()).and_then(|c| migrate(&c).map(|_| c).map_err(|e| e.to_string()));
     match (swapped, open(work_path)) {
-        (Ok(()), Ok(c)) => { *conn = c; Ok(backup) }
+        (Ok(()), Ok(c)) => {
+            *conn = c;
+            let _ = std::fs::remove_file(&backup);
+            Ok(())
+        }
         (Err(e), Ok(c)) => { *conn = c; Err(format!("Could not update your song library: {e}")) }
         (_, Err(e)) => {
             // The new file will not open: put the user's songs back so the app keeps working.
@@ -575,7 +579,7 @@ mod tests {
     }
 
     #[test]
-    fn a_newer_shipped_library_replaces_the_users_and_a_backup_is_kept() {
+    fn a_newer_shipped_library_replaces_the_users_and_the_copy_goes_once_it_worked() {
         let dir = std::env::temp_dir().join(format!("worshipbeam_replace_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -594,22 +598,19 @@ mod tests {
         make(&shipped, 1, "new");
         let mut conn = open_user_library(&work, &shipped).unwrap();
         assert!(update_available(&conn, &shipped).unwrap());
-        let backup = replace_with_shipped(&mut conn, &work, &shipped).unwrap();
+        replace_with_shipped(&mut conn, &work, &shipped).unwrap();
         let title = |c: &Connection| c.query_row("SELECT title FROM songs", [], |r| r.get::<_, String>(0)).unwrap();
         assert_eq!(title(&conn), "new");
-        assert_eq!(title(&Connection::open(&backup).unwrap()), "mine");
         assert!(!update_available(&conn, &shipped).unwrap());
-        // A failed copy leaves the user's library in place and open.
+        assert!(!dir.join("songs.before-update.db").exists(), "the copy is removed once the update worked");
+        // A failed copy leaves the user's library in place and open, and keeps the copy.
         let mut conn = Connection::open(&work).unwrap();
         assert!(replace_with_shipped(&mut conn, &work, &dir.join("missing.db")).is_err());
         assert_eq!(title(&conn), "new");
-        // A second update keeps the first backup.
-        std::fs::remove_file(&shipped).unwrap();
-        make(&shipped, 2, "newer");
-        let second = replace_with_shipped(&mut conn, &work, &shipped).unwrap();
-        assert_ne!(second, backup);
-        assert_eq!(title(&Connection::open(&backup).unwrap()), "mine");
-        assert_eq!(title(&Connection::open(&second).unwrap()), "new");
+        assert!(dir.join("songs.before-update.db").exists());
+        // An earlier copy is never overwritten by a later one.
+        assert!(replace_with_shipped(&mut conn, &work, &dir.join("missing.db")).is_err());
+        assert!(dir.join("songs.before-update-2.db").exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 
