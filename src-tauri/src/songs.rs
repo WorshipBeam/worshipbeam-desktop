@@ -1,11 +1,11 @@
 use crate::db::nfc;
 use crate::lyrics::{self, Slide};
 use crate::tokenchars::INDIC_TOKENCHARS;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
 use serde::{Deserialize, Serialize};
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct SongHit {
@@ -72,6 +72,7 @@ pub fn open_user_library(work_path: &Path, shipped_path: &Path) -> Result<Connec
 ///      `unicode61` splits Malayalam/Tamil words at vowel signs and virama).
 ///  v2: drop the `lang IN ('ml','en')` CHECK so any language code can be stored.
 ///  v3: `search_text` (lyrics without tags/chords) so chords inside words never break search.
+///  v4: `cloud_id`, the id a song has in the online catalog (set only on songs added from it).
 pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     // `WHERE song_id = ?` (every search result looks up its songbook numbers) would otherwise
     // scan the whole table: the primary key and unique index both lead with `book`.
@@ -79,6 +80,13 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version >= SCHEMA_VERSION {
         return Ok(());
+    }
+    if version == 3 {
+        // Nothing else changed since v3, and redoing it would replace the saved search text of every song.
+        let tx = conn.unchecked_transaction()?;
+        add_cloud_id(&tx)?;
+        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        return tx.commit();
     }
     // Rebuilding `songs` must not cascade-delete `book_numbers`, so FK enforcement is off meanwhile.
     conn.pragma_update(None, "foreign_keys", false)?;
@@ -124,11 +132,20 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         for (id, body) in rows {
             tx.execute("UPDATE songs SET search_text=? WHERE id=?", params![lyrics::plain_text(&body), id])?;
         }
+        add_cloud_id(&tx)?;
         tx.execute_batch(&fts_ddl())?;
         tx.commit()
     })();
     conn.pragma_update(None, "foreign_keys", true)?;
     result
+}
+
+fn add_cloud_id(conn: &Connection) -> rusqlite::Result<()> {
+    let has_column = conn.prepare("SELECT 1 FROM pragma_table_info('songs') WHERE name='cloud_id'")?.exists([])?;
+    if !has_column {
+        conn.execute_batch("ALTER TABLE songs ADD COLUMN cloud_id INTEGER")?;
+    }
+    conn.execute_batch("CREATE INDEX IF NOT EXISTS songs_cloud_id ON songs(cloud_id)")
 }
 
 /// The revision of the shipped library, kept in the file's `application_id` (an integer SQLite never uses itself).
@@ -259,6 +276,44 @@ pub fn create(conn: &Connection, input: SongInput) -> Result<i64, String> {
     )
     .map_err(|e| e.to_string())?;
     Ok(conn.last_insert_rowid())
+}
+
+/// The song already in the library for an online catalog song: the one added from it, or an identical one
+/// (same title, language and lyrics) such as a song that came with the app.
+pub fn find_online(conn: &Connection, cloud_id: i64, input: &SongInput) -> Result<Option<i64>, String> {
+    let by_id = conn.query_row("SELECT id FROM songs WHERE cloud_id=?", [cloud_id], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
+    if by_id.is_some() {
+        return Ok(by_id);
+    }
+    let s = clean(SongInput { title: input.title.clone(), lang: input.lang.clone(), body: input.body.clone(), stanzas: None, author: None, key: None, search_extra: None })
+        .map_err(|e| e.to_string())?;
+    conn.query_row("SELECT id FROM songs WHERE title=?1 AND lang=?2 AND body=?3 LIMIT 1", params![s.title, s.lang, s.body], |r| r.get(0))
+        .optional()
+        .map_err(|e| e.to_string())
+}
+
+/// Adds a song from the online catalog, or returns the one already there (and remembers its catalog id).
+/// The boolean says whether a song was added.
+pub fn add_online(conn: &Connection, cloud_id: i64, input: SongInput) -> Result<(i64, bool), String> {
+    if let Some(id) = find_online(conn, cloud_id, &input)? {
+        conn.execute("UPDATE songs SET cloud_id=?1 WHERE id=?2 AND cloud_id IS NULL", params![cloud_id, id]).map_err(|e| e.to_string())?;
+        return Ok((id, false));
+    }
+    let id = create(conn, input)?;
+    conn.execute("UPDATE songs SET cloud_id=?1 WHERE id=?2", params![cloud_id, id]).map_err(|e| e.to_string())?;
+    Ok((id, true))
+}
+
+/// Which of these catalog ids are already in the library: catalog id -> library id.
+pub fn cloud_ids(conn: &Connection, cloud_ids: &[i64]) -> rusqlite::Result<std::collections::HashMap<i64, i64>> {
+    let mut st = conn.prepare("SELECT id FROM songs WHERE cloud_id=?")?;
+    let mut found = std::collections::HashMap::new();
+    for &c in cloud_ids {
+        if let Some(id) = st.query_row([c], |r| r.get(0)).optional()? {
+            found.insert(c, id);
+        }
+    }
+    Ok(found)
 }
 
 pub fn update(conn: &Connection, id: i64, input: SongInput) -> Result<(), String> {
@@ -624,6 +679,36 @@ mod tests {
         assert_eq!(title(&conn), "new");
         assert!(!dir.join("songs.before-update.db").exists());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_v3_library_gets_cloud_id_without_losing_search_text() {
+        let c = fixture();
+        c.execute("UPDATE songs SET search_text='kept spelling' WHERE id=1", []).unwrap();
+        c.execute_batch("DROP INDEX songs_cloud_id; ALTER TABLE songs DROP COLUMN cloud_id; PRAGMA user_version = 3;").unwrap();
+        migrate(&c).unwrap();
+        let v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(v, SCHEMA_VERSION);
+        assert_eq!(ids(&c, "kept"), vec![1]);
+        c.execute("UPDATE songs SET cloud_id=7 WHERE id=1", []).unwrap();
+    }
+
+    #[test]
+    fn an_online_song_is_added_once_and_recognised_afterwards() {
+        let c = fixture();
+        let song = || input("ഓൺലൈൻ ഗാനം", "ml", "ആദ്യ വരി\nരണ്ടാം വരി");
+        let (id, added) = add_online(&c, 41, song()).unwrap();
+        assert!(added);
+        assert_eq!(add_online(&c, 41, song()).unwrap(), (id, false));
+        assert_eq!(cloud_ids(&c, &[41, 42]).unwrap().get(&41), Some(&id));
+        assert!(!cloud_ids(&c, &[41, 42]).unwrap().contains_key(&42));
+        // An identical song that was not added from the catalog (one that came with the app) is reused and tagged.
+        let own = create(&c, input("My song", "en", "same words")).unwrap();
+        assert_eq!(add_online(&c, 99, input("My song", "en", "same words")).unwrap(), (own, false));
+        assert_eq!(cloud_ids(&c, &[99]).unwrap().get(&99), Some(&own));
+        // The same title with other lyrics is a different song.
+        let (other, added) = add_online(&c, 100, input("My song", "en", "other words")).unwrap();
+        assert!(added && other != own);
     }
 
     #[test]

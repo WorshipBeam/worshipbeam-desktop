@@ -10,6 +10,7 @@ mod legacy_data;
 mod log;
 mod lyrics;
 mod media;
+mod online_songs;
 mod run_sheet;
 mod song_file;
 mod songs;
@@ -154,6 +155,32 @@ async fn read_log() -> String {
 #[tauri::command]
 fn get_app_version(app: tauri::AppHandle) -> String {
     app.package_info().version.to_string()
+}
+
+/// Searches the online song catalog. Only runs when the user asks.
+#[tauri::command]
+async fn search_online_songs(app: tauri::AppHandle, query: String, lang: Option<String>) -> Result<Vec<online_songs::OnlineHit>, String> {
+    let version = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let s = app.state::<Dbs>();
+        online_songs::search(&s.songs, &query, lang.as_deref(), &version)
+    })
+    .await
+    .map_err(err)?
+}
+
+/// One song of the online catalog, for the preview.
+#[tauri::command]
+async fn online_song(app: tauri::AppHandle, id: i64) -> Result<online_songs::OnlineSong, String> {
+    let version = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || online_songs::song(&app.state::<Dbs>().songs, id, &version)).await.map_err(err)?
+}
+
+/// Copies one song of the online catalog into the user's library.
+#[tauri::command]
+async fn add_online_song(app: tauri::AppHandle, id: i64, search_extra: Option<String>) -> Result<online_songs::Added, String> {
+    let version = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || online_songs::add(&app.state::<Dbs>().songs, id, search_extra, &version)).await.map_err(err)?
 }
 
 /// Looks for a newer version on worshipbeam.com. `None` when the site has no update file; an error when it cannot be
@@ -823,6 +850,9 @@ pub fn run() {
             get_app_version,
             take_opened_files,
             check_for_updates,
+            search_online_songs,
+            online_song,
+            add_online_song,
             open_download,
             list_system_fonts,
             create_theme,

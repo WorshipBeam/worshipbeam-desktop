@@ -92,3 +92,14 @@
 .bible-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; min-height: 22px; }
 .bible-actions .btn[hidden] { display: none; }
 .bible-abbr { font-weight: 700; }
+
+.online-bar { display: flex; gap: 8px; margin-bottom: 6px; }
+.online-bar .input { flex: 1; min-width: 0; }
+.online { display: grid; grid-template-columns: 1fr 1.2fr; gap: 12px; height: 320px; margin-bottom: 8px; }
+.online-list { min-height: 0; }
+.online .listbox { height: 100%; max-height: none; }
+.online-preview { min-height: 0; overflow: auto; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-alt); user-select: text; -webkit-user-select: text; }
+.online-title { font-weight: 700; font-size: 15px; line-height: 1.6; }
+.online-slide { margin-top: 10px; }
+.online-label { color: var(--text-dim); font-size: 12px; }
+.online-text { white-space: pre-wrap; font-size: 15px; line-height: 1.7; }

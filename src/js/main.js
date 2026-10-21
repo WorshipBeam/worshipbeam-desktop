@@ -11,6 +11,7 @@ import { createSelect } from './components/select.js';
 import { buildColumn, modeFor } from './columns.js';
 import { createMonitor } from './monitor.js';
 import { openSongEditor } from './song-editor.js';
+import { openOnlineSongs } from './online-songs.js';
 import { createEventsView } from './events.js';
 import { openEventChooser } from './event-dialogs.js';
 import { languageName, el } from './components/form.js';
@@ -501,6 +502,9 @@ announceLibraryUpdate(store, () => {
   if (tab === 'events') eventsView.activate();
 });
 $('btn-song-edit').addEventListener('click', editSong);
+$('btn-song-online').addEventListener('click', () => {
+  openOnlineSongs({ query: search.value, onAdded: (id) => { loadSongLanguages(); revealSong(id); } });
+});
 on('song.edit', () => {
   const { tab, song } = store.get();
   if (tab === 'events') return eventsView.edit();
