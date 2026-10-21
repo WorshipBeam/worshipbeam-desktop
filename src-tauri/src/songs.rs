@@ -747,7 +747,7 @@ mod tests {
         migrate(&c).unwrap();
         let title = |i: i64| c.query_row("SELECT title FROM songs WHERE id=?", [i], |r| r.get::<_, String>(0)).unwrap();
         assert_eq!((title(id).as_str(), title(other.0).as_str()), (new, "My own name"));
-        assert_eq!(ids(&c, new.split(' ').next().unwrap()).contains(&id), true); // the search index follows the new title
+        assert!(ids(&c, new.split(' ').next().unwrap()).contains(&id)); // the search index follows the new title
         migrate(&c).unwrap(); // running again changes nothing
         assert_eq!(title(id), new);
     }

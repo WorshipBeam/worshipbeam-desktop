@@ -161,7 +161,7 @@ pub fn search(conn: &std::sync::Mutex<Connection>, query: &str, lang: Option<&st
     }
     let body = get("/v1/songs/search", &params, version)?;
     // Judged on what the catalog sent, before unusable rows are dropped.
-    let more = serde_json::from_str::<SearchReply>(&body).map_or(false, |r| r.songs.len() >= LIMIT);
+    let more = serde_json::from_str::<SearchReply>(&body).is_ok_and(|r| r.songs.len() >= LIMIT);
     let hits = parse_hits(&body)?;
     let ids: Vec<i64> = hits.iter().map(|h| h.id).collect();
     let have = songs::cloud_ids(&*conn.lock().map_err(|e| e.to_string())?, &ids).map_err(|e| e.to_string())?;
