@@ -159,7 +159,7 @@ fn get_app_version(app: tauri::AppHandle) -> String {
 
 /// Searches the online song catalog. Only runs when the user asks.
 #[tauri::command]
-async fn search_online_songs(app: tauri::AppHandle, query: String, lang: Option<String>) -> Result<Vec<online_songs::OnlineHit>, String> {
+async fn search_online_songs(app: tauri::AppHandle, query: String, lang: Option<String>) -> Result<online_songs::OnlineHits, String> {
     let version = app.package_info().version.to_string();
     tauri::async_runtime::spawn_blocking(move || {
         let s = app.state::<Dbs>();

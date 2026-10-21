@@ -13,6 +13,8 @@ export function openOnlineSongs({ query = '', onAdded }) {
   let current = null; // the song shown in the preview
   let busy = false;
   let closeDialog = () => {};
+  let previewTimer = 0;
+  const fetched = new Map(); // songs already loaded, so moving back over a row asks nothing
 
   const field = input('online-q', query, 'Title, lyrics or English-letter spelling');
   field.setAttribute('aria-label', 'Search the online catalog');
@@ -20,7 +22,9 @@ export function openOnlineSongs({ query = '', onAdded }) {
   const status = el('div', 'form-hint');
   status.setAttribute('role', 'status');
   const preview = el('div', 'online-preview');
-  preview.tabIndex = -1;
+  preview.tabIndex = 0; // a focus stop, so the keyboard can scroll a long song
+  preview.setAttribute('role', 'region');
+  preview.setAttribute('aria-label', 'Song preview');
 
   const results = createListbox({
     label: 'Online songs',
@@ -40,40 +44,52 @@ export function openOnlineSongs({ query = '', onAdded }) {
   function syncAction() {
     const b = addButton();
     if (!b) return;
-    b.disabled = !current || busy;
-    b.textContent = current?.local_id ? 'Show in library' : 'Add to library';
+    // Not disabled while adding: the button the user just pressed keeps focus. `add` ignores presses meanwhile.
+    b.disabled = !current;
+    b.setAttribute('aria-busy', String(busy));
+    b.textContent = busy ? 'Adding…' : current?.local_id ? 'Show in library' : 'Add to library';
   }
 
+  // The song is requested once the selection settles, not for every row an arrow key passes.
   function showPreview(hit) {
     const token = ++previewToken;
+    clearTimeout(previewTimer);
     current = null;
     preview.replaceChildren(el('div', 'hint', 'Loading…'));
     syncAction();
-    api.onlineSong(hit.id).then(
-      (song) => {
-        if (token !== previewToken) return;
-        current = song;
-        preview.replaceChildren();
-        const head = el('div', 'online-title', song.title);
-        head.lang = song.lang;
-        const meta = [languageName(song.lang), song.author, song.key && `Key ${song.key}`].filter(Boolean).join(' · ');
-        preview.append(head, el('div', 'hint', meta));
-        if (song.local_id) preview.append(el('div', 'hint', 'This song is already in your library.'));
-        for (const slide of song.slides) {
-          const block = el('div', 'online-slide');
-          if (slide.label) block.append(el('div', 'online-label', slide.label));
-          const text = el('div', 'online-text', slide.text);
-          text.lang = song.lang;
-          block.append(text);
-          preview.append(block);
-        }
-        syncAction();
-      },
-      (e) => {
-        if (token !== previewToken) return;
-        preview.replaceChildren(el('div', 'form-error', String(e)));
-      },
-    );
+    const known = fetched.get(hit.id);
+    if (known) return renderPreview(known);
+    previewTimer = setTimeout(() => {
+      api.onlineSong(hit.id).then(
+        (song) => {
+          fetched.set(hit.id, song);
+          if (token === previewToken) renderPreview(song);
+        },
+        (e) => {
+          if (token !== previewToken) return;
+          preview.replaceChildren(el('div', 'form-error', String(e)));
+        },
+      );
+    }, 200);
+  }
+
+  function renderPreview(song) {
+    current = song;
+    preview.replaceChildren();
+    const head = el('div', 'online-title', song.title);
+    head.lang = song.lang;
+    const meta = [languageName(song.lang), song.author, song.key && `Key ${song.key}`].filter(Boolean).join(' · ');
+    preview.append(head, el('div', 'hint', meta));
+    if (song.local_id) preview.append(el('div', 'hint', 'This song is already in your library.'));
+    for (const slide of song.slides) {
+      const block = el('div', 'online-slide');
+      if (slide.label) block.append(el('div', 'online-label', slide.label));
+      const text = el('div', 'online-text', slide.text);
+      text.lang = song.lang;
+      block.append(text);
+      preview.append(block);
+    }
+    syncAction();
   }
 
   async function runSearch() {
@@ -84,15 +100,16 @@ export function openOnlineSongs({ query = '', onAdded }) {
     }
     const token = ++searchToken;
     ++previewToken;
+    clearTimeout(previewTimer);
     current = null;
     status.textContent = 'Searching…';
     preview.replaceChildren();
     syncAction();
     try {
-      const hits = await api.searchOnlineSongs(q, null);
+      const { songs: hits, more } = await api.searchOnlineSongs(q, null);
       if (token !== searchToken) return;
       results.setItems(hits);
-      status.textContent = hits.length ? `${hits.length} found${hits.length >= 50 ? ' (showing the first 50, search for more words to narrow it)' : ''}` : 'No songs found.';
+      status.textContent = hits.length ? `${hits.length} found${more ? ' (there may be more, search for more words to narrow it)' : ''}` : 'No songs found.';
       if (hits.length) results.select(0);
     } catch (e) {
       if (token !== searchToken) return;
@@ -129,6 +146,9 @@ export function openOnlineSongs({ query = '', onAdded }) {
   closeDialog = openModal({
     title: 'Search online',
     wide: true,
+    onClose: () => { clearTimeout(previewTimer); ++previewToken; ++searchToken; },
+    // Escape or a click outside must not close the dialog while a song is being added.
+    canClose: () => !busy,
     onEnter: () => (document.activeElement === field ? runSearch() : null),
     build(body) {
       const bar = el('div', 'online-bar');
@@ -143,7 +163,7 @@ export function openOnlineSongs({ query = '', onAdded }) {
       });
     },
     actions: [
-      { label: 'Close', onClick: (close) => close() },
+      { label: 'Close', onClick: (close) => { if (!busy) close(); } },
       { label: 'Add to library', primary: true, onClick: () => add() },
     ],
   });

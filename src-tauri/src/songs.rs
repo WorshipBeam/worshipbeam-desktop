@@ -186,7 +186,8 @@ fn add_cloud_id(conn: &Connection) -> rusqlite::Result<()> {
     if !has_column {
         conn.execute_batch("ALTER TABLE songs ADD COLUMN cloud_id INTEGER")?;
     }
-    conn.execute_batch("CREATE INDEX IF NOT EXISTS songs_cloud_id ON songs(cloud_id)")
+    // `songs_title` makes the "is this catalog song already here" check (same title, language and lyrics) cheap.
+    conn.execute_batch("CREATE INDEX IF NOT EXISTS songs_cloud_id ON songs(cloud_id); CREATE INDEX IF NOT EXISTS songs_title ON songs(title)")
 }
 
 /// The revision of the shipped library, kept in the file's `application_id` (an integer SQLite never uses itself).
@@ -336,12 +337,16 @@ pub fn find_online(conn: &Connection, cloud_id: i64, input: &SongInput) -> Resul
 /// Adds a song from the online catalog, or returns the one already there (and remembers its catalog id).
 /// The boolean says whether a song was added.
 pub fn add_online(conn: &Connection, cloud_id: i64, input: SongInput) -> Result<(i64, bool), String> {
-    if let Some(id) = find_online(conn, cloud_id, &input)? {
-        conn.execute("UPDATE songs SET cloud_id=?1 WHERE id=?2 AND cloud_id IS NULL", params![cloud_id, id]).map_err(|e| e.to_string())?;
+    // One transaction, so a song is never left without its catalog id (a retry would then add it twice).
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    if let Some(id) = find_online(&tx, cloud_id, &input)? {
+        tx.execute("UPDATE songs SET cloud_id=?1 WHERE id=?2 AND cloud_id IS NULL", params![cloud_id, id]).map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
         return Ok((id, false));
     }
-    let id = create(conn, input)?;
-    conn.execute("UPDATE songs SET cloud_id=?1 WHERE id=?2", params![cloud_id, id]).map_err(|e| e.to_string())?;
+    let id = create(&tx, input)?;
+    tx.execute("UPDATE songs SET cloud_id=?1 WHERE id=?2", params![cloud_id, id]).map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
     Ok((id, true))
 }
 

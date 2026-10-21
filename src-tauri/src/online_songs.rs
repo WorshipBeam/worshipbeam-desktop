@@ -16,6 +16,10 @@ use std::time::Duration;
 const BASE: &str = "https://api.worshipbeam.com";
 /// A page of results or one song is far smaller than this; anything bigger is not from the catalog.
 const MAX_BYTES: u64 = 1024 * 1024;
+/// How many results one search asks for.
+const LIMIT: usize = 50;
+/// The whole request, however slowly the server sends it.
+const TOTAL_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_TITLE: usize = 200;
 const MAX_BODY: usize = 200_000;
 
@@ -38,6 +42,13 @@ struct SearchReply {
 #[derive(Deserialize)]
 struct SongReply {
     song: Remote,
+}
+
+/// What a search found. `more` is true when the catalog may hold more matches than were asked for.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct OnlineHits {
+    pub songs: Vec<OnlineHit>,
+    pub more: bool,
 }
 
 /// One search result. `local_id` is the song's id in the user's library when it is already there.
@@ -70,9 +81,17 @@ pub struct Added {
     pub added: bool,
 }
 
-/// Text from the network without control characters (line breaks and tabs stay when `keep_newlines`).
+/// Text from the network without control characters. Line breaks and tabs stay in lyrics (`keep_newlines`); in a
+/// one-line field such as a title they become spaces, so two words never run together.
 fn tidy(text: &str, keep_newlines: bool) -> String {
-    nfc(&text.replace("\r\n", "\n").chars().filter(|c| !c.is_control() || (keep_newlines && matches!(c, '\n' | '\t'))).collect::<String>())
+    let text = text.replace("\r\n", "\n");
+    let mapped = text.chars().filter_map(|c| match c {
+        '\n' | '\t' if keep_newlines => Some(c),
+        '\n' | '\t' => Some(' '),
+        c if c.is_control() => None,
+        c => Some(c),
+    });
+    nfc(&mapped.collect::<String>().split_inclusive('\n').map(|l| if keep_newlines { l.to_string() } else { l.split_whitespace().collect::<Vec<_>>().join(" ") }).collect::<String>())
 }
 
 fn optional(text: Option<String>) -> Option<String> {
@@ -84,10 +103,12 @@ fn accept(r: Remote) -> Option<Remote> {
     let lang = r.lang.trim().to_ascii_lowercase();
     let usable = r.id > 0 && (2..=8).contains(&lang.len()) && lang.chars().all(|c| c.is_ascii_alphabetic() || c == '-');
     // Too long means it is not a song, so it is dropped rather than cut (cutting could split a letter).
-    let sized = r.title.len() <= MAX_TITLE * 4 && r.body.len() <= MAX_BODY * 4 && r.author.as_deref().map_or(0, str::len) <= MAX_TITLE * 4;
     let title = tidy(&r.title, false).trim().to_string();
+    let body = tidy(&r.body, true).trim().to_string();
+    let author = optional(r.author);
+    let sized = title.chars().count() <= MAX_TITLE && body.chars().count() <= MAX_BODY && author.as_deref().map_or(0, |a| a.chars().count()) <= MAX_TITLE;
     (usable && sized && !title.is_empty()).then_some(())?;
-    Some(Remote { id: r.id, title, lang, body: tidy(&r.body, true).trim().to_string(), author: optional(r.author), key: optional(r.key).filter(|k| k.chars().count() <= 12) })
+    Some(Remote { id: r.id, title, lang, body, author, key: optional(r.key).filter(|k| k.chars().count() <= 12) })
 }
 
 fn parse_hits(body: &str) -> Result<Vec<Remote>, String> {
@@ -100,9 +121,11 @@ fn parse_song(body: &str) -> Result<Remote, String> {
     accept(reply.song).filter(|s| !s.body.is_empty()).ok_or_else(|| "The online catalog sent a song we cannot use.".to_string())
 }
 
-fn agent() -> ureq::Agent {
+/// One client for every request, so connections are reused.
+fn agent() -> &'static ureq::Agent {
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
     // The catalog never redirects; if it does, something is wrong, so nothing is followed.
-    ureq::AgentBuilder::new().redirects(0).timeout_connect(Duration::from_secs(5)).timeout_read(Duration::from_secs(10)).build()
+    AGENT.get_or_init(|| ureq::AgentBuilder::new().redirects(0).timeout_connect(Duration::from_secs(5)).timeout_read(Duration::from_secs(10)).timeout(TOTAL_TIMEOUT).build())
 }
 
 fn get(path: &str, query: &[(&str, &str)], version: &str) -> Result<String, String> {
@@ -125,20 +148,25 @@ fn get(path: &str, query: &[(&str, &str)], version: &str) -> Result<String, Stri
 }
 
 /// Looks songs up by title, lyrics or their English-letter spelling. At least two characters.
-pub fn search(conn: &std::sync::Mutex<Connection>, query: &str, lang: Option<&str>, version: &str) -> Result<Vec<OnlineHit>, String> {
+pub fn search(conn: &std::sync::Mutex<Connection>, query: &str, lang: Option<&str>, version: &str) -> Result<OnlineHits, String> {
     let query = nfc(query.trim());
     if query.chars().count() < 2 {
-        return Ok(Vec::new());
+        return Ok(OnlineHits { songs: Vec::new(), more: false });
     }
     let lang = lang.map(str::trim).filter(|l| !l.is_empty());
-    let mut params = vec![("q", query.as_str()), ("limit", "50")];
+    let limit = LIMIT.to_string();
+    let mut params = vec![("q", query.as_str()), ("limit", limit.as_str())];
     if let Some(l) = lang {
         params.push(("lang", l));
     }
-    let hits = parse_hits(&get("/v1/songs/search", &params, version)?)?;
+    let body = get("/v1/songs/search", &params, version)?;
+    // Judged on what the catalog sent, before unusable rows are dropped.
+    let more = serde_json::from_str::<SearchReply>(&body).map_or(false, |r| r.songs.len() >= LIMIT);
+    let hits = parse_hits(&body)?;
     let ids: Vec<i64> = hits.iter().map(|h| h.id).collect();
     let have = songs::cloud_ids(&*conn.lock().map_err(|e| e.to_string())?, &ids).map_err(|e| e.to_string())?;
-    Ok(hits.into_iter().map(|h| OnlineHit { local_id: have.get(&h.id).copied(), id: h.id, title: h.title, lang: h.lang, author: h.author }).collect())
+    let songs = hits.into_iter().map(|h| OnlineHit { local_id: have.get(&h.id).copied(), id: h.id, title: h.title, lang: h.lang, author: h.author }).collect();
+    Ok(OnlineHits { songs, more })
 }
 
 fn fetch(id: i64, version: &str) -> Result<Remote, String> {
@@ -199,10 +227,18 @@ mod tests {
     }
 
     #[test]
+    fn line_breaks_in_a_title_become_spaces_but_lyrics_keep_theirs() {
+        assert_eq!(tidy("Amazing\nGrace\t now", false), "Amazing Grace now");
+        assert_eq!(tidy("a\r\nb\n\nc", true), "a\nb\n\nc");
+        let s = parse_song(r#"{"song":{"id":2,"title":"Amazing\nGrace","lang":"en","body":"x"}}"#).unwrap();
+        assert_eq!(s.title, "Amazing Grace");
+    }
+
+    #[test]
     fn text_from_the_network_is_normalised_and_oversized_songs_are_dropped() {
         // NFC: the Tamil vowel signs sent separately become the single composed letter.
         assert_eq!(tidy("\u{b95}\u{bc6}\u{bbe}", false), "\u{b95}\u{bca}");
-        let huge = format!(r#"{{"songs":[{{"id":1,"title":"{}","lang":"ml"}}]}}"#, "a".repeat(MAX_TITLE * 4 + 1));
+        let huge = format!(r#"{{"songs":[{{"id":1,"title":"{}","lang":"ml"}}]}}"#, "a".repeat(MAX_TITLE + 1));
         assert!(parse_hits(&huge).unwrap().is_empty());
     }
 
