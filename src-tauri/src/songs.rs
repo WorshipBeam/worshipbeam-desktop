@@ -5,7 +5,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
 use serde::{Deserialize, Serialize};
 
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct SongHit {
@@ -73,22 +73,22 @@ pub fn open_user_library(work_path: &Path, shipped_path: &Path) -> Result<Connec
 ///  v2: drop the `lang IN ('ml','en')` CHECK so any language code can be stored.
 ///  v3: `search_text` (lyrics without tags/chords) so chords inside words never break search.
 ///  v4: `cloud_id`, the id a song has in the online catalog (set only on songs added from it).
+///  v5: drop `book_numbers`, the songbook numbers nothing used; tidy 26 Malayalam titles (`TITLE_FIXES`).
 pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
-    // `WHERE song_id = ?` (every search result looks up its songbook numbers) would otherwise
-    // scan the whole table: the primary key and unique index both lead with `book`.
-    conn.execute_batch("CREATE INDEX IF NOT EXISTS book_numbers_song ON book_numbers(song_id)")?;
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version >= SCHEMA_VERSION {
         return Ok(());
     }
-    if version == 3 {
+    if version >= 3 {
         // Nothing else changed since v3, and redoing it would replace the saved search text of every song.
         let tx = conn.unchecked_transaction()?;
         add_cloud_id(&tx)?;
+        tx.execute_batch("DROP TABLE IF EXISTS book_numbers")?;
+        fix_titles(&tx)?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         return tx.commit();
     }
-    // Rebuilding `songs` must not cascade-delete `book_numbers`, so FK enforcement is off meanwhile.
+    // Rebuilding `songs` must not cascade through foreign keys, so FK enforcement is off meanwhile.
     conn.pragma_update(None, "foreign_keys", false)?;
     let result = (|| {
         let tx = conn.unchecked_transaction()?;
@@ -133,11 +133,52 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
             tx.execute("UPDATE songs SET search_text=? WHERE id=?", params![lyrics::plain_text(&body), id])?;
         }
         add_cloud_id(&tx)?;
+        tx.execute_batch("DROP TABLE IF EXISTS book_numbers")?;
+        fix_titles(&tx)?;
         tx.execute_batch(&fts_ddl())?;
         tx.commit()
     })();
     conn.pragma_update(None, "foreign_keys", true)?;
     result
+}
+
+/// Titles cleaned in the bundled library for v5 (stray scripture references, repeat marks and invisible characters):
+/// song id, old title, new title. A user's song is renamed only if it still has the old title.
+const TITLE_FIXES: [(i64, &str, &str); 26] = [
+    (774, "Daiva snehathil ninnum(thankakireedam)", "Daiva snehathil ninnum (thankakireedam)"),
+    (807, "Daivam nal\u{200d}kum vaagdatthngal\u{200d}kke", "Daivam nalkum vaagdatthngalkke"),
+    (830, "Daivamam yahovaye s\u{200c}thuthicchiduvin", "Daivamam yahovaye sthuthicchiduvin"),
+    (954, "Dushdanmaarin aalochana(vanchipatte)", "Dushdanmaarin aalochana (vanchipatte)"),
+    (968, "El shadday\u{200c} sarvashakthan jeevikkunnu ente", "El shadday sarvashakthan jeevikkunnu ente"),
+    (1023, "En aath\u{200c}ma sneharoopan", "En aathma sneharoopan"),
+    (1095, "En manassuyarunnaho (psalm 45)", "En manassuyarunnaho"),
+    (1526, "Ente yeshu velippedaaraay\u{200c}", "Ente yeshu velippedaaraay"),
+    (1915, "Kaalam theraaraay kaanthan varaaraay\u{200c}", "Kaalam theraaraay kaanthan varaaraay"),
+    (2697, "Nahum 1 15- Nisaaran ini ennil", "Nisaaran ini ennil"),
+    (2744, "Nandi karettaam yeshuvin\u{200c}e", "Nandi karettaam yeshuvine"),
+    (2976, "Ninnoden daivame njan(Nearer my God)", "Ninnoden daivame njan (Nearer my God)"),
+    (3019, "Nithya nithya nithyakaalamaay\u{200c}", "Nithya nithya nithyakaalamaay"),
+    (3114, "Njanente kannukal uyarthidunnu ps121", "Njanente kannukal uyarthidunnu"),
+    (3194, "Oru daivamund (1 dina 4:9-10)", "Oru daivamund"),
+    (3275, "Pandatthe\u{200b}ppole nallorukaalam", "Pandattheppole nallorukaalam"),
+    (3367, "Parishudhathmaavin koottaay\u{200c}ma venam", "Parishudhathmaavin koottaayma venam"),
+    (3668, "Sar\u{200d}vashakthan\u{200d} neeye", "Sarvashakthan neeye"),
+    (4215, "Vag\u{200c}datham cheythavan njaan allayo", "Vagdatham cheythavan njaan allayo"),
+    (4316, "Varuvin naam yahovaykku paaduka ps95", "Varuvin naam yahovaykku paaduka"),
+    (4506, "Yahenna daivam ennidayanaho - psa 23", "Yahenna daivam ennidayanaho"),
+    (4512, "Yahova en nallidayan (ps23 vanchipaattu)", "Yahova en nallidayan (vanchipaattu)"),
+    (4527, "Yahova nissi (3) ennarthu paaduvin", "Yahova nissi ennarthu paaduvin"),
+    (4551, "Yahovayin koodaram - Psalm 15", "Yahovayin koodaram"),
+    (4635, "Yeshu mahonnathane (2) vegam", "Yeshu mahonnathane vegam"),
+    (4864, "Yeshuvin pinpe pokanu (I have decided) 1", "Yeshuvin pinpe pokanu (I have decided)"),
+];
+
+fn fix_titles(conn: &Connection) -> rusqlite::Result<()> {
+    let mut st = conn.prepare("UPDATE songs SET title=?3 WHERE id=?1 AND title=?2")?;
+    for (id, old, new) in TITLE_FIXES {
+        st.execute(params![id, old, new])?;
+    }
+    Ok(())
 }
 
 fn add_cloud_id(conn: &Connection) -> rusqlite::Result<()> {
@@ -328,10 +369,7 @@ pub fn update(conn: &Connection, id: i64, input: SongInput) -> Result<(), String
 }
 
 pub fn delete(conn: &Connection, id: i64) -> rusqlite::Result<()> {
-    let tx = conn.unchecked_transaction()?;
-    tx.execute("DELETE FROM book_numbers WHERE song_id=?", [id])?;
-    tx.execute("DELETE FROM songs WHERE id=?", [id])?;
-    tx.commit()
+    conn.execute("DELETE FROM songs WHERE id=?", [id]).map(|_| ())
 }
 
 /// Builds an FTS5 query: every whitespace-separated term is quoted (so user input
@@ -442,11 +480,15 @@ mod tests {
         for (id, t, l, b) in rows {
             c.execute("INSERT INTO songs(id,title,lang,body) VALUES(?,?,?,?)", params![id, t, l, b]).unwrap();
         }
-        c.execute("INSERT INTO book_numbers VALUES('VerseView','12',4)", []).unwrap();
+        c.execute("INSERT INTO book_numbers VALUES('VerseView','12',4)", []).unwrap(); // a library from before v5
         migrate(&c).unwrap();
         // Only possible because the migration relaxed the ('ml','en') language CHECK.
         c.execute("UPDATE songs SET lang='ta' WHERE id=3", []).unwrap();
         c
+    }
+
+    fn has_table(c: &Connection, name: &str) -> bool {
+        c.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", [name], |r| r.get::<_, i64>(0)).unwrap() > 0
     }
 
     fn ids(c: &Connection, q: &str) -> Vec<i64> {
@@ -473,12 +515,9 @@ mod tests {
         assert_eq!(ids(&c, "ഒന്നാം"), Vec::<i64>::new()); // old lyrics are gone from the index
         assert_eq!(ids(&c, "മാറ്റം"), vec![id]);
 
-        c.execute("INSERT INTO book_numbers VALUES('VerseView','99',?)", [id]).unwrap();
         delete(&c, id).unwrap();
         assert!(ids(&c, "മാറ്റം").is_empty());
         assert!(get(&c, id).is_err());
-        let left: i64 = c.query_row("SELECT count(*) FROM book_numbers WHERE song_id=?", [id], |r| r.get(0)).unwrap();
-        assert_eq!(left, 0);
     }
 
     #[test]
@@ -518,8 +557,8 @@ mod tests {
         let id = create(&c, input("தமிழ் பாடல்", "ta", "ஆண்டவர் நல்லவர்")).unwrap();
         assert_eq!(ids(&c, "ஆண்டவர்"), vec![3, id]);
         let n: i64 = c.query_row("SELECT count(*) FROM songs", [], |r| r.get(0)).unwrap();
-        let books: i64 = c.query_row("SELECT count(*) FROM book_numbers", [], |r| r.get(0)).unwrap();
-        assert_eq!((n, books), (5, 1));
+        assert_eq!(n, 5);
+        assert!(!has_table(&c, "book_numbers"), "the unused songbook numbers are dropped");
         let v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
         assert_eq!(v, SCHEMA_VERSION);
     }
@@ -558,9 +597,8 @@ mod tests {
     }
 
     #[test]
-    fn songbook_numbers_are_not_searched_and_lang_filter_works() {
+    fn the_language_filter_works() {
         let c = fixture();
-        assert!(ids(&c, "12").is_empty()); // the number is stored but not a search term
         assert!(search(&c, "grace", Some("ml"), 10).unwrap().is_empty());
         assert_eq!(search(&c, "grace", Some("en"), 10).unwrap()[0].title, "Amazing Grace");
     }
@@ -694,6 +732,22 @@ mod tests {
     }
 
     #[test]
+    fn title_fixes_rename_only_songs_that_still_have_the_old_title() {
+        let c = fixture();
+        let (id, old, new) = TITLE_FIXES[0];
+        let other = TITLE_FIXES[1];
+        c.execute_batch("PRAGMA user_version = 4").unwrap();
+        c.execute("INSERT INTO songs(id,title,lang,body) VALUES(?,?,'ml','x')", params![id, old]).unwrap();
+        c.execute("INSERT INTO songs(id,title,lang,body) VALUES(?,?,'ml','x')", params![other.0, "My own name"]).unwrap();
+        migrate(&c).unwrap();
+        let title = |i: i64| c.query_row("SELECT title FROM songs WHERE id=?", [i], |r| r.get::<_, String>(0)).unwrap();
+        assert_eq!((title(id).as_str(), title(other.0).as_str()), (new, "My own name"));
+        assert_eq!(ids(&c, new.split(' ').next().unwrap()).contains(&id), true); // the search index follows the new title
+        migrate(&c).unwrap(); // running again changes nothing
+        assert_eq!(title(id), new);
+    }
+
+    #[test]
     fn an_online_song_is_added_once_and_recognised_afterwards() {
         let c = fixture();
         let song = || input("ഓൺലൈൻ ഗാനം", "ml", "ആദ്യ വരി\nരണ്ടാം വരി");
@@ -721,9 +775,11 @@ mod tests {
         std::fs::copy(&p, &tmp).unwrap();
         let c = Connection::open(&tmp).unwrap();
         let count = |t: &str| -> i64 { c.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0)).unwrap() };
-        let before = (count("songs"), count("book_numbers"));
+        let before = count("songs");
         migrate(&c).unwrap();
-        assert_eq!((count("songs"), count("book_numbers")), before, "migration lost rows");
+        assert_eq!(count("songs"), before, "migration lost rows");
+        let gone: i64 = c.query_row("SELECT count(*) FROM sqlite_master WHERE name LIKE '%book_numbers%'", [], |r| r.get(0)).unwrap();
+        assert_eq!(gone, 0, "book_numbers and its indexes are dropped");
         let word = search(&c, "ദൈവം", Some("ml"), 5000).unwrap().len();
         let like: i64 = c
             .query_row("SELECT count(*) FROM songs WHERE lang='ml' AND (title LIKE '%ദൈവം%' OR body LIKE '%ദൈവം%')", [], |r| r.get(0))

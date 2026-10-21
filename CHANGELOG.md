@@ -4,6 +4,12 @@ All notable changes to WorshipBeam are listed here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Search online in the Songs tab finds a song in the WorshipBeam catalog and adds a copy to your library. The copy works offline and can be edited like any other song.
+
 ## [0.1.3] - 2026-10-20
 
 ### Added
