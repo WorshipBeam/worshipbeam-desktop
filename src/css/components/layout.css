@@ -153,7 +153,8 @@
 .row.run-item.missing .grow { color: var(--live); }
 .row.run-item.is-live { box-shadow: inset 2px 0 0 var(--live); }
 .picker-list { position: relative; height: 300px; margin-top: 4px; border: 1px solid var(--border); border-radius: var(--radius); }
-.picker-list .listbox { position: absolute; inset: 0; height: auto; max-height: none; border: 0; }
+/* The extra selector outranks `.modal-body .listbox` (max-height, border), so the list fills its box. */
+.picker-list .listbox, .modal-body .picker-list .listbox { position: absolute; inset: 0; height: auto; max-height: none; border: 0; }
 .passage-status { min-height: 20px; margin: -2px 0 8px; color: var(--text-dim); }
 .passage-status strong { color: var(--text); }
 .field-row.two { grid-template-columns: 2fr 1fr; }
