@@ -1,4 +1,6 @@
 import * as api from './api.js';
+import { openModal } from './components/modal.js';
+import { el } from './components/form.js';
 
 export const mediaUrl = (m) => api.convertFileSrc(m.path);
 // Thumbnail for lists; an image can stand in for its own thumbnail, a video cannot.
@@ -80,35 +82,73 @@ async function audioCheck(url) {
   }
 }
 
-// Imports files by path. Returns the items that worked; problems and notes go to `onNote` as text.
+// A popup with a progress bar while files are imported (a video can take a while). It appears only if the import
+// is not quick, and keeps Escape and clicks from closing it.
+function openProgress(total) {
+  const text = el('div', 'confirm-text');
+  const bar = el('div', 'progress');
+  const fill = el('div', 'progress-fill');
+  bar.append(fill);
+  let close = null;
+  const timer = setTimeout(() => {
+    close = openModal({
+      title: 'Importing media',
+      canClose: () => false,
+      build(body) { body.append(text, bar); },
+      actions: [],
+    });
+  }, 250);
+  return {
+    update(n, name) {
+      text.textContent = total > 1 ? `Importing ${n} of ${total}: ${name}` : `Importing ${name}`;
+      fill.style.transform = `scaleX(${n / total})`;
+    },
+    done() {
+      clearTimeout(timer);
+      close?.();
+    },
+  };
+}
+
+const baseName = (path) => path.split(/[\\/]/).pop();
+
+// Imports files by path, one at a time so the progress popup can say which one. Returns the items that worked;
+// problems and notes go to `onNote` as text.
 export async function importFromPaths(paths, store, onNote) {
   const done = [];
-  for (const outcome of await api.importMediaPaths(paths)) {
-    if (outcome.error) { onNote(outcome.error); continue; }
-    const item = outcome.item;
-    if (outcome.duplicate) { // already in the library: select it, but do not process or delete it
-      onNote(`"${item.name}" is already in the library.`);
-      done.push(item);
-      continue;
-    }
-    try {
-      const url = api.convertFileSrc(item.path);
-      if (item.kind === 'audio') {
-        await withTimeout(audioCheck(url)); // no thumbnail for audio
-      } else {
-        const blob = await withTimeout(item.kind === 'video' ? videoThumb(url) : imageThumb(url));
-        await api.saveMediaThumb(item.id, new Uint8Array(await blob.arrayBuffer()));
+  const progress = openProgress(paths.length);
+  try {
+    for (const [n, path] of paths.entries()) {
+      progress.update(n + 1, baseName(path));
+      const [outcome] = await api.importMediaPaths([path]);
+      if (outcome.error) { onNote(outcome.error); continue; }
+      const item = outcome.item;
+      if (outcome.duplicate) { // already in the library: select it, but do not process or delete it
+        onNote(`"${item.name}" is already in the library.`);
+        done.push(item);
+        continue;
       }
-      done.push(item);
-      if (item.kind === 'video' && item.bytes > LARGE_VIDEO) onNote(`"${item.name}" is large (${formatBytes(item.bytes)}). Smaller videos play more smoothly.`);
-    } catch {
-      await api.deleteMedia(item.id);
-      onNote(item.kind === 'video'
-        ? `"${item.name}" cannot be played by this app. Try an H.264 MP4 video.`
-        : item.kind === 'audio'
-          ? `"${item.name}" cannot be played by this app. Try an MP3 or M4A file.`
-          : `"${item.name}" is not an image this app can read.`);
+      try {
+        const url = api.convertFileSrc(item.path);
+        if (item.kind === 'audio') {
+          await withTimeout(audioCheck(url)); // no thumbnail for audio
+        } else {
+          const blob = await withTimeout(item.kind === 'video' ? videoThumb(url) : imageThumb(url));
+          await api.saveMediaThumb(item.id, new Uint8Array(await blob.arrayBuffer()));
+        }
+        done.push(item);
+        if (item.kind === 'video' && item.bytes > LARGE_VIDEO) onNote(`"${item.name}" is large (${formatBytes(item.bytes)}). Smaller videos play more smoothly.`);
+      } catch {
+        await api.deleteMedia(item.id);
+        onNote(item.kind === 'video'
+          ? `"${item.name}" cannot be played by this app. Try an H.264 MP4 video.`
+          : item.kind === 'audio'
+            ? `"${item.name}" cannot be played by this app. Try an MP3 or M4A file.`
+            : `"${item.name}" is not an image this app can read.`);
+      }
     }
+  } finally {
+    progress.done();
   }
   await loadMedia(store);
   return done;

@@ -227,4 +227,7 @@
 .btn-present { display: inline-flex; align-items: center; gap: 6px; }
 .btn-present .ico { width: 11px; height: 11px; fill: currentColor; flex: none; }
 .btn-present .ico-stop, .btn-present[aria-pressed="true"] .ico-play { display: none; }
+
+.progress { height: 6px; margin-top: 10px; border-radius: 3px; background: var(--panel-alt); overflow: hidden; }
+.progress-fill { height: 100%; width: 100%; transform-origin: left; transform: scaleX(0); background: var(--sel-strong); transition: transform 120ms; }
 .btn-present[aria-pressed="true"] .ico-stop { display: block; }
