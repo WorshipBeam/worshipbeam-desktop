@@ -52,7 +52,7 @@ const store = createStore({
   outputOpen: false,
   update: null,      // a newer version of the app on worshipbeam.com, if one was found
   serviceTimer: loadServiceTimer(), // the countdown or stopwatch shown by stage themes
-  display: loadDisplay(),  // output look: colours, font, transliteration, transition
+  display: loadDisplay(),  // output look: colors, font, transliteration, transition
   media: {},             // library images by id
   mediaList: [],         // library images, most recently used first
   themes: {},            // themes by id
@@ -172,7 +172,7 @@ initFileDrop(); // register the file-drop listeners once
 // Which song markings the display settings hide, and whether a Bible reference names its version.
 const hiddenMarks = (d) => ({ numbers: d.hideNumbers === 'hide', repeats: d.hideRepeats === 'hide', version: d.showVersion !== 'hide' });
 
-// What Clear leaves: no picture or video, only a plain colour.
+// What Clear leaves: no picture or video, only a plain color.
 const plainBackground = (display) => ({ kind: 'color', color: display.bgMode === 'color' ? display.bg : '#000000', text: null });
 
 function outputState() {

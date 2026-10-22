@@ -1,7 +1,7 @@
-export const FG_PRESETS = [['#ffffff', 'White'], ['#ffe066', 'Yellow'], ['#d0d0d0', 'Light grey'], ['#111111', 'Near black'], ['#000000', 'Black']];
+export const FG_PRESETS = [['#ffffff', 'White'], ['#ffe066', 'Yellow'], ['#d0d0d0', 'Light gray'], ['#111111', 'Near black'], ['#000000', 'Black']];
 export const BG_PRESETS = [['#000000', 'Black'], ['#0b1d3a', 'Navy'], ['#0f2a1a', 'Forest'], ['#ffffff', 'White'], ['#00b140', 'Chroma green'], ['#0047bb', 'Chroma blue']];
 
-// Colour picker made of preset swatches plus a hex field (no native colour input).
+// Color picker made of preset swatches plus a hex field (no native color input).
 export function colorControl(presets, label, get, set) {
   const wrap = document.createElement('div');
   wrap.className = 'color-control';

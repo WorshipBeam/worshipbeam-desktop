@@ -313,7 +313,7 @@ export async function openTextDialog({ item = null, defaultLang = 'en', onSave }
       bodyEl.append(
         row,
         field('Text', 'slide-body', body),
-        el('div', 'form-hint', 'A blank line starts a new slide. Start a slide with #Heading to give it a coloured label.'),
+        el('div', 'form-hint', 'A blank line starts a new slide. Start a slide with #Heading to give it a colored label.'),
         error,
       );
       bodyEl.addEventListener('keydown', (e) => {

@@ -28,7 +28,7 @@
 .settings { padding: 8px 10px; border-bottom: 1px solid var(--border); }
 .setting-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: start; gap: 8px; min-height: 32px; }
 /* A little room between one control and the next. The label lines up with the first line of its control, so a
-   control that wraps onto several lines (colours) does not leave its label floating in the middle. */
+   control that wraps onto several lines (colors) does not leave its label floating in the middle. */
 .setting-row + .setting-row { margin-top: 5px; }
 .setting-row + .form-hint, .form-hint + .setting-row { margin-top: 5px; }
 .setting-label { color: var(--text-dim); padding-top: 5px; }

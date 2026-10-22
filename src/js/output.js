@@ -47,14 +47,14 @@ if (tauri) {
   const stage = createStage(stageEl, content, document.body, {});
   // Picture and video addresses point at files on the computer (asset://); the server hands the same files out here.
   const FILE = /^(?:asset:\/\/localhost|http:\/\/asset\.localhost)\/(.+)$/;
-  const localise = (v) => {
+  const localize = (v) => {
     if (typeof v === 'string') return v.replace(FILE, '/file?p=$1');
-    if (Array.isArray(v)) return v.map(localise);
-    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, localise(x)]));
+    if (Array.isArray(v)) return v.map(localize);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, localize(x)]));
     return v;
   };
   // EventSource reconnects by itself when the app restarts the server.
   const source = new EventSource('/events');
-  source.onmessage = (e) => stage.render(localise(JSON.parse(e.data)), { animate: true });
+  source.onmessage = (e) => stage.render(localize(JSON.parse(e.data)), { animate: true });
   new ResizeObserver(() => stage.refit()).observe(stageEl);
 }

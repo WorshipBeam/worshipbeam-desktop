@@ -250,16 +250,16 @@ export function createScreens({ store, outputStateFor }) {
       render();
     })));
 
-    const bgRow = row('Background', pick('Background', [['follow', 'Follow the live background'], ['color', 'Plain colour'], ...(byAddress ? [['transparent', 'See-through']] : [])], c.bgMode, (v) => {
+    const bgRow = row('Background', pick('Background', [['follow', 'Follow the live background'], ['color', 'Plain color'], ...(byAddress ? [['transparent', 'See-through']] : [])], c.bgMode, (v) => {
       patch(key, { bgMode: v });
       pushAll();
       render();
     }));
     box.append(bgRow);
     if (c.bgMode === 'color') {
-      const cc = colorControl(BG_PRESETS, 'Screen background colour', () => cfg(key).bgColor, (hex) => { patch(key, { bgColor: hex }); cc.sync(); pushAll(); });
+      const cc = colorControl(BG_PRESETS, 'Screen background color', () => cfg(key).bgColor, (hex) => { patch(key, { bgColor: hex }); cc.sync(); pushAll(); });
       cc.sync();
-      box.append(row('Colour', cc.el));
+      box.append(row('Color', cc.el));
     }
 
     box.append(row('Shows', pick('What this screen shows', [['live', 'The live slide'], ['info', 'Clock, timer and info only']], c.shows, (v) => {

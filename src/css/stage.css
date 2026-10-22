@@ -1,7 +1,7 @@
 /* Shared by the output window and the control window's scaled preview. */
 .stage { display: flex; overflow: hidden; transition: opacity 120ms; }
 .stage.hidden { opacity: 0; }
-/* margin:auto centres without clipping the start edge when content overflows. */
+/* margin:auto centers without clipping the start edge when content overflows. */
 .stage .content { width: 100%; display: flex; }
 /* The theme's layers: groups and text layers are flex boxes; the members of a group flow inside it. */
 .layer-host { position: absolute; inset: 0; z-index: 2; pointer-events: none; }

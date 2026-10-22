@@ -53,7 +53,7 @@ function renderSlide(container, slide, lang, translitMode, showChords) {
   renderLines(container, latin, { preview: true });
 }
 
-// Coloured pill for a stanza label ("Verse 1", "Chorus" ...). Colour comes from the label's type.
+// Colored pill for a stanza label ("Verse 1", "Chorus" ...). Color comes from the label's type.
 export function tagKind(label) {
   const l = label.toLowerCase();
   if (l.startsWith('verse')) return 'verse';
@@ -78,7 +78,7 @@ export function fromSongSlide(slide, lang) {
   };
 }
 
-// Fills a list row for a slide: coloured tag (or position number), hotkey hint, and the content.
+// Fills a list row for a slide: colored tag (or position number), hotkey hint, and the content.
 export function renderSlideRow(row, slide, index, display, showChords) {
   // Bible verses use the same row layout as the Bible tab: verse number, then one column per version.
   if (slide.verse != null) {

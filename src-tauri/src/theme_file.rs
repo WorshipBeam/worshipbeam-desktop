@@ -141,7 +141,7 @@ mod tests {
     #[test]
     fn an_invalid_theme_inside_a_file_is_refused() {
         let bad = Theme { color: "nope".into(), ..Theme::default() };
-        assert_eq!(unpack(&pack("T", &bad, &[]).unwrap()).err().unwrap(), "Choose a valid text colour.");
+        assert_eq!(unpack(&pack("T", &bad, &[]).unwrap()).err().unwrap(), "Choose a valid text color.");
     }
 
     #[test]

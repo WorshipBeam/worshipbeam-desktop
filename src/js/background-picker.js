@@ -13,7 +13,7 @@ const DIMS = [[0, 'None'], [20, '20%'], [40, '40%'], [60, '60%'], [80, '80%']];
 const FITS = [['cover', 'Fill the screen (crop)'], ['contain', 'Fit inside (no crop)'], ['stretch', 'Stretch']];
 const FIT_CSS = { cover: 'cover', contain: 'contain', stretch: 'fill' };
 
-// Choose a background: inherit (only when `inheritLabel` is given), a colour, or an image from the library.
+// Choose a background: inherit (only when `inheritLabel` is given), a color, or an image from the library.
 // current: { mode, color, media_id, dim }. onPick receives the same shape.
 export function openBackgroundPicker({ store, title = 'Background', current, inheritLabel = null, onPick }) {
   let mode = current.mode === 'inherit' && !inheritLabel ? 'color' : current.mode;
@@ -21,7 +21,7 @@ export function openBackgroundPicker({ store, title = 'Background', current, inh
   let mediaId = current.media_id ?? null;
   let dim = current.dim ?? 0;
   let fit = current.fit ?? 'cover';
-  const text = current.text ?? null; // kept as it is: the text colour is changed in the right pane, so there is one place for it
+  const text = current.text ?? null; // kept as it is: the text color is changed in the right pane, so there is one place for it
   const error = errorLine();
 
   // ----- live preview of the choice -----
@@ -39,7 +39,7 @@ export function openBackgroundPicker({ store, title = 'Background', current, inh
     previewDim.hidden = previewImg.hidden;
     previewNote.hidden = mode !== 'inherit';
     previewSample.hidden = mode === 'inherit';
-    previewSample.style.color = text ?? resolveTheme(null, store).color; // how the current text colour reads on this background
+    previewSample.style.color = text ?? resolveTheme(null, store).color; // how the current text color reads on this background
     previewNote.textContent = inheritLabel ?? '';
     preview.style.background = mode === 'media' ? '#000000' : mode === 'color' ? color : 'transparent';
     if (!previewImg.hidden) {
@@ -54,7 +54,7 @@ export function openBackgroundPicker({ store, title = 'Background', current, inh
   tabs.setAttribute('role', 'tablist');
   const panels = {};
   const tabButtons = {};
-  const modes = [...(inheritLabel ? [['inherit', inheritLabel]] : []), ['color', 'Colour'], ['media', 'Image / video']];
+  const modes = [...(inheritLabel ? [['inherit', inheritLabel]] : []), ['color', 'Color'], ['media', 'Image / video']];
   for (const [m, label] of modes) {
     const b = button(label, 'tab', () => setMode(m));
     b.setAttribute('role', 'tab');
@@ -75,7 +75,7 @@ export function openBackgroundPicker({ store, title = 'Background', current, inh
     panels.inherit = el('div', 'form-hint', 'Uses the background of the item above, then the event\'s own background, then the default.');
   }
 
-  const colors = colorControl(BG_PRESETS, 'Background colour', () => color, (hex) => { color = hex; colors.sync(); showPreview(); });
+  const colors = colorControl(BG_PRESETS, 'Background color', () => color, (hex) => { color = hex; colors.sync(); showPreview(); });
   panels.color = el('div', 'bg-panel');
   panels.color.append(colors.el);
   colors.sync();

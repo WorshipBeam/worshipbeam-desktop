@@ -73,11 +73,11 @@ pub struct Layer {
     pub shrink: bool,
     /// Inside a group: text size as a percentage of the group's text size.
     pub scale: i64,
-    // The colour of a shape (a box is a rectangle layer). Text layers and groups have no fill.
+    // The color of a shape (a box is a rectangle layer). Text layers and groups have no fill.
     /// "none", "solid" or "gradient".
     pub fill_mode: String,
     pub fill: String,
-    /// The second colour of a gradient.
+    /// The second color of a gradient.
     pub fill2: String,
     /// Gradient direction in degrees (0 is upward, 90 to the right, 180 downward).
     pub angle: i64,
@@ -182,7 +182,7 @@ pub struct Background {
     /// "inherit", "color", "gradient" or "image".
     pub mode: String,
     pub color: String,
-    /// The second colour of a gradient.
+    /// The second color of a gradient.
     pub color2: String,
     /// Gradient direction in degrees (0 is upward, 90 to the right, 180 downward).
     pub angle: i64,
@@ -206,8 +206,8 @@ impl Background {
 
     fn validate(&mut self) -> Result<(), String> {
         one_of(&self.mode, &["inherit", "color", "gradient", "image"], "background")?;
-        self.color = hex(&self.color).ok_or("Choose a valid background colour.")?;
-        self.color2 = hex(&self.color2).ok_or("Choose a valid background colour.")?;
+        self.color = hex(&self.color).ok_or("Choose a valid background color.")?;
+        self.color2 = hex(&self.color2).ok_or("Choose a valid background color.")?;
         within(self.angle as f64, 0.0, 360.0, "Gradient angle")?;
         one_of(&self.fit, &["cover", "contain", "stretch"], "fit option")?;
         within(self.dim as f64, 0.0, 80.0, "Dimming")
@@ -280,7 +280,7 @@ fn check_area(a: &Area, what: &str) -> Result<(), String> {
 
 fn optional_hex(c: Option<String>, what: &str) -> Result<Option<String>, String> {
     match c.filter(|c| !c.trim().is_empty()) {
-        Some(c) => hex(&c).map(Some).ok_or_else(|| format!("Choose a valid {what} colour.")),
+        Some(c) => hex(&c).map(Some).ok_or_else(|| format!("Choose a valid {what} color.")),
         None => Ok(None),
     }
 }
@@ -340,8 +340,8 @@ impl Layer {
         within(self.size, 1.0, 40.0, "Text size")?;
         within(self.scale as f64, 20.0, 200.0, "Text size")?;
         one_of(&self.fill_mode, &["none", "solid", "gradient"], "fill")?;
-        self.fill = hex(&self.fill).ok_or("Choose a valid fill colour.")?;
-        self.fill2 = hex(&self.fill2).ok_or("Choose a valid fill colour.")?;
+        self.fill = hex(&self.fill).ok_or("Choose a valid fill color.")?;
+        self.fill2 = hex(&self.fill2).ok_or("Choose a valid fill color.")?;
         within(self.angle as f64, 0.0, 360.0, "Gradient angle")?;
         within(self.fill_opacity as f64, 0.0, 100.0, "Fill opacity")?;
         within(self.radius as f64, 0.0, 200.0, "Corner radius")?;
@@ -390,10 +390,10 @@ impl Layer {
 }
 
 impl Theme {
-    /// Checks every value and returns the theme with colours normalized.
+    /// Checks every value and returns the theme with colors normalized.
     pub fn validate(mut self) -> Result<Theme, String> {
         check_style(Some(&self.font), Some(self.weight), Some(&self.align), None, Some(&self.shadow))?;
-        self.color = hex(&self.color).ok_or("Choose a valid text colour.")?;
+        self.color = hex(&self.color).ok_or("Choose a valid text color.")?;
         within(self.line_height, 1.0, 2.5, "Line spacing")?;
         one_of(&self.transition, &["none", "fade", "slide", "slideleft", "slideright", "zoom"], "transition")?;
         within(self.transition_ms as f64, 0.0, 3000.0, "Transition speed")?;
@@ -701,7 +701,7 @@ mod tests {
     fn theme_values_are_validated_and_normalized() {
         let ok = Theme { color: "#FFE066".into(), ..Theme::default() }.validate().unwrap();
         assert_eq!(ok.color, "#ffe066");
-        assert_eq!(err(Theme { color: "white".into(), ..Theme::default() }), "Choose a valid text colour.");
+        assert_eq!(err(Theme { color: "white".into(), ..Theme::default() }), "Choose a valid text color.");
         assert_eq!(err(Theme { align: "justify".into(), ..Theme::default() }), "Unknown alignment.");
         assert_eq!(err(Theme { weight: 600, ..Theme::default() }), "Unknown font weight.");
         // A font is "sans" or the name of an installed font.
@@ -715,7 +715,7 @@ mod tests {
         assert_eq!(err(Theme { line_height: 3.0, ..Theme::default() }), "Line spacing must be between 1 and 2.5.");
         assert_eq!(err(Theme { transition: "spin".into(), ..Theme::default() }), "Unknown transition.");
         let bg = |b: Background| Theme { background: b, ..Theme::default() };
-        assert_eq!(err(bg(Background { color: "green".into(), ..Background::default() })), "Choose a valid background colour.");
+        assert_eq!(err(bg(Background { color: "green".into(), ..Background::default() })), "Choose a valid background color.");
         assert_eq!(err(bg(Background { mode: "video".into(), ..Background::default() })), "Unknown background.");
         assert_eq!(err(bg(Background { dim: 90, ..Background::default() })), "Dimming must be between 0 and 80.");
         assert_eq!(err(bg(Background { fit: "wide".into(), ..Background::default() })), "Unknown fit option.");
@@ -745,7 +745,7 @@ mod tests {
         assert_eq!(one(Layer { opacity: 150, ..layer("a", "shape") }), "Opacity must be between 0 and 100.");
         assert_eq!(one(Layer { shape: "star".into(), ..layer("a", "shape") }), "Unknown shape.");
         assert_eq!(one(Layer { fill_mode: "pattern".into(), ..layer("a", "shape") }), "Unknown fill.");
-        assert_eq!(one(Layer { fill2: "blue".into(), ..layer("a", "shape") }), "Choose a valid fill colour.");
+        assert_eq!(one(Layer { fill2: "blue".into(), ..layer("a", "shape") }), "Choose a valid fill color.");
         assert_eq!(one(Layer { angle: 400, ..layer("a", "shape") }), "Gradient angle must be between 0 and 360.");
         assert_eq!(one(Layer { border_style: "dotted".into(), ..layer("a", "shape") }), "Unknown border style.");
         assert_eq!(one(Layer { rotation: 200, ..layer("a", "shape") }), "Rotation must be between -180 and 180.");
@@ -753,7 +753,7 @@ mod tests {
         assert_eq!(one(Layer { text: "x".repeat(501), ..layer("a", "text") }), "Layer text is limited to 500 characters.");
         assert_eq!(one(Layer { name: "n".repeat(41), ..layer("a", "text") }), "A layer name is limited to 40 characters.");
         assert_eq!(one(Layer { weight: Some(600), ..layer("a", "lyrics") }), "Unknown font weight.");
-        assert_eq!(one(Layer { color: Some("red".into()), ..layer("a", "lyrics") }), "Choose a valid text colour.");
+        assert_eq!(one(Layer { color: Some("red".into()), ..layer("a", "lyrics") }), "Choose a valid text color.");
         assert_eq!(one(Layer { size: 60.0, ..layer("a", "text") }), "Text size must be between 1 and 40.");
         assert_eq!(one(Layer { size_mode: "huge".into(), ..layer("a", "text") }), "Unknown size option.");
         assert_eq!(one(Layer { clock_format: "13h".into(), ..layer("a", "clock") }), "Unknown clock format.");

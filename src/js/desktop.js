@@ -1,6 +1,6 @@
 import { getPref, setPref, removePref } from './prefs.js';
 
-// Removes the "website" behaviours: context menu, zoom, file-drop navigation, drag ghosts.
+// Removes the "website" behaviors: context menu, zoom, file-drop navigation, drag ghosts.
 export function initDesktopFeel() {
   const editable = (t) => t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement;
   document.addEventListener('contextmenu', (e) => { if (!editable(e.target)) e.preventDefault(); });

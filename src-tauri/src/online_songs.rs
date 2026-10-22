@@ -235,7 +235,7 @@ mod tests {
     }
 
     #[test]
-    fn text_from_the_network_is_normalised_and_oversized_songs_are_dropped() {
+    fn text_from_the_network_is_normalized_and_oversized_songs_are_dropped() {
         // NFC: the Tamil vowel signs sent separately become the single composed letter.
         assert_eq!(tidy("\u{b95}\u{bc6}\u{bbe}", false), "\u{b95}\u{bca}");
         let huge = format!(r#"{{"songs":[{{"id":1,"title":"{}","lang":"ml"}}]}}"#, "a".repeat(MAX_TITLE + 1));

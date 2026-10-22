@@ -35,7 +35,7 @@ pub async fn list_monitors(app: AppHandle) -> Result<Vec<Monitor>, String> {
         .collect())
 }
 
-/// Every output screen has a window labelled `out-<n>`, plus the stream window `out-stream`
+/// Every output screen has a window labeled `out-<n>`, plus the stream window `out-stream`
 /// (the screen manager decides which of them present).
 const STREAM_LABEL: &str = "out-stream";
 

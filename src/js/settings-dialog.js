@@ -21,7 +21,7 @@ function resetSection(store, themeSelect) {
   const status = el('div', 'form-hint');
   const THEMES = 'All themes go back to the originals (Default, Boxed, Lower third, Lower third on green screen, Side panel). Custom themes and your edits are deleted, and events and run-sheet items that used a theme go back to the default theme.';
   const SETTINGS = 'The default background, the background fade, the fonts by language, Live on select, the Chords toggle, light or dark mode, pane sizes, the languages you added, and which event was used last.';
-  const KEPT = 'Songs, the Bible, events and run sheets, and imported media are never touched. Each item\'s own background, text colour and transition stay as they are.';
+  const KEPT = 'Songs, the Bible, events and run sheets, and imported media are never touched. Each item\'s own background, text color and transition stay as they are.';
 
   function entry(title, text, label, run, steps) {
     const wrap = el('div', 'reset-row');
@@ -166,14 +166,14 @@ function updatesSection(store) {
 }
 
 function pageGeneral(store) {
-  const theme = createSelect({ label: 'Colour mode', onChange: setThemePref });
+  const theme = createSelect({ label: 'Color mode', onChange: setThemePref });
   theme.setOptions([
     { value: 'system', label: 'Match system' },
     { value: 'light', label: 'Light' },
     { value: 'dark', label: 'Dark' },
   ]);
   theme.setValue(getThemePref());
-  return { select: theme, nodes: [el('div', 'form-section', 'Appearance'), settingRow('Colour mode', theme.el), el('div', 'hint', 'How the control window looks. The output screens use their theme.'), ...updatesSection(store)] };
+  return { select: theme, nodes: [el('div', 'form-section', 'Appearance'), settingRow('Color mode', theme.el), el('div', 'hint', 'How the control window looks. The output screens use their theme.'), ...updatesSection(store)] };
 }
 
 function pageOutput(store) {

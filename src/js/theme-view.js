@@ -409,7 +409,7 @@ export function createThemeView({ store }) {
 
   const yesNo = (label, getObj, key, rebuild = false) => choice(label, getObj, key, [[false, 'No'], [true, 'Yes']], { rebuild });
 
-  function colour(label, getObj, key, presets, optional = null) {
+  function color(label, getObj, key, presets, optional = null) {
     const cc = colorControl(presets, label, () => getObj()[key], (hex) => { getObj()[key] = hex; cc.sync(); changed(); });
     const wrap = el('div', 'color-optional');
     if (optional) {
@@ -757,8 +757,8 @@ export function createThemeView({ store }) {
       row('Font', fontControl('Font', L, 'font', { inherit: true })),
       hint('Text in a language that has its own font under Settings → Fonts uses that font instead.'),
       row('Weight', choice('Weight', L, 'weight', [[400, 'Regular'], [500, 'Medium'], [700, 'Bold']], { numeric: true, nullable: true })),
-      row('Colour', colour('Text colour', L, 'color', FG_PRESETS, 'Same as theme')),
-      row('Align', choice('Alignment', L, 'align', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']], { nullable: true })),
+      row('Color', color('Text color', L, 'color', FG_PRESETS, 'Same as theme')),
+      row('Align', choice('Alignment', L, 'align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right']], { nullable: true })),
       row('Vertical', choice('Vertical position', L, 'valign', [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']], { nullable: true })),
       row('Shadow', choice('Text shadow', L, 'shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']], { nullable: true })),
       row('Line spacing', choice('Line spacing', L, 'line_height', [[1.2, 'Tight'], [1.5, 'Normal'], [1.75, 'Loose'], [2, 'Very loose']], { numeric: true, nullable: true })),
@@ -794,12 +794,12 @@ export function createThemeView({ store }) {
   function boxRows(L, { shape = false } = {}) {
     const mode = L().fill_mode;
     const rows = [
-      row('Fill', choice('Fill', L, 'fill_mode', [['none', 'None'], ['solid', 'Solid colour'], ['gradient', 'Gradient']], { rebuild: true })),
+      row('Fill', choice('Fill', L, 'fill_mode', [['none', 'None'], ['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true })),
     ];
     if (mode !== 'none') {
-      rows.push(row(mode === 'gradient' ? 'Colour 1' : 'Colour', colour('Fill colour', L, 'fill', BG_PRESETS)));
+      rows.push(row(mode === 'gradient' ? 'Color 1' : 'Color', color('Fill color', L, 'fill', BG_PRESETS)));
       if (mode === 'gradient') {
-        rows.push(row('Colour 2', colour('Second fill colour', L, 'fill2', BG_PRESETS)));
+        rows.push(row('Color 2', color('Second fill color', L, 'fill2', BG_PRESETS)));
         rows.push(row('Direction', num(L, 'angle', { min: 0, max: 360, step: 5, unit: '°' }).el));
         rows.push(row('', angleButtons(L)));
       }
@@ -808,7 +808,7 @@ export function createThemeView({ store }) {
     if (!shape || L().shape === 'rectangle') rows.push(row('Corner radius', num(L, 'radius', { min: 0, max: 200, step: 2, unit: 'px' }).el));
     rows.push(
       row('Border', num(L, 'border_width', { min: 0, max: 20, unit: 'px' }).el),
-      row('Border colour', colour('Border colour', L, 'border_color', FG_PRESETS, 'None')),
+      row('Border color', color('Border color', L, 'border_color', FG_PRESETS, 'None')),
       row('Border style', choice('Border style', L, 'border_style', [['solid', 'Solid'], ['dashed', 'Dashed']])),
       row('Shadow', choice('Box shadow', L, 'box_shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']])),
     );
@@ -822,7 +822,7 @@ export function createThemeView({ store }) {
     const half = (v) => Math.round(((100 - v) / 2) * 100) / 100;
     align.append(
       button('Left', put(() => ({ x: 0 }))),
-      button('Centre', put((l) => ({ x: half(l.w) }))),
+      button('Center', put((l) => ({ x: half(l.w) }))),
       button('Right', put((l) => ({ x: Math.round((100 - l.w) * 100) / 100 }))),
       button('Top', put(() => ({ y: 0 }))),
       button('Middle', put((l) => ({ y: half(l.h) }))),
@@ -922,7 +922,7 @@ export function createThemeView({ store }) {
       return [
         row('Corner radius', num(L, 'radius', { min: 0, max: 200, step: 2, unit: 'px' }).el),
         row('Border', num(L, 'border_width', { min: 0, max: 20, unit: 'px' }).el),
-        row('Border colour', colour('Border colour', L, 'border_color', FG_PRESETS, 'None')),
+        row('Border color', color('Border color', L, 'border_color', FG_PRESETS, 'None')),
         row('Border style', choice('Border style', L, 'border_style', [['solid', 'Solid'], ['dashed', 'Dashed']])),
         row('Shadow', choice('Box shadow', L, 'box_shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']])),
       ];
@@ -933,7 +933,7 @@ export function createThemeView({ store }) {
     type.setOptions(Object.entries(SHAPES).map(([value, [label]]) => ({ value, label })));
     type.setValue(L().shape);
     if (stroked) {
-      // Lines and arrows are drawn in the fill colour; the border width is how thick they are.
+      // Lines and arrows are drawn in the fill color; the border width is how thick they are.
       const mode = L().fill_mode === 'none' ? 'solid' : L().fill_mode;
       if (L().fill_mode === 'none') L().fill_mode = mode;
       const rows = boxRows(L, { shape: true }).slice(0, mode === 'gradient' ? 6 : 3);
@@ -947,14 +947,14 @@ export function createThemeView({ store }) {
     const B = () => draft.background;
     const mode = B().mode;
     const rows = [
-      row('Background', choice('Background', B, 'mode', [['inherit', 'Use the event\'s background'], ['color', 'Colour'], ['gradient', 'Gradient'], ['image', 'Picture']], { rebuild: true })),
+      row('Background', choice('Background', B, 'mode', [['inherit', 'Use the event\'s background'], ['color', 'Color'], ['gradient', 'Gradient'], ['image', 'Picture']], { rebuild: true })),
     ];
     if (mode === 'inherit') return [...rows, hint('The background of the event or item shows behind this theme. Choose another option to give the theme a background of its own.')];
     if (mode === 'color' || mode === 'gradient') {
-      rows.push(row(mode === 'gradient' ? 'Colour 1' : 'Colour', colour('Background colour', B, 'color', [...BG_PRESETS, ['#00b140', 'Chroma green'], ['#0047bb', 'Chroma blue']])));
+      rows.push(row(mode === 'gradient' ? 'Color 1' : 'Color', color('Background color', B, 'color', [...BG_PRESETS, ['#00b140', 'Chroma green'], ['#0047bb', 'Chroma blue']])));
     }
     if (mode === 'gradient') {
-      rows.push(row('Colour 2', colour('Second background colour', B, 'color2', BG_PRESETS)), row('Direction', num(B, 'angle', { min: 0, max: 360, step: 5, unit: '°' }).el));
+      rows.push(row('Color 2', color('Second background color', B, 'color2', BG_PRESETS)), row('Direction', num(B, 'angle', { min: 0, max: 360, step: 5, unit: '°' }).el));
       rows.push(row('', angleButtons(B)));
     }
     if (mode === 'image') {
@@ -966,7 +966,7 @@ export function createThemeView({ store }) {
       );
       if (!B().media_id) rows.push(hint('Choose a picture from your media library. Until then the event\'s background shows.'));
     }
-    rows.push(hint('Replaces the background of the event or item. A plain green colour is for a lower third keyed over video.'));
+    rows.push(hint('Replaces the background of the event or item. A plain green color is for a lower third keyed over video.'));
     return rows;
   }
 
@@ -1011,8 +1011,8 @@ export function createThemeView({ store }) {
       hint('Every layer starts from this style. A single layer can override it.'),
       row('Font', fontControl('Font', T, 'font')),
       row('Weight', choice('Weight', T, 'weight', [[400, 'Regular'], [500, 'Medium'], [700, 'Bold']], { numeric: true })),
-      row('Colour', colour('Text colour', T, 'color', FG_PRESETS)),
-      row('Align', choice('Alignment', T, 'align', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']])),
+      row('Color', color('Text color', T, 'color', FG_PRESETS)),
+      row('Align', choice('Alignment', T, 'align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right']])),
       row('Shadow', choice('Shadow', T, 'shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']])),
       row('Line spacing', num(T, 'line_height', { min: 1, max: 2.5, step: 0.05, unit: '× text size' }).el),
       section('Slide change'),
@@ -1036,7 +1036,7 @@ export function createThemeView({ store }) {
       const r = (v) => Math.round(v * 100) / 100;
       for (const l of ls) {
         if (how === 'left') l.x = lo('x');
-        else if (how === 'centre') l.x = r((lo('x') + hi('x', 'w')) / 2 - l.w / 2);
+        else if (how === 'center') l.x = r((lo('x') + hi('x', 'w')) / 2 - l.w / 2);
         else if (how === 'right') l.x = r(hi('x', 'w') - l.w);
         else if (how === 'top') l.y = lo('y');
         else if (how === 'middle') l.y = r((lo('y') + hi('y', 'h')) / 2 - l.h / 2);
@@ -1050,7 +1050,7 @@ export function createThemeView({ store }) {
       row('Group', buttons(button('Group', () => groupLayer(id), { title: 'Put them in one new group' }), button('Ungroup', () => ungroupLayer(id)))),
       row('Show', buttons(button('Show all', setAll('visible', true)), button('Hide all', setAll('visible', false)))),
       row('Lock', buttons(button('Lock all', setAll('locked', true)), button('Unlock all', setAll('locked', false)))),
-      row('Align', buttons(...['left', 'centre', 'right', 'top', 'middle', 'bottom'].map((how) => button(how[0].toUpperCase() + how.slice(1), align(how))))),
+      row('Align', buttons(...['left', 'center', 'right', 'top', 'middle', 'bottom'].map((how) => button(how[0].toUpperCase() + how.slice(1), align(how))))),
       hint('Aligns the layers on the screen with each other.'),
       row('Copies', buttons(button('Duplicate', () => duplicateLayer(id)), button('Delete', () => removeLayer(id)))),
     ];

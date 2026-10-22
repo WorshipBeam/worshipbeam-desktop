@@ -340,7 +340,7 @@ export async function openSongEditor({ song = null, defaultLang = '', onSaved, o
     placeholder: 'More',
     onChange: (v) => { moreSel.setValue(''); addAndFocus(v); },
   });
-  moreSel.setOptions(KINDS.filter(([k]) => !['verse', 'chorus', 'bridge'].includes(k)).map(([value, label]) => ({ value, label: value === 'none' ? 'Unlabelled slide' : label })));
+  moreSel.setOptions(KINDS.filter(([k]) => !['verse', 'chorus', 'bridge'].includes(k)).map(([value, label]) => ({ value, label: value === 'none' ? 'Unlabeled slide' : label })));
   const addAndFocus = (kind) => {
     const c = addCard({ kind });
     (kind === 'custom' ? c.custom : c.lyrics).focus();

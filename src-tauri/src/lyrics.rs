@@ -282,7 +282,7 @@ pub fn transpose_key(key: &str, semitones: i32) -> String {
 }
 
 /// Splits stanzas longer than `max_lines` into several slides of nearly equal length (5 lines and a limit of 4
-/// become 3 + 2, not 4 + 1). Only the first part keeps the hotkey; the others are labelled "Verse 1 (2)".
+/// become 3 + 2, not 4 + 1). Only the first part keeps the hotkey; the others are labeled "Verse 1 (2)".
 pub fn limit_lines(slides: Vec<Slide>, max_lines: usize) -> Vec<Slide> {
     if max_lines == 0 {
         return slides;

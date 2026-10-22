@@ -5,7 +5,7 @@ import * as api from './api.js';
 import { getJson, setJson } from './prefs.js';
 
 export const DEFAULT_DISPLAY = {
-  bg: '#000000',         // background colour (when bgMode is 'color')
+  bg: '#000000',         // background color (when bgMode is 'color')
   bgMode: 'color',       // 'color' | 'media': the live / default background
   bgMedia: null,         // library image id
   bgDim: 0,              // 0-80: how much to darken an image or video
@@ -94,7 +94,7 @@ function backgroundControl(store, override = null) {
       }
       const { display, media } = store.get();
       const m = display.bgMode === 'media' ? media[display.bgMedia] : null;
-      text.textContent = m ? m.name : `Colour ${display.bg}`;
+      text.textContent = m ? m.name : `Color ${display.bg}`;
       swatch.style.backgroundColor = m ? '#000000' : display.bg;
       swatch.style.backgroundImage = m ? `url("${api.convertFileSrc(m.thumb ?? m.path)}")` : 'none';
     },
@@ -175,18 +175,18 @@ export function createDisplayPanel(store, { tab = 'songs', background = null, ba
     }]);
   }
   if (itemText) {
-    // Events tab: this row edits the selected item's text colour (it travels down the run sheet with the
-    // background), so it always matches what that item shows. It overrides the theme's text colour.
-    const cc = colorControl(FG_PRESETS, 'Item text colour', () => itemText.get(), (hex) => itemText.set(hex));
+    // Events tab: this row edits the selected item's text color (it travels down the run sheet with the
+    // background), so it always matches what that item shows. It overrides the theme's text color.
+    const cc = colorControl(FG_PRESETS, 'Item text color', () => itemText.get(), (hex) => itemText.set(hex));
     const reset = document.createElement('button');
     reset.type = 'button';
     reset.className = 'btn small';
     reset.textContent = 'Default';
-    reset.title = 'Go back to the default text colour for this item';
+    reset.title = 'Go back to the default text color for this item';
     reset.addEventListener('click', () => itemText.reset());
     cc.el.append(reset);
     const at = controls.findIndex(([label]) => label === 'Item theme') + 1;
-    controls.splice(at, 0, ['Item text colour', {
+    controls.splice(at, 0, ['Item text color', {
       el: cc.el,
       sync() {
         cc.sync();

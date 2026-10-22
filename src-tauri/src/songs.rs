@@ -753,7 +753,7 @@ mod tests {
     }
 
     #[test]
-    fn an_online_song_is_added_once_and_recognised_afterwards() {
+    fn an_online_song_is_added_once_and_recognized_afterwards() {
         let c = fixture();
         let song = || input("ഓൺലൈൻ ഗാനം", "ml", "ആദ്യ വരി\nരണ്ടാം വരി");
         let (id, added) = add_online(&c, 41, song()).unwrap();

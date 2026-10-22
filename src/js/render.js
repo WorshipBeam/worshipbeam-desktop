@@ -223,7 +223,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
 
   function setBackground(bg, display) {
     if (bg.kind === 'video' && !video && !(bg.once && playItems())) bg = { ...bg, kind: 'image', url: bg.poster };
-    // Neither the text colour nor the playback options change the layer, so they must not trigger a fade or restart the video.
+    // Neither the text color nor the playback options change the layer, so they must not trigger a fade or restart the video.
     const { text: _text, loop: _loop, autoplay: _autoplay, ...look } = bg;
     const key = JSON.stringify(look);
     if (key === bgKey) return;
@@ -474,7 +474,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       boxStyle(node, { ...l, pad: 0 }, k, H);
       if (l.shape === 'ellipse') node.style.borderRadius = '50%';
     } else {
-      // Triangles, lines and arrows are drawn as paths. Lines and arrows take their colour from the fill and
+      // Triangles, lines and arrows are drawn as paths. Lines and arrows take their color from the fill and
       // their thickness from the border width.
       const stroked = l.shape !== 'triangle';
       const width = stroked ? Math.max(1, l.border_width || 6) * k : l.border_color && l.border_width ? l.border_width * k : 0;
@@ -681,7 +681,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       info = state.info ?? {};
       setLanguageStyles(state.display?.langFonts);
       layoutWidget(theme);
-      // A theme can force a plain screen colour (a lower third keyed over video).
+      // A theme can force a plain screen color (a lower third keyed over video).
       const background = state.background ?? { kind: 'color', color: state.display.bg };
       setBackground(themeBackground(theme.background) ?? background, state.display);
       syncVideo(state.black);

@@ -216,7 +216,7 @@ export function createMediaView({ store }) {
     if (!ok) return;
     await api.deleteMedia(m.id);
     if (live) updateDisplay(store, { bgMode: 'color', bgMedia: null });
-    // Land on the neighbour of what was deleted.
+    // Land on the neighbor of what was deleted.
     const widget = active();
     const at = widget.selectedIndex;
     await loadMedia(store);

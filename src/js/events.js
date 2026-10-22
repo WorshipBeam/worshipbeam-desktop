@@ -400,7 +400,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     syncTimerButtons();
   }
 
-  // Next / previous slide; at the end of an item, carries on into the neighbouring item.
+  // Next / previous slide; at the end of an item, carries on into the neighboring item.
   async function step(delta) {
     const { live } = store.get();
     let itemIndex = shown;
@@ -679,7 +679,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       describe: describeSelectedBackground,
       open: changeBackground,
       onChange: (cb) => bgListeners.push(cb),
-      // Text colour of the selected item. It is stored with the background (and so inherited with it): changing
+      // Text color of the selected item. It is stored with the background (and so inherited with it): changing
       // it on an item that only inherits copies the background it shows into the item first.
       getText: () => selectedItem()?.eff?.text ?? resolveTheme(selectedItem()?.theme_eff ?? null, store).color,
       textDisabled: () => !selectedItem(),

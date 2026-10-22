@@ -22,7 +22,7 @@ export function createBibleView({ store, setLive, versions, initial }) {
   const primary = () => translations[0];
   const lang = () => langOf(primary());
   const bookName = (usfm, t = primary()) => namesByT[t]?.[usfm] ?? usfm;
-  // With more than one Bible chosen, each column is labelled with its version.
+  // With more than one Bible chosen, each column is labeled with its version.
   function showVersionHeader() {
     const box = $('verses-versions');
     box.replaceChildren();
@@ -217,7 +217,7 @@ export function createBibleView({ store, setLive, versions, initial }) {
     const liveIdx = live?.kind === 'verse' ? verses.findIndex((v) => v.id === live.key) : -1;
     const next = liveIdx >= 0 ? liveIdx + delta : Math.max(versesList.selectedIndex, 0);
     if (next >= 0 && next < verses.length) return goLive(next);
-    // Walk into the neighbouring chapter or book.
+    // Walk into the neighboring chapter or book.
     const b = books[bookIndex(book)];
     let [nb, nc] = [b, chapter + delta];
     if (nc < 1 || nc > b.chapters) {

@@ -23,7 +23,7 @@ fn items_ddl(table: &str) -> String {
 }
 
 /// v1: events + items (song, bible, slide). v2: clock and timer items (needs a rebuilt items table,
-/// because SQLite cannot change a CHECK constraint in place). v3: backgrounds (events and items) and the media library. v4: a text colour that travels with a background. v5: a per-item transition. v6: how a background image or video fits the screen. v7: themes (an event and its items can pick one).
+/// because SQLite cannot change a CHECK constraint in place). v3: backgrounds (events and items) and the media library. v4: a text color that travels with a background. v5: a per-item transition. v6: how a background image or video fits the screen. v7: themes (an event and its items can pick one).
 pub fn open(conn: &Connection) -> rusqlite::Result<()> {
     conn.pragma_update(None, "foreign_keys", true)?;
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
@@ -167,7 +167,7 @@ pub struct Bg {
     pub media_id: Option<i64>,
     #[serde(default)]
     pub dim: i64,
-    /// Text colour to use with this background (None: the default text colour).
+    /// Text color to use with this background (None: the default text color).
     #[serde(default)]
     pub text: Option<String>,
     /// How an image or video fills the screen: "cover" (fill and crop), "contain" (fit inside) or "stretch".
@@ -201,15 +201,15 @@ fn hex_color(c: &str) -> Option<String> {
 }
 
 fn clean_bg(conn: &Connection, bg: Bg) -> Result<Bg, String> {
-    // An empty text colour means "default".
+    // An empty text color means "default".
     let text = match bg.text.as_deref().filter(|t| !t.trim().is_empty()) {
-        Some(t) => Some(hex_color(t).ok_or("Choose a valid text colour.")?),
+        Some(t) => Some(hex_color(t).ok_or("Choose a valid text color.")?),
         None => None,
     };
     match bg.mode.as_str() {
         "inherit" => Ok(Bg::default()),
         "color" => {
-            let color = hex_color(bg.color.as_deref().unwrap_or("")).ok_or("Choose a colour.")?;
+            let color = hex_color(bg.color.as_deref().unwrap_or("")).ok_or("Choose a color.")?;
             Ok(Bg { mode: "color".into(), color: Some(color), media_id: None, dim: 0, text, fit: None })
         }
         "media" => {
@@ -996,7 +996,7 @@ mod tests {
     }
 
     #[test]
-    fn text_colour_travels_with_the_background() {
+    fn text_color_travels_with_the_background() {
         let c = db();
         let ev = event(&c, "E");
         let ids: Vec<i64> = (0..3).map(|i| add_item(&c, ev, slide(&format!("s{i}"))).unwrap()).collect();
@@ -1008,7 +1008,7 @@ mod tests {
         };
         // Inheriting items get the same dark text on the light background.
         assert_eq!(texts(&c), vec![Some("#111111".into()); 3]);
-        // A new background without a text colour goes back to the default text colour, not the one above.
+        // A new background without a text color goes back to the default text color, not the one above.
         set_item_background(&c, ids[2], Bg { mode: "color".into(), color: Some("#000000".into()), ..Bg::default() }).unwrap();
         assert_eq!(texts(&c), vec![Some("#111111".into()), Some("#111111".into()), None]);
         // Case is normalized, blank means default, nonsense is refused.
@@ -1017,7 +1017,7 @@ mod tests {
         assert_eq!(texts(&c)[1].as_deref(), Some("#ffe066"));
         assert_eq!(texts(&c)[2], None);
         let bad = Bg { mode: "color".into(), color: Some("#000000".into()), text: Some("white".into()), ..Bg::default() };
-        assert_eq!(set_item_background(&c, ids[0], bad).unwrap_err(), "Choose a valid text colour.");
+        assert_eq!(set_item_background(&c, ids[0], bad).unwrap_err(), "Choose a valid text color.");
         set_event_background(&c, ev, Bg { mode: "color".into(), color: Some("#101010".into()), text: Some("#eeeeee".into()), ..Bg::default() }).unwrap();
         assert_eq!(list_events(&c, false).unwrap()[0].bg.text.as_deref(), Some("#eeeeee"));
     }
@@ -1063,7 +1063,7 @@ mod tests {
         let bad = Bg { mode: "media".into(), media_id: Some(m), fit: Some("zoomy".into()), ..Bg::default() };
         assert_eq!(set_item_background(&c, id, bad).unwrap_err(), "Unknown fit option.");
         set_item_background(&c, id, Bg { mode: "color".into(), color: Some("#000000".into()), fit: Some("contain".into()), ..Bg::default() }).unwrap();
-        assert_eq!(fit(&c), None); // a plain colour has no fit
+        assert_eq!(fit(&c), None); // a plain color has no fit
     }
 
     #[test]
@@ -1096,7 +1096,7 @@ mod tests {
         let id = add_item(&c, ev, slide("x")).unwrap();
         let m = image(&c);
         let err = |bg: Bg| set_item_background(&c, id, bg).unwrap_err();
-        assert_eq!(err(Bg { mode: "color".into(), color: Some("red".into()), ..Bg::default() }), "Choose a colour.");
+        assert_eq!(err(Bg { mode: "color".into(), color: Some("red".into()), ..Bg::default() }), "Choose a color.");
         assert_eq!(err(Bg { mode: "media".into(), ..Bg::default() }), "Choose an image.");
         assert_eq!(err(Bg { mode: "media".into(), media_id: Some(999), ..Bg::default() }), "That image is no longer in the library.");
         assert_eq!(err(Bg { mode: "media".into(), media_id: Some(m), dim: 90, ..Bg::default() }), "Darkening must be between 0 and 80%.");

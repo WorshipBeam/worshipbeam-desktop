@@ -327,7 +327,7 @@ mod tests {
     }
 
     #[test]
-    fn videos_are_recognised_by_their_header() {
+    fn videos_are_recognized_by_their_header() {
         let (c, dir) = setup();
         let lib = lib(&dir);
         let mp4 = [&[0, 0, 0, 0x18][..], b"ftypisom", &[0, 0, 0, 0]].concat();

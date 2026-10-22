@@ -109,7 +109,7 @@ export async function importFromPaths(paths, store, onNote) {
   return done;
 }
 
-// System file chooser. Resolves with the chosen paths (an empty list if cancelled).
+// System file chooser. Resolves with the chosen paths (an empty list if canceled).
 export async function pickMediaFiles(kinds = ['image', 'video', 'audio']) {
   const names = { image: 'Images', video: 'Videos', audio: 'Audio' };
   const filters = [{ name: kinds.map((k) => names[k]).join(', '), extensions: kinds.flatMap((k) => EXTENSIONS[k]) }];

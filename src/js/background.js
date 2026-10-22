@@ -3,10 +3,10 @@ import { thumbUrl } from './media.js';
 import { cameraOf } from './camera-item-dialog.js';
 
 // The background the output should draw, from a setting { mode, color, media_id, dim } that may be
-// null (use the live/default background from the display settings). Missing images fall back to colour.
+// null (use the live/default background from the display settings). Missing images fall back to color.
 export function resolveBackground(bg, display, media) {
   const src = bg ?? { mode: display.bgMode, color: display.bg, media_id: display.bgMedia, dim: display.bgDim, fit: display.bgFit };
-  const text = bg?.text ?? null; // null: the default text colour from the display settings
+  const text = bg?.text ?? null; // null: the default text color from the display settings
   if (src.mode === 'camera') {
     const source = cameraOf({ body: src.color }); // a Live video item: its source is kept as JSON
     if (source) return { kind: 'camera', deviceId: source.id, label: source.label, fit: 'contain', color: '#000000', text };
@@ -31,7 +31,7 @@ export function describeBackground(bg, display, media) {
     return { color: '#000000', image: convertFileSrc(m.thumb ?? m.path), label: m.name };
   }
   const color = src.color ?? display.bg ?? '#000000';
-  return { color, image: null, label: `Colour ${color}` };
+  return { color, image: null, label: `Color ${color}` };
 }
 
 // Payload the backend expects for a setting chosen in the picker.
