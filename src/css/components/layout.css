@@ -332,4 +332,4 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .notes-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .notes-toggle:disabled { opacity: 0.5; }
 .notes-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-.notes-text { display: block; height: 110px; min-height: 0; max-height: none; margin: 0; border-width: 1px 0 0; border-radius: 0; font-size: 14px; line-height: 1.7; }
+.event-notes .notes-text { display: block; height: 110px; min-height: 0; max-height: none; margin: 0; border-width: 1px 0 0; border-radius: 0; font-size: 14px; line-height: 1.7; }
