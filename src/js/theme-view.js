@@ -11,6 +11,7 @@ import { createFontSelect } from './components/font-select.js';
 import { createMonitor } from './monitor.js';
 import { resolveBackground } from './background.js';
 import { loadThemes, enrichTheme } from './theme.js';
+import { loadMedia } from './media.js';
 import { openNameDialog } from './event-dialogs.js';
 import { openMediaPicker } from './media-picker.js';
 import { updateDisplay, TRANSITIONS } from './display.js';
@@ -1394,7 +1395,7 @@ export function createThemeView({ store }) {
     if (!leaveChecked && !(await confirmLeave())) return;
     try {
       const id = await api.importTheme(path);
-      await loadThemes(store);
+      await Promise.all([loadMedia(store), loadThemes(store)]); // the theme's pictures are new library items
       renderThemes(id);
       choose(id);
       note(`Added "${store.get().themes[id]?.name ?? 'the theme'}".`);
