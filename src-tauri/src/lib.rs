@@ -602,9 +602,24 @@ async fn import_theme(app: tauri::AppHandle, path: String) -> Result<i64, String
         let data = std::fs::read(source).map_err(|_| "Could not read that file.".to_string())?;
         let mut file = theme_file::unpack(&data)?;
         let s = app.state::<Dbs>();
-        // Each picture goes into the media library like any other image.
+        // Pictures the library already has are reused, not added again.
+        let found: Vec<Option<i64>> = file.pictures.iter().map(|(_, bytes)| media::find_same_bytes(&s.events, &s.media_dir, bytes).map(|m| m.id)).collect();
+        // When every picture is already there, the theme can match one in the list: refuse it before adding anything.
+        if found.iter().all(Option::is_some) {
+            let mut same = file.theme.clone();
+            same.remap_media(|i| usize::try_from(i).ok().and_then(|i| found.get(i).copied().flatten()));
+            let c = s.events.lock().map_err(err)?;
+            if themes::list(&c).map_err(err)?.iter().any(|t| t.name == file.name && t.theme == same) {
+                return Err("This theme is already in your list.".to_string());
+            }
+        }
+        // The other pictures go into the media library like any other image.
         let mut new_ids: Vec<Option<i64>> = Vec::new();
         for (n, (name, bytes)) in file.pictures.iter().enumerate() {
+            if found[n].is_some() {
+                new_ids.push(found[n]);
+                continue;
+            }
             std::fs::create_dir_all(&s.media_dir).map_err(err)?;
             let temp = s.media_dir.join(format!(".wbtheme-{}-{n}.tmp", std::process::id()));
             std::fs::write(&temp, bytes).map_err(err)?;
@@ -615,20 +630,12 @@ async fn import_theme(app: tauri::AppHandle, path: String) -> Result<i64, String
                 return Err(format!("The picture \"{name}\" is not an image."));
             }
             let c = s.events.lock().map_err(err)?;
-            let (item, added) = media::commit_staged_unique(&c, &s.media_dir, staged)?;
-            // Only a picture that was really added gets the name from the file; one already in the library keeps its own.
-            if added {
-                let _ = media::rename(&c, item.id, name);
-            }
+            let item = media::commit_staged(&c, &s.media_dir, staged)?;
+            let _ = media::rename(&c, item.id, name);
             new_ids.push(Some(item.id));
         }
         file.theme.remap_media(|i| usize::try_from(i).ok().and_then(|i| new_ids.get(i).copied().flatten()));
         let c = s.events.lock().map_err(err)?;
-        // Pictures already in the library were reused above, so a theme imported twice matches the first copy exactly.
-        let existing = themes::list(&c).map_err(err)?;
-        if existing.iter().any(|t| t.name == file.name && t.theme == file.theme) {
-            return Err("This theme is already in your list.".to_string());
-        }
         themes::create(&c, &file.name, file.theme)
     })
     .await

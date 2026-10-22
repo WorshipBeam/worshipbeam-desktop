@@ -206,17 +206,22 @@ fn same_bytes(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Adds a staged file to the library, unless the library already holds an identical file of the same kind:
-/// then the staged copy is dropped and the existing item is returned. The flag says whether it was added.
-pub fn commit_staged_unique(conn: &Connection, dir: &Path, staged: Staged) -> Result<(MediaItem, bool), String> {
-    let found = list(conn, dir).map_err(|e| e.to_string())?.into_iter().find(|m| m.kind == staged.kind && m.bytes == staged.bytes as i64 && same_bytes(Path::new(&m.path), &staged.path));
-    match found {
-        Some(item) => {
-            let _ = std::fs::remove_file(&staged.path);
-            Ok((item, false))
-        }
-        None => commit_staged(conn, dir, staged).map(|item| (item, true)),
-    }
+/// The library items that are exactly `size` bytes long. The database lock is held only for this quick query, so
+/// the slow comparison of file contents that follows never blocks the rest of the app.
+fn same_size(conn: &std::sync::Mutex<Connection>, dir: &Path, size: u64) -> Vec<MediaItem> {
+    let Ok(c) = conn.lock() else { return Vec::new() };
+    list(&c, dir).unwrap_or_default().into_iter().filter(|m| m.bytes == size as i64).collect()
+}
+
+/// The library item that holds exactly the bytes of this file, if there is one. Checked before anything is copied.
+pub fn find_same_file(conn: &std::sync::Mutex<Connection>, dir: &Path, src: &Path) -> Option<MediaItem> {
+    let meta = std::fs::metadata(src).ok().filter(|m| m.is_file() && m.len() > 0)?;
+    same_size(conn, dir, meta.len()).into_iter().find(|m| same_bytes(Path::new(&m.path), src))
+}
+
+/// The library item that holds exactly these bytes, if there is one.
+pub fn find_same_bytes(conn: &std::sync::Mutex<Connection>, dir: &Path, bytes: &[u8]) -> Option<MediaItem> {
+    same_size(conn, dir, bytes.len() as u64).into_iter().find(|m| std::fs::read(&m.path).is_ok_and(|b| b == bytes))
 }
 
 /// Copies one image, video or audio file into the library. The file is streamed by the OS copy, never loaded whole.
@@ -240,12 +245,16 @@ pub fn import_paths(conn: &std::sync::Mutex<Connection>, dir: &Path, paths: &[St
     paths
         .iter()
         .map(|p| {
+            // A file the library already has is not copied again.
+            if let Some(item) = find_same_file(conn, dir, Path::new(p)) {
+                return ImportOutcome { item: Some(item), error: None, duplicate: true };
+            }
             let result = stage_file(dir, Path::new(p)).and_then(|staged| {
                 let c = conn.lock().map_err(|e| e.to_string())?;
-                commit_staged_unique(&c, dir, staged)
+                commit_staged(&c, dir, staged)
             });
             match result {
-                Ok((item, added)) => ImportOutcome { item: Some(item), error: None, duplicate: !added },
+                Ok(item) => ImportOutcome { item: Some(item), error: None, duplicate: false },
                 Err(error) => ImportOutcome { item: None, error: Some(error), duplicate: false },
             }
         })
