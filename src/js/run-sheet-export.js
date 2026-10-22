@@ -1,8 +1,9 @@
 import * as api from './api.js';
 import { openModal } from './components/modal.js';
 import { createSelect } from './components/select.js';
-import { el, field, errorLine } from './components/form.js';
+import { el, field } from './components/form.js';
 import { allTransposes, getTranspose } from './transpose.js';
+import { showError } from './components/error-dialog.js';
 
 const KIND_LABEL = { song: 'Song', bible: 'Bible', slide: 'Text', clock: 'Clock', timer: 'Timer', image: 'Image', video: 'Video', audio: 'Audio' };
 const CONTENT = [
@@ -89,18 +90,16 @@ export function openRunSheetExport({ event, items }) {
   select.setOptions(CONTENT.map(([value, label]) => ({ value, label })));
   select.setValue(content);
   const status = el('div', 'form-hint');
-  const error = errorLine();
   let busy = false;
 
   async function run(work) {
     if (busy) return;
     busy = true;
-    error.textContent = '';
     status.textContent = '';
     try {
       await work();
     } catch (e) {
-      error.textContent = String(e);
+      showError(e);
     }
     busy = false;
   }
@@ -121,7 +120,7 @@ export function openRunSheetExport({ event, items }) {
   openModal({
     title: `Print or save "${event.name}"`,
     build(body) {
-      body.append(field('Include', 'export-content', select.el), el('div', 'form-hint', 'Print opens the system print dialog, where you can also choose Save as PDF. Songs use the key chosen for them in the song list.'), status, error);
+      body.append(field('Include', 'export-content', select.el), el('div', 'form-hint', 'Print opens the system print dialog, where you can also choose Save as PDF. Songs use the key chosen for them in the song list.'), status);
     },
     actions: [
       { label: 'Close', onClick: (close) => close() },

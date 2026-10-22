@@ -1,6 +1,6 @@
 import { openModal } from './components/modal.js';
 import { createListbox } from './components/listbox.js';
-import { el, button, errorLine } from './components/form.js';
+import { el, button } from './components/form.js';
 import { pushDropHandler } from './media.js';
 import { renderMediaRow, importIntoLibrary, chooseAndImport } from './media-row.js';
 import { showError } from './components/error-dialog.js';
@@ -12,7 +12,6 @@ const WORDS = { image: ['image', 'Images', 'an image'], video: ['video', 'Videos
 // below the list (it is called once the dialog exists, so it may focus them).
 export function openMediaPicker({ store, kind = 'image', title = 'Choose an image', confirmLabel = 'Use image', selectedId = null, extra = null, onPick }) {
   const [word, plural, article] = WORDS[kind];
-  const error = errorLine();
   const ofKind = () => store.get().mediaList.filter((m) => m.kind === kind);
 
   const list = createListbox({
@@ -42,12 +41,12 @@ export function openMediaPicker({ store, kind = 'image', title = 'Choose an imag
 
   let close = () => {};
   async function choose(m) {
-    if (!m) { error.textContent = `Choose ${article}, or import one.`; return; }
+    if (!m) { showError(`Choose ${article}, or import one.`); return; }
     try {
       await onPick(m);
       close();
     } catch (e) {
-      error.textContent = String(e);
+      showError(e);
     }
   }
 
@@ -60,7 +59,6 @@ export function openMediaPicker({ store, kind = 'image', title = 'Choose an imag
       row.append(button('Import', 'btn small', importFiles));
       body.append(row, empty, box);
       extra?.(body);
-      body.append(error);
       refresh(selectedId);
       list.focus();
     },

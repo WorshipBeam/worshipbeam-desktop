@@ -5,8 +5,9 @@ import { canTransliterate, autoTransliterate } from './columns.js';
 import { on } from './shortcuts.js';
 import { placePopup } from './components/popup.js';
 import { tagKind } from './slide-view.js';
-import { el, button, field, input, textarea, errorLine } from './components/form.js';
+import { el, button, field, input, textarea } from './components/form.js';
 import { createLanguageSelect } from './components/language-select.js';
+import { showError } from './components/error-dialog.js';
 
 
 // Stanza types. `label` is what is stored ("Verse" is numbered automatically by the backend).
@@ -108,7 +109,6 @@ export async function openSongEditor({ song = null, defaultLang = '', onSaved, o
   });
 
   const note = el('div', 'form-hint');
-  const error = errorLine();
   const cardsBox = el('div', 'cards');
   const addBar = el('div', 'add-bar');
   const textArea = textarea('text-mode', '');
@@ -364,7 +364,6 @@ export async function openSongEditor({ song = null, defaultLang = '', onSaved, o
 
   async function setMode(next) {
     if (next === mode) return;
-    error.textContent = '';
     if (next === 'text') textArea.value = await api.composeBody(stanzas());
     else cardsFromSlides(await api.previewSlides(textArea.value));
     mode = next;
@@ -384,12 +383,11 @@ export async function openSongEditor({ song = null, defaultLang = '', onSaved, o
   tabText.setAttribute('aria-selected', 'false');
 
   async function save(close) {
-    error.textContent = '';
-    if (!title.value.trim()) { error.textContent = 'Give the song a title.'; title.focus(); return; }
+    if (!title.value.trim()) { title.focus(); showError('Give the song a title.'); return; }
     const hasLyrics = mode === 'text' ? textArea.value.trim() : cards.some((c) => c.lyrics.value.trim());
     if (!hasLyrics) {
-      error.textContent = 'Add some lyrics.';
       (mode === 'text' ? textArea : cards[0].lyrics).focus();
+      showError('Add some lyrics.');
       return;
     }
     const payload = { title: title.value, lang, author: author.value, key: key.value };
@@ -404,7 +402,7 @@ export async function openSongEditor({ song = null, defaultLang = '', onSaved, o
       close();
       onSaved(id);
     } catch (e) {
-      error.textContent = String(e);
+      showError(e);
     }
   }
 
@@ -425,7 +423,7 @@ export async function openSongEditor({ song = null, defaultLang = '', onSaved, o
       row.append(langWrap, field('Author', 'song-author', author), field('Musical key', 'song-key', key));
       const modeRow = el('div', 'mode-row');
       modeRow.append(el('span', 'hint', 'Lyrics'), tabs);
-      bodyEl.append(field('Title', 'song-title', title), row, modeRow, cardsView, textView, note, error);
+      bodyEl.append(field('Title', 'song-title', title), row, modeRow, cardsView, textView, note);
       bodyEl.addEventListener('keydown', (e) => {
         if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); save(closeDialog); }
       });

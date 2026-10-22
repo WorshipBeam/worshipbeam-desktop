@@ -3,7 +3,7 @@ import { openModal } from './components/modal.js';
 import { createSelect } from './components/select.js';
 import { createListbox } from './components/listbox.js';
 import { colorControl, BG_PRESETS } from './components/color-control.js';
-import { el, button, errorLine } from './components/form.js';
+import { el, button } from './components/form.js';
 import { thumbUrl, mediaUrl, loadMedia, pushDropHandler } from './media.js';
 import { renderMediaRow, importIntoLibrary, chooseAndImport } from './media-row.js';
 import { toPayload } from './background.js';
@@ -23,7 +23,6 @@ export function openBackgroundPicker({ store, title = 'Background', current, inh
   let dim = current.dim ?? 0;
   let fit = current.fit ?? 'cover';
   const text = current.text ?? null; // kept as it is: the text color is changed in the right pane, so there is one place for it
-  const error = errorLine();
 
   // ----- live preview of the choice -----
   const preview = el('div', 'bg-preview');
@@ -64,7 +63,6 @@ export function openBackgroundPicker({ store, title = 'Background', current, inh
   }
   function setMode(next) {
     mode = next;
-    error.textContent = '';
     for (const [m] of modes) {
       tabButtons[m].setAttribute('aria-selected', String(m === mode));
       panels[m].hidden = m !== mode;
@@ -130,14 +128,14 @@ export function openBackgroundPicker({ store, title = 'Background', current, inh
   panels.media.append(importRow, emptyNote, listBox, fitField, dimField);
 
   async function apply(close) {
-    if (mode === 'media' && mediaId == null) { error.textContent = 'Choose an image or video, or import one.'; return; }
+    if (mode === 'media' && mediaId == null) { showError('Choose an image or video, or import one.'); return; }
     const result = mode === 'inherit' ? { mode: 'inherit' } : mode === 'color' ? { mode, color, text } : { mode, media_id: mediaId, dim, fit, text };
     try {
       await onPick(toPayload(result));
       if (result.media_id) { await api.touchMedia(result.media_id); await loadMedia(store); }
       close();
     } catch (e) {
-      error.textContent = String(e);
+      showError(e);
     }
   }
 
@@ -148,7 +146,7 @@ export function openBackgroundPicker({ store, title = 'Background', current, inh
     title,
     onClose: popDrop,
     build(body) {
-      body.append(tabs, ...Object.values(panels), preview, error);
+      body.append(tabs, ...Object.values(panels), preview);
       refreshList();
       setMode(mode);
       (tabButtons[mode]).focus();

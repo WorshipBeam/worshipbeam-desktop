@@ -2,12 +2,13 @@ import * as api from './api.js';
 import { openModal } from './components/modal.js';
 import { createSelect } from './components/select.js';
 import { createListbox } from './components/listbox.js';
-import { el, field, input, textarea, confirmDialog, errorLine } from './components/form.js';
+import { el, field, input, textarea, confirmDialog } from './components/form.js';
 import { createLanguageSelect } from './components/language-select.js';
 import { openBackgroundPicker } from './background-picker.js';
 import { openBibleDownloads, createVersionSelect } from './bible-library.js';
 import { describeBackground, toPayload } from './background.js';
 import { getPref, setPref } from './prefs.js';
+import { showError } from './components/error-dialog.js';
 
 export const today = () => {
   const d = new Date();
@@ -20,22 +21,21 @@ export const today = () => {
 // onSubmit may throw: the message shows in the dialog and it stays open.
 export function openNameDialog({ title, label = 'Name', value, confirmLabel, onSubmit }) {
   const name = input('name-dialog', value);
-  const error = errorLine();
   let closeDialog = () => {};
   async function submit() {
-    if (!name.value.trim()) { error.textContent = 'Type a name.'; name.focus(); return; }
+    if (!name.value.trim()) { name.focus(); showError('Type a name.'); return; }
     try {
       await onSubmit(name.value);
       closeDialog();
     } catch (e) {
-      error.textContent = String(e);
+      showError(e);
     }
   }
   closeDialog = openModal({
     title,
     onEnter: submit,
     build(body) {
-      body.append(field(label, 'name-dialog', name), error);
+      body.append(field(label, 'name-dialog', name));
       name.focus();
       name.select();
     },
@@ -48,7 +48,6 @@ export function openNameDialog({ title, label = 'Name', value, confirmLabel, onS
 export function openEventDialog({ store, event = null, templates = [], onSaved, onDelete = null, onDuplicate = null, onSaveTemplate = null, onUseTemplate = null }) {
   // A new event is named after today's date until you type something else.
   const name = input('event-name', event ? event.name : today(), 'e.g. Sunday service');
-  const error = errorLine();
   let closeDialog = () => {};
 
   // The event's theme (an item can still use its own).
@@ -92,8 +91,7 @@ export function openEventDialog({ store, event = null, templates = [], onSaved, 
   function syncStart() { bgField.hidden = themeField.hidden = startFrom !== ''; }
 
   async function save(close) {
-    error.textContent = '';
-    if (!name.value.trim()) { error.textContent = 'Give the event a name.'; name.focus(); return; }
+    if (!name.value.trim()) { name.focus(); showError('Give the event a name.'); return; }
     const payload = { name: name.value };
     try {
       const id = event ? event.id : startFrom ? await api.copyEvent(Number(startFrom), name.value, false) : await api.createEvent(payload);
@@ -105,7 +103,7 @@ export function openEventDialog({ store, event = null, templates = [], onSaved, 
       close();
       onSaved(id);
     } catch (e) {
-      error.textContent = String(e);
+      showError(e);
     }
   }
 
@@ -118,7 +116,7 @@ export function openEventDialog({ store, event = null, templates = [], onSaved, 
       const startField = el('div', 'field');
       startField.append(el('label', '', 'Start from'), startSel.el);
       startField.hidden = !!event || !templates.length;
-      body.append(field(event?.template ? 'Template name' : 'Event name', 'event-name', name), startField, themeField, bgField, error);
+      body.append(field(event?.template ? 'Template name' : 'Event name', 'event-name', name), startField, themeField, bgField);
       showBg();
       syncStart();
       name.focus();
@@ -151,7 +149,6 @@ export function confirmDeleteEvent(event) {
 // ---------- Add a song ----------
 export function openSongPicker({ onPick }) {
   const search = input('picker-search', '', 'Search title or lyrics');
-  const error = errorLine();
   let token = 0;
   let closeDialog = () => {};
 
@@ -174,15 +171,15 @@ export function openSongPicker({ onPick }) {
     list.setItems(hits);
   }
   async function pick(song) {
-    if (!song) { error.textContent = 'Choose a song from the list.'; return; }
+    if (!song) { showError('Choose a song from the list.'); return; }
     try {
       await onPick(song);
       closeDialog();
     } catch (e) {
-      error.textContent = String(e);
+      showError(e);
     }
   }
-  search.addEventListener('input', () => { error.textContent = ''; run(); });
+  search.addEventListener('input', () => { run(); });
   search.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'Enter') {
       e.preventDefault();
@@ -196,7 +193,7 @@ export function openSongPicker({ onPick }) {
     build(body) {
       const box = el('div', 'picker-list');
       box.append(list.el);
-      body.append(field('Find a song', 'picker-search', search), box, error);
+      body.append(field('Find a song', 'picker-search', search), box);
       search.focus();
       run();
     },
@@ -218,7 +215,6 @@ export async function openBibleDialog({ versions, defaultTranslations, item = nu
 
   const reference = input('passage-ref', '', 'e.g. John 3:16-18, or John 3 for the whole chapter');
   const status = el('div', 'passage-status');
-  const error = errorLine();
 
   const versionSelect = createVersionSelect({ versions, onChange: (list) => { translations = list; check(); } });
   versionSelect.setValue(translations);
@@ -232,7 +228,6 @@ export async function openBibleDialog({ versions, defaultTranslations, item = nu
 
   async function check() {
     const mine = ++checkToken;
-    error.textContent = '';
     found = null;
     status.textContent = '';
     if (!reference.value.trim()) return;
@@ -251,12 +246,12 @@ export async function openBibleDialog({ versions, defaultTranslations, item = nu
 
   async function save() {
     if (!found) { await check(); }
-    if (!found) { error.textContent = 'Type a Bible reference first.'; reference.focus(); return; }
+    if (!found) { reference.focus(); showError('Type a Bible reference first.'); return; }
     try {
       await onSave({ kind: 'bible', translations, book: found.book, chapter: found.chapter, verse_start: found.verse_start, verse_end: found.verse_end });
       closeDialog();
     } catch (e) {
-      error.textContent = String(e);
+      showError(e);
     }
   }
   reference.addEventListener('input', check);
@@ -267,7 +262,7 @@ export async function openBibleDialog({ versions, defaultTranslations, item = nu
     build(body) {
       const versionField = el('div', 'field');
       versionField.append(el('label', '', 'Versions'), versionSelect.el);
-      body.append(versionField, field('Reference', 'passage-ref', reference), status, error);
+      body.append(versionField, field('Reference', 'passage-ref', reference), status);
       reference.focus();
       if (item) check();
     },
@@ -287,19 +282,17 @@ export async function openTextDialog({ item = null, defaultLang = 'en', onSave }
   body.id = 'slide-body';
   body.lang = lang;
   body.placeholder = 'Type the text to show, e.g. a welcome message or announcement.';
-  const error = errorLine();
   let closeDialog = () => {};
 
   const langSelect = createLanguageSelect({ label: 'Language', value: lang, existing, onChange: (v) => { lang = v; body.lang = v; } });
 
   async function save() {
-    error.textContent = '';
-    if (!body.value.trim()) { error.textContent = 'Type the text for the slide.'; body.focus(); return; }
+    if (!body.value.trim()) { body.focus(); showError('Type the text for the slide.'); return; }
     try {
       await onSave({ kind: 'slide', title: title.value, lang, body: body.value });
       closeDialog();
     } catch (e) {
-      error.textContent = String(e);
+      showError(e);
     }
   }
 
@@ -314,7 +307,6 @@ export async function openTextDialog({ item = null, defaultLang = 'en', onSave }
         row,
         field('Text', 'slide-body', body),
         el('div', 'form-hint', 'A blank line starts a new slide. Start a slide with #Heading to give it a colored label.'),
-        error,
       );
       bodyEl.addEventListener('keydown', (e) => {
         if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); save(); }
@@ -333,7 +325,6 @@ export async function openTextDialog({ item = null, defaultLang = 'en', onSave }
 // onChoose(eventId, eventName, extraValue) does the adding.
 export async function openEventChooser({ store, title, extra = null, onChoose }) {
   const events = await api.listEvents();
-  const error = errorLine();
   let closeDialog = () => {};
   let readExtra = () => null;
 
@@ -347,13 +338,13 @@ export async function openEventChooser({ store, title, extra = null, onChoose })
   });
 
   async function choose(ev) {
-    if (!ev) { error.textContent = 'Choose an event.'; return; }
+    if (!ev) { showError('Choose an event.'); return; }
     try {
       await onChoose(ev.id, ev.name, readExtra());
       setPref('lastEvent', ev.id);
       closeDialog();
     } catch (e) {
-      error.textContent = String(e);
+      showError(e);
     }
   }
 
@@ -365,7 +356,6 @@ export async function openEventChooser({ store, title, extra = null, onChoose })
       box.append(list.el);
       if (events.length) body.append(el('div', 'form-hint', 'Add to which event?'), box);
       else body.append(el('div', 'form-hint', 'There are no events yet. Create one to add this to.'));
-      body.append(error);
       list.setItems(events);
       let last = null;
       last = Number(getPref('lastEvent'));
@@ -386,7 +376,6 @@ export function openClockDialog({ item = null, onSave }) {
   let format = item?.clock_format ?? '24h';
   let seconds = item?.show_seconds ?? false;
   const title = input('clock-title', item?.custom_title, 'Optional, shown above the time');
-  const error = errorLine();
   let closeDialog = () => {};
 
   const formatSelect = createSelect({ label: 'Time format', onChange: (v) => { format = v; } });
@@ -401,7 +390,7 @@ export function openClockDialog({ item = null, onSave }) {
       await onSave({ kind: 'clock', title: title.value, clock_format: format, show_seconds: seconds });
       closeDialog();
     } catch (e) {
-      error.textContent = String(e);
+      showError(e);
     }
   }
 
@@ -415,7 +404,7 @@ export function openClockDialog({ item = null, onSave }) {
       const f2 = el('div', 'field');
       f2.append(el('label', '', 'Seconds'), secondsSelect.el);
       row.append(f1, f2);
-      body.append(field('Title (optional)', 'clock-title', title), row, error);
+      body.append(field('Title (optional)', 'clock-title', title), row);
       title.focus();
     },
     actions: [
@@ -434,7 +423,6 @@ export function openTimerDialog({ item = null, onSave }) {
   const secs = input('timer-sec', String(total % 60));
   const target = input('timer-at', item?.target_time ?? '', 'HH:MM, 24-hour, e.g. 10:30');
   for (const e of [minutes, secs]) { e.inputMode = 'numeric'; e.maxLength = 4; }
-  const error = errorLine();
   let closeDialog = () => {};
 
   const durationRow = el('div', 'field-row two');
@@ -460,12 +448,11 @@ export function openTimerDialog({ item = null, onSave }) {
   modeSelect.setValue(mode);
 
   async function save() {
-    error.textContent = '';
     const payload = { kind: 'timer', title: title.value, timer_mode: mode };
     if (mode === 'down') {
       const m = Number(minutes.value || 0);
       const sc = Number(secs.value || 0);
-      if (!Number.isInteger(m) || !Number.isInteger(sc) || m < 0 || sc < 0) { error.textContent = 'Use whole numbers for minutes and seconds.'; minutes.focus(); return; }
+      if (!Number.isInteger(m) || !Number.isInteger(sc) || m < 0 || sc < 0) { minutes.focus(); showError('Use whole numbers for minutes and seconds.'); return; }
       payload.duration_secs = m * 60 + sc;
     } else if (mode === 'until') {
       payload.target_time = target.value.trim();
@@ -474,7 +461,7 @@ export function openTimerDialog({ item = null, onSave }) {
       await onSave(payload);
       closeDialog();
     } catch (e) {
-      error.textContent = String(e);
+      showError(e);
     }
   }
 
@@ -484,7 +471,7 @@ export function openTimerDialog({ item = null, onSave }) {
     build(body) {
       const typeField = el('div', 'field');
       typeField.append(el('label', '', 'Type'), modeSelect.el);
-      body.append(typeField, durationRow, targetField, field('Title (optional)', 'timer-title', title), hint, error);
+      body.append(typeField, durationRow, targetField, field('Title (optional)', 'timer-title', title), hint);
       syncMode();
       (mode === 'until' ? target : minutes).focus();
     },

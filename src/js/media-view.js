@@ -6,7 +6,7 @@ import { createListbox } from './components/listbox.js';
 import { createGrid } from './components/grid.js';
 import { createTabs } from './components/tabs.js';
 import { openModal } from './components/modal.js';
-import { el, field, input, confirmDialog, errorLine } from './components/form.js';
+import { el, field, input, confirmDialog } from './components/form.js';
 import { mediaUrl, describeMedia, loadMedia, pushDropHandler } from './media.js';
 import { updateDisplay } from './display.js';
 import { createAudioPlayer } from './media-player.js';
@@ -215,12 +215,11 @@ export function createMediaView({ store }) {
     const m = current();
     if (!m) return;
     const name = input('media-name', m.name);
-    const error = errorLine();
     openModal({
       title: `Rename ${m.kind}`,
       onEnter: () => name.closest('.modal').querySelector('.btn.primary').click(),
       build(body) {
-        body.append(field('Name', 'media-name', name), error);
+        body.append(field('Name', 'media-name', name));
         name.focus();
         name.select();
       },
@@ -236,7 +235,7 @@ export function createMediaView({ store }) {
               render(m.id);
               close();
             } catch (e) {
-              error.textContent = String(e);
+              showError(e);
             }
           },
         },

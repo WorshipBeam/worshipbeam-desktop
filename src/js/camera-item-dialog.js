@@ -1,7 +1,8 @@
-import { el, field, input, errorLine } from './components/form.js';
+import { el, field, input } from './components/form.js';
 import { createSelect } from './components/select.js';
 import { openModal } from './components/modal.js';
 import { listVideoSources } from './camera-source.js';
+import { showError } from './components/error-dialog.js';
 
 // What a Live video item holds in its body: { id, label } of a camera or capture card.
 export function cameraOf(item) {
@@ -20,7 +21,6 @@ const stopStream = (stream) => stream?.getTracks().forEach((t) => t.stop());
 export function openCameraItemDialog({ item = null, onSave }) {
   const saved = cameraOf(item);
   const title = input('camera-item-title', item?.custom_title, 'Optional, replaces the source name in the run sheet');
-  const error = errorLine();
   const preview = el('video', 'camera-preview');
   preview.muted = true;
   preview.autoplay = true;
@@ -37,7 +37,6 @@ export function openCameraItemDialog({ item = null, onSave }) {
     stopStream(stream);
     stream = null;
     preview.srcObject = null;
-    error.textContent = '';
     if (!chosen) return;
     try {
       const next = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: id } }, audio: false });
@@ -45,7 +44,7 @@ export function openCameraItemDialog({ item = null, onSave }) {
       stream = next;
       preview.srcObject = next;
     } catch {
-      error.textContent = 'This source could not be opened. It may be in use by another program.';
+      showError('This source could not be opened. It may be in use by another program.');
     }
   }
 
@@ -53,15 +52,15 @@ export function openCameraItemDialog({ item = null, onSave }) {
     try {
       devices = await listVideoSources();
     } catch {
-      error.textContent = 'No video source could be opened. Connect a camera or capture card, and allow WorshipBeam to use the camera in the system settings.';
+      showError('No video source could be opened. Connect a camera or capture card, and allow WorshipBeam to use the camera in the system settings.');
       return;
     }
     if (closed) return;
-    if (!devices.length) { error.textContent = 'No camera or capture card was found.'; return; }
+    if (!devices.length) { showError('No camera or capture card was found.'); return; }
     select.setOptions(devices.map((d) => ({ value: d.deviceId, label: d.label })));
     const start = devices.find((d) => d.deviceId === saved?.id) ?? devices.find((d) => d.label && d.label === saved?.label) ?? devices[0];
     select.setValue(start.deviceId);
-    if (saved && start.deviceId !== saved.id && start.label !== saved.label) error.textContent = `"${saved.label}" is not connected. Choose another source.`;
+    if (saved && start.deviceId !== saved.id && start.label !== saved.label) showError(`"${saved.label}" is not connected. Choose another source.`);
     show(start.deviceId);
   }
 
@@ -73,7 +72,6 @@ export function openCameraItemDialog({ item = null, onSave }) {
         field('Source', 'camera-item-source', select.el),
         preview,
         field('Title (optional)', 'camera-item-title', title),
-        error,
       );
       load();
     },
@@ -84,7 +82,7 @@ export function openCameraItemDialog({ item = null, onSave }) {
         label: item ? 'Save' : 'Add live video',
         primary: true,
         onClick: (close) => {
-          if (!chosen) { error.textContent = 'Choose a video source.'; return; }
+          if (!chosen) { showError('Choose a video source.'); return; }
           onSave({ kind: 'camera', title: title.value, body: JSON.stringify({ id: chosen.deviceId, label: chosen.label }) });
           close();
         },

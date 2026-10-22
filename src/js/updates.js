@@ -72,8 +72,6 @@ export async function announceLibraryUpdate(store, onUpdated) {
   try { available = await api.libraryUpdateAvailable(); } catch { return; }
   if (!available || store.get().outputOpen || document.querySelector('.modal-backdrop')) return;
   let busy = false;
-  const error = el('div', 'form-error');
-  error.setAttribute('role', 'alert');
   openModal({
     title: 'Song library update',
     build(body) {
@@ -81,7 +79,6 @@ export async function announceLibraryUpdate(store, onUpdated) {
         el('div', 'confirm-text', 'This version comes with an updated song library: corrected lyrics, and songs can now be found by typing them in English letters.'),
         el('div', 'confirm-text', 'Updating replaces your song library. Songs you added and changes you made to songs will be removed. This cannot be undone. Songs you added stay in your events as text slides.'),
       );
-      body.append(error);
     },
     actions: [
       { label: 'Not now', onClick: (close) => close() },
