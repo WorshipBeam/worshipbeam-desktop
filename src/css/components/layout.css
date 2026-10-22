@@ -320,3 +320,16 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .switch:disabled { opacity: 0.5; }
 .switch-knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform var(--t-fast); }
 .switch[aria-checked="true"] .switch-knob { transform: translateX(16px); }
+
+/* Notes under the run sheet: a bar that opens a text box. Operator only. */
+.event-notes { flex: none; border-top: 1px solid var(--border); background: var(--panel-alt); }
+.notes-toggle {
+  appearance: none; -webkit-appearance: none; display: flex; align-items: center; gap: 6px; width: 100%; height: 26px;
+  padding: 0 8px; border: 0; background: transparent; color: var(--text-dim); font: inherit; font-size: 12px; font-weight: 500; text-align: left;
+}
+.notes-toggle:hover:not(:disabled) { background: var(--hover); }
+.notes-toggle:active:not(:disabled) { background: var(--pressed); }
+.notes-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.notes-toggle:disabled { opacity: 0.5; }
+.notes-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.notes-text { display: block; height: 110px; min-height: 0; max-height: none; margin: 0; border-width: 1px 0 0; border-radius: 0; font-size: 14px; line-height: 1.7; }

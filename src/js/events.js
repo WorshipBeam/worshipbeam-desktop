@@ -3,6 +3,9 @@ import { on } from './shortcuts.js';
 import { createListbox } from './components/listbox.js';
 import { createSelect } from './components/select.js';
 import { el } from './components/form.js';
+import { icon } from './icons.js';
+import { getPref, setPref } from './prefs.js';
+import { showError } from './components/error-dialog.js';
 import { openBackgroundPicker } from './background-picker.js';
 import { describeBackground, toPayload } from './background.js';
 import { loadMedia } from './media.js';
@@ -120,14 +123,66 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       await openEvent(events[pick].id);
     } else {
       event = null;
+      syncNotes();
       await loadItems();
     }
   }
 
   async function openEvent(id) {
+    await saveNotes(); // the note of the event being left
     event = events.find((e) => e.id === id) ?? null;
+    syncNotes();
     await loadItems();
   }
+
+  // ----- the event's note: a collapsible box under the run sheet, saved as you type -----
+  const notesToggle = $('btn-notes-toggle');
+  const notesText = $('event-notes-text');
+  let notesOpen = getPref('eventNotesOpen') === '1';
+  let notesTimer = null;
+  let notesDirty = false;
+
+  function syncNotes() {
+    notesToggle.disabled = !event;
+    notesText.value = event?.notes ?? '';
+    notesText.disabled = !event;
+    notesDirty = false;
+    clearTimeout(notesTimer);
+    drawNotes();
+  }
+  function drawNotes() {
+    const open = notesOpen && !!event;
+    notesToggle.setAttribute('aria-expanded', String(open));
+    notesToggle.querySelector('#notes-toggle-icon').replaceChildren(icon(open ? 'chevron-down' : 'chevron-right', 12));
+    notesText.hidden = !open;
+    $('notes-dot').hidden = open || !(event?.notes ?? '').trim();
+  }
+  async function saveNotes() {
+    clearTimeout(notesTimer);
+    if (!notesDirty || !event) return;
+    notesDirty = false;
+    const target = event;
+    const value = notesText.value;
+    try {
+      await api.setEventNotes(target.id, value);
+      target.notes = value.trimEnd();
+    } catch (e) {
+      showError(e);
+    }
+    if (target === event) drawNotes();
+  }
+  notesToggle.addEventListener('click', () => {
+    notesOpen = !notesOpen;
+    setPref('eventNotesOpen', notesOpen ? '1' : '0');
+    drawNotes();
+    if (notesOpen) notesText.focus();
+  });
+  notesText.addEventListener('input', () => {
+    notesDirty = true;
+    clearTimeout(notesTimer);
+    notesTimer = setTimeout(saveNotes, 600); // one save after typing pauses
+  });
+  notesText.addEventListener('blur', saveNotes);
 
   async function loadItems(selectItemId = null) {
     const token = ++loadToken;

@@ -54,6 +54,10 @@
       <div id="runsheet-body" class="pane-body">
         <div id="runsheet-empty" class="empty-state" hidden><span id="runsheet-empty-text"></span></div>
       </div>
+      <div id="event-notes" class="event-notes">
+        <button id="btn-notes-toggle" class="notes-toggle" type="button" aria-expanded="false" aria-controls="event-notes-text" disabled><span id="notes-toggle-icon"></span><span>Notes</span><span id="notes-dot" class="notes-dot" hidden></span></button>
+        <textarea id="event-notes-text" class="textarea notes-text" aria-label="Notes for this event" placeholder="Notes for this event. Only you see them, they never go on the screen." maxlength="5000" hidden></textarea>
+      </div>
     </section>
     <div id="split-e1" class="splitter" aria-label="Resize run sheet"></div>
     <section class="pane" aria-label="Slides of the selected item">

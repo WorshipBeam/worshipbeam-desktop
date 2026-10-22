@@ -95,6 +95,10 @@ pub fn text(
         out.push_str(&format!("{date}\n"));
     }
     out.push('\n');
+    let notes: String = events_db.query_row("SELECT notes FROM events WHERE id=?", [event_id], |r| r.get(0)).unwrap_or_default();
+    if !notes.is_empty() {
+        out.push_str(&format!("Notes:\n{notes}\n\n"));
+    }
     for (n, item) in items.iter().enumerate() {
         let mut line = format!("{}. {}: {}", n + 1, kind_label(&item.kind), item.title);
         match item.kind.as_str() {

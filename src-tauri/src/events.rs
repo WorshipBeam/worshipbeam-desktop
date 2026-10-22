@@ -5,7 +5,7 @@ use crate::db::nfc;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-const SCHEMA_VERSION: i64 = 12;
+const SCHEMA_VERSION: i64 = 13;
 
 fn items_ddl(table: &str) -> String {
     format!(
@@ -152,6 +152,10 @@ pub fn open(conn: &Connection) -> rusqlite::Result<()> {
              CREATE INDEX event_items_event ON event_items(event_id, position);"
         ))?;
         tx.commit()?;
+    }
+    if version < 13 {
+        // A free-text note on each event, for the operator only (never shown on an output).
+        conn.execute_batch("ALTER TABLE events ADD COLUMN notes TEXT NOT NULL DEFAULT '';")?;
     }
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
@@ -302,6 +306,7 @@ pub struct EventRow {
     pub bg: Bg,
     pub theme_id: Option<i64>,
     pub template: bool,
+    pub notes: String,
 }
 
 #[derive(Deserialize, Debug)]
@@ -321,11 +326,11 @@ fn clean_event(input: EventInput) -> Result<String, String> {
 pub fn list_events(conn: &Connection, templates: bool) -> rusqlite::Result<Vec<EventRow>> {
     let mut st = conn.prepare(
         "SELECT e.id, e.name, e.date, (SELECT count(*) FROM event_items i WHERE i.event_id = e.id),
-                e.bg_mode, e.bg_color, e.bg_media, e.bg_dim, e.bg_text, e.bg_fit, e.theme_id, e.template
+                e.bg_mode, e.bg_color, e.bg_media, e.bg_dim, e.bg_text, e.bg_fit, e.theme_id, e.template, e.notes
          FROM events e WHERE e.template = ?1 ORDER BY COALESCE(e.date, '') DESC, e.id DESC",
     )?;
     let rows = st.query_map([templates], |r| {
-        Ok(EventRow { id: r.get(0)?, name: r.get(1)?, date: r.get(2)?, items: r.get(3)?, bg: bg_from_row(r)?, theme_id: r.get("theme_id")?, template: r.get("template")? })
+        Ok(EventRow { id: r.get(0)?, name: r.get(1)?, date: r.get(2)?, items: r.get(3)?, bg: bg_from_row(r)?, theme_id: r.get("theme_id")?, template: r.get("template")?, notes: r.get("notes")? })
     })?;
     rows.collect()
 }
@@ -349,8 +354,8 @@ pub fn copy_event(conn: &Connection, id: i64, name: &str, as_template: bool) -> 
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     let n = tx
         .execute(
-            "INSERT INTO events (name, date, bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit, theme_id, template)
-             SELECT ?1, date('now', 'localtime'), bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit, theme_id, ?2 FROM events WHERE id=?3",
+            "INSERT INTO events (name, date, bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit, theme_id, template, notes)
+             SELECT ?1, date('now', 'localtime'), bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit, theme_id, ?2, notes FROM events WHERE id=?3",
             params![name, as_template, id],
         )
         .map_err(|e| e.to_string())?;
@@ -362,6 +367,18 @@ pub fn copy_event(conn: &Connection, id: i64, name: &str, as_template: bool) -> 
         .map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())?;
     Ok(copy)
+}
+
+const MAX_NOTES: usize = 5000;
+
+/// The operator's note on an event (empty clears it).
+pub fn set_event_notes(conn: &Connection, id: i64, notes: &str) -> Result<(), String> {
+    let notes = nfc(notes.trim_end());
+    if notes.chars().count() > MAX_NOTES {
+        return Err(format!("A note can have at most {MAX_NOTES} characters."));
+    }
+    let n = conn.execute("UPDATE events SET notes=?1 WHERE id=?2", params![notes, id]).map_err(|e| e.to_string())?;
+    if n == 0 { Err("Event not found".into()) } else { Ok(()) }
 }
 
 pub fn update_event(conn: &Connection, id: i64, input: EventInput) -> Result<(), String> {
@@ -799,6 +816,22 @@ mod tests {
         update_event(&c, a, EventInput { name: " Morning service ".into() }).unwrap();
         assert_eq!(list_events(&c, false).unwrap().iter().find(|e| e.id == a).unwrap().name, "Morning service");
         assert_eq!(update_event(&c, 999, EventInput { name: "x".into() }).unwrap_err(), "Event not found");
+    }
+
+    #[test]
+    fn an_event_note_is_saved_copied_and_limited() {
+        let c = db();
+        let ev = event(&c, "Sunday");
+        let notes = |id: i64| list_events(&c, false).unwrap().into_iter().find(|e| e.id == id).unwrap().notes;
+        assert_eq!(notes(ev), "");
+        set_event_notes(&c, ev, "Choir joins after song 2 \n\n").unwrap();
+        assert_eq!(notes(ev), "Choir joins after song 2");
+        let copy = copy_event(&c, ev, "Next Sunday", false).unwrap();
+        assert_eq!(notes(copy), "Choir joins after song 2");
+        set_event_notes(&c, ev, "").unwrap();
+        assert_eq!(notes(ev), "");
+        assert!(set_event_notes(&c, ev, &"x".repeat(MAX_NOTES + 1)).is_err());
+        assert_eq!(set_event_notes(&c, 999, "x").unwrap_err(), "Event not found");
     }
 
     #[test]

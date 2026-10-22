@@ -642,6 +642,12 @@ async fn reset_themes(s: State<'_, Dbs>) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn set_event_notes(s: State<'_, Dbs>, id: i64, notes: String) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    events::set_event_notes(&c, id, &notes)
+}
+
+#[tauri::command]
 async fn set_event_theme(s: State<'_, Dbs>, id: i64, theme_id: Option<i64>) -> Result<(), String> {
     let c = s.events.lock().map_err(err)?;
     events::set_event_theme(&c, id, theme_id)
@@ -871,6 +877,7 @@ pub fn run() {
             export_songs,
             import_songs,
             import_theme,
+            set_event_notes,
             set_event_theme,
             set_item_theme,
             touch_media,

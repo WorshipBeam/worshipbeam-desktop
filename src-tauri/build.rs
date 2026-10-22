@@ -64,6 +64,7 @@ const COMMANDS: &[&str] = &[
     "search_bible",
     "search_songs",
     "set_event_background",
+    "set_event_notes",
     "set_event_theme",
     "set_item_background",
     "set_item_theme",
