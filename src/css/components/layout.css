@@ -14,7 +14,7 @@
 
 .panes {
   display: grid;
-  grid-template-columns: minmax(180px, var(--w-list, 340px)) 1px minmax(220px, var(--w-slides, 400px)) 1px minmax(240px, 1fr);
+  grid-template-columns: minmax(180px, var(--w-list, 340px)) 1px minmax(220px, 1fr) 1px minmax(240px, var(--w-right, 400px));
   min-height: 0;
 }
 .pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); }
@@ -77,7 +77,7 @@
   display: grid;
   grid-template-columns:
     minmax(108px, calc(var(--w-list, 340px) - 72px)) 72px 1px
-    minmax(220px, var(--w-slides, 400px)) 1px minmax(240px, 1fr);
+    minmax(220px, 1fr) 1px minmax(240px, var(--w-right, 400px));
   min-height: 0;
 }
 .bible-panes > .pane:first-child { border-right: 1px solid var(--border); }

@@ -659,10 +659,10 @@ const root = document.documentElement;
 const leftWidth = () => $('pane-chapters').getBoundingClientRect().right - $('pane-books').getBoundingClientRect().left;
 const widths = {
   '--w-list': { min: 220, max: 600, storageKey: 'w-list' },
-  '--w-slides': { min: 240, max: 700, storageKey: 'w-slides' },
+  '--w-right': { min: 240, max: 700, storageKey: 'w-right', invert: true }, // the live pane keeps its width when the others are resized
 };
 initSplitter($('split-1'), { container: root, variable: '--w-list', ...widths['--w-list'] });
-initSplitter($('split-2'), { container: root, variable: '--w-slides', ...widths['--w-slides'] });
+initSplitter($('split-2'), { container: root, variable: '--w-right', ...widths['--w-right'] });
 // Height of the events list above the run sheet (Events tab).
 initSplitter($('split-rows'), {
   container: root,
@@ -677,12 +677,12 @@ initSplitter($('split-t2'), { container: root, variable: '--w-props', min: 260, 
 // The media library gets most of the width; the preview beside it stays small.
 initSplitter($('split-m1'), { container: root, variable: '--w-media', min: 320, max: 1200, storageKey: 'w-media' });
 initSplitter($('split-e1'), { container: root, variable: '--w-list', ...widths['--w-list'] });
-initSplitter($('split-e2'), { container: root, variable: '--w-slides', ...widths['--w-slides'] });
+initSplitter($('split-e2'), { container: root, variable: '--w-right', ...widths['--w-right'] });
 initSplitter($('split-b1'), { container: root, variable: '--w-list', ...widths['--w-list'], measure: leftWidth });
 // Heights of the related verses (under the verses) and the history (under the books): the bar resizes the area below it.
 initSplitter($('split-xrefs'), { container: root, variable: '--h-xrefs', min: 60, max: () => Math.max(120, $('verses-body').parentElement.clientHeight - 160), storageKey: 'h-xrefs', axis: 'y', invert: true });
 initSplitter($('split-hist'), { container: root, variable: '--h-history', min: 60, max: () => Math.max(120, $('books-body').parentElement.clientHeight - 200), storageKey: 'h-history', axis: 'y', invert: true });
-initSplitter($('split-b2'), { container: root, variable: '--w-slides', ...widths['--w-slides'] });
+initSplitter($('split-b2'), { container: root, variable: '--w-right', ...widths['--w-right'] });
 
 // ---------- Service timer (right pane) ----------
 for (const slot of document.querySelectorAll('.timer-slot')) slot.append(createServiceTimerSection(store));
