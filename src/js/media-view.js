@@ -28,9 +28,14 @@ export function createMediaView({ store }) {
   const previewPlayers = [];
   let selectedId = null;
   let tab = TABS.some((t) => t.id === getPref('mediaTab')) ? getPref('mediaTab') : 'all';
+  let picks = new Set(); // several items selected (Shift or Ctrl/Cmd+click), for deleting them together
   let view = getPref('mediaView') === 'list' ? 'list' : 'grid';
 
-  const select = (m) => { selectedId = m?.id ?? null; showPreview(m ?? null); };
+  const select = (m) => {
+    selectedId = m?.id ?? null;
+    if (picks.size) { picks.clear(); markPicks(); }
+    showPreview(m ?? null);
+  };
   const list = createListbox({
     label: 'Media library',
     rowHeight: 52,
@@ -43,6 +48,41 @@ export function createMediaView({ store }) {
   $('media-list-body').prepend(list.el, grid.el);
 
   // ----- tabs and the list / grid switch -----
+  function markPicks() {
+    const widget = active();
+    widget.items.forEach((m, n) => widget.markRow(n, 'multi', picks.size > 1 && picks.has(m.id)));
+    syncButtons();
+  }
+
+  // Shift+click selects a range, Ctrl/Cmd+click adds or removes one. The preview keeps showing the main selection.
+  for (const [widget, rowClass] of [[list, '.row'], [grid, '.cell']]) {
+    widget.el.addEventListener('click', (ev) => {
+      const rowEl = ev.target.closest(rowClass);
+      if (!rowEl || !(ev.shiftKey || ev.metaKey || ev.ctrlKey)) return;
+      ev.stopPropagation();
+      widget.focus();
+      const items = widget.items;
+      const index = Number(rowEl.dataset.index);
+      const id = items[index].id;
+      if (ev.shiftKey) {
+        const a = Math.max(0, items.findIndex((m) => m.id === selectedId));
+        picks = new Set(items.slice(Math.min(a, index), Math.max(a, index) + 1).map((m) => m.id));
+      } else {
+        if (picks.size < 2) picks = new Set(selectedId == null ? [] : [selectedId]);
+        if (picks.has(id) && id !== selectedId) picks.delete(id);
+        else picks.add(id);
+      }
+      markPicks();
+    }, true);
+  }
+
+  function syncButtons() {
+    const several = picks.size > 1;
+    $('btn-media-rename').disabled = several || !current();
+    $('btn-media-delete').disabled = !current();
+    $('btn-media-delete').textContent = several ? `Delete ${picks.size}` : 'Delete';
+  }
+
   const tabs = createTabs({
     label: 'Media type',
     tabs: TABS,
@@ -92,6 +132,7 @@ export function createMediaView({ store }) {
     $('media-title').textContent = m ? m.name : 'Preview';
     $('btn-media-rename').disabled = !m;
     $('btn-media-delete').disabled = !m;
+    $('btn-media-delete').textContent = 'Delete';
     // The preview is only built while the Media tab is on screen. A looping video in a hidden tab would keep
     // decoding (CPU, graphics and file reads) for as long as the app runs.
     if (!m || $('media-panes').hidden) return;
@@ -195,12 +236,19 @@ export function createMediaView({ store }) {
   async function remove() {
     const m = current();
     if (!m) return;
-    const usage = await api.mediaUsage(m.id);
+    const chosen = picks.size > 1 ? store.get().mediaList.filter((x) => picks.has(x.id)) : [m];
     const { display } = store.get();
-    const live = display.bgMode === 'media' && display.bgMedia === m.id;
+    const live = chosen.some((x) => display.bgMode === 'media' && display.bgMedia === x.id);
+    let events = 0;
+    let items = 0;
+    for (const x of chosen) {
+      const usage = await api.mediaUsage(x.id);
+      events += usage.events;
+      items += usage.items;
+    }
     const parts = [];
-    if (usage.events) parts.push(`${usage.events} event${usage.events > 1 ? 's' : ''}`);
-    if (usage.items) parts.push(`${usage.items} run-sheet item${usage.items > 1 ? 's' : ''}`);
+    if (events) parts.push(`${events} event${events > 1 ? 's' : ''}`);
+    if (items) parts.push(`${items} run-sheet item${items > 1 ? 's' : ''}`);
     if (live) parts.push('the default background');
     const ok = await confirmDialog({
       openModal,
@@ -208,21 +256,23 @@ export function createMediaView({ store }) {
       confirmLabel: 'Delete',
       build(body) {
         const p = el('div', 'confirm-text');
-        p.append('Delete ', el('strong', '', m.name), ' from the library?');
-        if (parts.length) p.append(` It is used by ${parts.join(' and ')}. A background goes back to its default, and a run-sheet item that plays this file shows as missing.`);
+        p.append('Delete ', el('strong', '', chosen.length > 1 ? `${chosen.length} files` : m.name), ' from the library?');
+        if (parts.length) p.append(` ${chosen.length > 1 ? 'They are' : 'It is'} used by ${parts.join(' and ')}. A background goes back to its default, and a run-sheet item that plays ${chosen.length > 1 ? 'a deleted file' : 'this file'} shows as missing.`);
         body.append(p);
       },
     });
     if (!ok) return;
-    await api.deleteMedia(m.id);
+    const gone = new Set(chosen.map((x) => x.id));
+    for (const x of chosen) await api.deleteMedia(x.id);
     if (live) updateDisplay(store, { bgMode: 'color', bgMedia: null });
     // Land on the neighbor of what was deleted.
     const widget = active();
+    const before = widget.items;
     const at = widget.selectedIndex;
+    picks.clear();
     await loadMedia(store);
-    const items = widget.items;
-    const after = items[at + 1] ?? items[at - 1] ?? null;
-    render(after && after.id !== m.id ? after.id : null);
+    const after = before.slice(at + 1).find((x) => !gone.has(x.id)) ?? before.slice(0, at).reverse().find((x) => !gone.has(x.id)) ?? null;
+    render(after ? after.id : null);
     active().focus();
   }
 

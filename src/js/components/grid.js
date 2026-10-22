@@ -114,5 +114,6 @@ export function createGrid({ label, renderCell, getLabel = null, onSelect = () =
     get selectedItem() { return items[selected]; },
     get length() { return items.length; },
     get items() { return items; },
+    markRow(i, cls, on) { cells[i]?.classList.toggle(cls, on); },
   };
 }
