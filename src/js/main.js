@@ -825,15 +825,15 @@ function openThemeView() {
   themeViewLoading ??= import('./theme-view.js').then((m) => { themeView = m.createThemeView({ store }); return themeView; });
   themeViewLoading.then((view) => { if (store.get().tab === 'themes') view.activate(); });
 }
-// A .wbtheme file opened from the system (double-click) is added and shown in the Themes tab. Songs are not
-// imported this way: the message points to where that is done.
+// A .wbtheme file opened from the system (double-click) is added and shown in the Themes tab. Song files cannot be
+// imported yet, and the message says so.
 async function openOpenedFiles() {
   const paths = await api.takeOpenedFiles();
   const themes = paths.filter((p) => p.toLowerCase().endsWith('.wbtheme'));
   if (paths.length > themes.length) {
     openModal({
       title: 'Songs file',
-      build: (body) => body.append(el('div', 'confirm-text', 'To add the songs in this file, open Settings, go to Data and use Import songs.')),
+      build: (body) => body.append(el('div', 'confirm-text', 'Adding songs from a file is not available in this version.')),
       actions: [{ label: 'OK', primary: true, onClick: (close) => close() }],
     });
   }
