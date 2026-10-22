@@ -127,7 +127,6 @@ async function runSearch() {
   const hits = await api.searchSongs(search.value, lang || null);
   if (token !== searchToken) return;
   songs.setItems(hits);
-  $('songs-count').textContent = String(hits.length);
 }
 search.addEventListener('input', () => {
   search.classList.remove('invalid');
@@ -533,6 +532,7 @@ announceLibraryUpdate(store, () => {
   if (tab === 'events') eventsView.activate();
 });
 $('btn-song-edit').addEventListener('click', editSong);
+$('btn-song-new').addEventListener('click', newSong);
 $('btn-song-online').addEventListener('click', () => {
   openOnlineSongs({ query: search.value, onAdded: (id) => { loadSongLanguages(); revealSong(id); } });
 });
