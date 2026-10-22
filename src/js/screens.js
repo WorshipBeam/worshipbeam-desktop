@@ -38,6 +38,7 @@ export function createScreens({ store, outputStateFor }) {
   let config = loadConfig();
   const open = new Map(); // window label -> screen key
   const held = new Set(); // labels of screens that do not follow what goes live (they keep what they show)
+  const lastSent = new Map(); // label -> the state last sent to that screen, so a held screen can be previewed
   let server = null; // { port, ip } while the web-address server runs
 
   const cfg = (key) => ({ ...DEFAULT_CONFIG, ...config[key] });
@@ -56,11 +57,14 @@ export function createScreens({ store, outputStateFor }) {
   function pushTo(label, { force = false } = {}) {
     if (held.has(label) && !force) return;
     const key = open.get(label);
+    if (!key) return;
+    const state = outputStateFor(cfg(key));
+    lastSent.set(label, state);
     if (label === ADDRESS.label) {
-      if (key) api.browserOutputPublish(JSON.stringify(outputStateFor(cfg(key)))).catch(() => {});
+      api.browserOutputPublish(JSON.stringify(state)).catch(() => {});
       return;
     }
-    if (key) api.emitTo(label, 'output:state', outputStateFor(cfg(key)));
+    api.emitTo(label, 'output:state', state);
   }
   const pushAll = () => { for (const label of open.keys()) pushTo(label); };
 
@@ -85,6 +89,7 @@ export function createScreens({ store, outputStateFor }) {
     const first = monitors.find((m) => open.has(windowLabel(m)));
     const aspect = first ? first.width / first.height : open.has(STREAM.label) ? 16 / 9 : null;
     for (const label of held) if (!open.has(label)) held.delete(label);
+    for (const label of lastSent.keys()) if (!open.has(label)) lastSent.delete(label);
     targetsChanged();
     store.set({ outputOpen: open.size > 0, ...(aspect ? { outputAspect: aspect } : {}) });
     $('btn-screens-stop').disabled = open.size === 0;
@@ -329,6 +334,11 @@ export function createScreens({ store, outputStateFor }) {
     // For the Live preview: every screen that is switched on, and the settings of one of them.
     previewChoices: () => [...monitors.map((m, i) => ({ value: screenKey(m), label: withTag(`Screen ${i + 1}`, cfg(screenKey(m)).tag) })), { value: STREAM.key, label: withTag('Stream', cfg(STREAM.key).tag) }].filter((c) => cfg(c.value).on),
     configOf: cfg,
+    // What a screen that is set to keep what it shows is showing right now (null when it follows the live content).
+    heldState(key) {
+      const label = [...open].find(([l, k]) => k === key && held.has(l))?.[0];
+      return label ? lastSent.get(label) ?? null : null;
+    },
     // Finds the connected screens at startup, so the Live preview can offer them before the Screens tab is opened.
     async preload() {
       if (monitors.length) return;

@@ -235,6 +235,7 @@ function drawTargets() {
   }
 }
 window.addEventListener('screen-targets', drawTargets);
+window.addEventListener('screen-targets', () => { if (store.get().previewScreen) renderLiveMonitor(store.get()); }); // a screen may have started or stopped following
 
 // In each Live pane's header: which screen the preview mirrors, with that screen's own theme, background and content.
 const previewPickers = [...document.querySelectorAll('.pane-live .pane-head')].map((head) => {
@@ -371,7 +372,7 @@ const monitors = [...document.querySelectorAll('.live-monitor')].map((box, i) =>
 setVideoCommander((cmd) => { screens.sendVideo(cmd); for (const m of monitors) m.control(cmd); });
 
 function renderLiveMonitor(s) {
-  const state = s.previewScreen ? outputStateFor(screens.configOf(s.previewScreen)) : {
+  const state = s.previewScreen ? screens.heldState(s.previewScreen) ?? outputStateFor(screens.configOf(s.previewScreen)) : {
     columns: s.live && !s.blank ? s.live.columns.map((c) => buildColumn(c, modeFor(c, s.display), hiddenMarks(s.display))) : [],
     widget: s.blank ? null : s.live?.widget ?? null,
     background: s.cleared ? plainBackground(s.display) : resolveBackground(s.live?.bg, s.display, s.media),
