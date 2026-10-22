@@ -41,6 +41,7 @@ export function createScreens({ store, outputStateFor }) {
   const patch = (key, change) => {
     config[key] = { ...cfg(key), ...change };
     setJson(STORAGE, config);
+    window.dispatchEvent(new Event('screen-config')); // a Live preview that mirrors this screen redraws
   };
 
   function note(text) {
@@ -174,6 +175,7 @@ export function createScreens({ store, outputStateFor }) {
       note(String(e));
     }
     render();
+    window.dispatchEvent(new Event('screen-list'));
   }
 
   function pick(label, options, value, onChange) {
@@ -309,6 +311,15 @@ export function createScreens({ store, outputStateFor }) {
     // The screens that are presenting: [{ label, name, following }]. A screen that does not follow keeps what it shows.
     targets: () => [...open.keys()].map((label) => ({ label, name: nameOf(label), following: !held.has(label) })),
     setFollowing,
+    // For the Live preview: every screen that is switched on, and the settings of one of them.
+    previewChoices: () => [...monitors.map((m, i) => ({ value: screenKey(m), label: `Screen ${i + 1}` })), { value: STREAM.key, label: 'Stream' }].filter((c) => cfg(c.value).on),
+    configOf: cfg,
+    // Finds the connected screens at startup, so the Live preview can offer them before the Screens tab is opened.
+    async preload() {
+      if (monitors.length) return;
+      try { monitors = await api.listMonitors(); } catch { return; }
+      window.dispatchEvent(new Event('screen-list'));
+    },
     // Sends a video player command (toggle, seek, volume, mute, loop) to every output screen.
     sendVideo(cmd) { for (const label of open.keys()) api.emitTo(label, 'output:video', cmd); },
     start: startEnabled,

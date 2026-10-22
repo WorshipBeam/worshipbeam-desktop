@@ -60,6 +60,7 @@ const store = createStore({
   settingsOpen: false,
   timerOpen: false,   // the service timer strip in the right pane is open
   showChords: false,     // chords above the lyrics in the slide list (control window only)
+  previewScreen: '',     // the screen the Live preview mirrors ('' = the main preview)
   outputAspect: 16 / 9,  // width / height of the chosen output display
   autoLive: true,    // clicking/arrowing to a slide or verse shows it live immediately
 });
@@ -236,6 +237,32 @@ function drawTargets() {
 }
 window.addEventListener('screen-targets', drawTargets);
 
+// In each Live pane's header: which screen the preview mirrors, with that screen's own theme, background and content.
+const previewPickers = [...document.querySelectorAll('.pane-live .pane-head')].map((head) => {
+  const sel = createSelect({ label: 'Screen to preview', onChange: (v) => store.set({ previewScreen: v }) });
+  const slot = document.createElement('span');
+  slot.className = 'pane-actions';
+  slot.append(sel.el);
+  head.append(slot);
+  return { sel, slot };
+});
+function drawPreviewPickers() {
+  const choices = screens.previewChoices();
+  const known = choices.some((c) => c.value === store.get().previewScreen);
+  if (!known && store.get().previewScreen) store.set({ previewScreen: '' }); // the screen went away
+  for (const { sel, slot } of previewPickers) {
+    slot.hidden = !choices.length;
+    sel.setOptions([{ value: '', label: 'Main preview' }, ...choices]);
+    sel.setValue(store.get().previewScreen);
+  }
+}
+window.addEventListener('screen-list', drawPreviewPickers);
+screens.preload();
+window.addEventListener('screen-config', () => {
+  drawPreviewPickers(); // a screen may have been switched on or off
+  if (store.get().previewScreen) renderLiveMonitor(store.get());
+});
+
 function pushOutput() {
   if (screens.presenting()) screens.pushAll();
 }
@@ -292,6 +319,10 @@ store.subscribe((s, changed) => {
     $('btn-song-edit').disabled = !s.song;
     $('btn-add-song-event').disabled = !s.song;
   }
+  if (changed.includes('previewScreen')) {
+    for (const { sel } of previewPickers) sel.setValue(s.previewScreen);
+    renderLiveMonitor(s);
+  }
   if (changed.includes('outputAspect')) for (const m of monitors) m.setAspect(s.outputAspect);
   if (changed.includes('lang')) {
     runSearch();
@@ -341,7 +372,7 @@ const monitors = [...document.querySelectorAll('.live-monitor')].map((box, i) =>
 setVideoCommander((cmd) => { screens.sendVideo(cmd); for (const m of monitors) m.control(cmd); });
 
 function renderLiveMonitor(s) {
-  const state = {
+  const state = s.previewScreen ? outputStateFor(screens.configOf(s.previewScreen)) : {
     columns: s.live && !s.blank ? s.live.columns.map((c) => buildColumn(c, modeFor(c, s.display), hiddenMarks(s.display))) : [],
     widget: s.blank ? null : s.live?.widget ?? null,
     background: s.cleared ? plainBackground(s.display) : resolveBackground(s.live?.bg, s.display, s.media),
