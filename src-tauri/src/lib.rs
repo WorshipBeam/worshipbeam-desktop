@@ -615,12 +615,20 @@ async fn import_theme(app: tauri::AppHandle, path: String) -> Result<i64, String
                 return Err(format!("The picture \"{name}\" is not an image."));
             }
             let c = s.events.lock().map_err(err)?;
-            let item = media::commit_staged(&c, &s.media_dir, staged)?;
-            let _ = media::rename(&c, item.id, name);
+            let (item, added) = media::commit_staged_unique(&c, &s.media_dir, staged)?;
+            // Only a picture that was really added gets the name from the file; one already in the library keeps its own.
+            if added {
+                let _ = media::rename(&c, item.id, name);
+            }
             new_ids.push(Some(item.id));
         }
         file.theme.remap_media(|i| usize::try_from(i).ok().and_then(|i| new_ids.get(i).copied().flatten()));
         let c = s.events.lock().map_err(err)?;
+        // Pictures already in the library were reused above, so a theme imported twice matches the first copy exactly.
+        let existing = themes::list(&c).map_err(err)?;
+        if existing.iter().any(|t| t.name == file.name && t.theme == file.theme) {
+            return Err("This theme is already in your list.".to_string());
+        }
         themes::create(&c, &file.name, file.theme)
     })
     .await

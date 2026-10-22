@@ -86,6 +86,11 @@ export async function importFromPaths(paths, store, onNote) {
   for (const outcome of await api.importMediaPaths(paths)) {
     if (outcome.error) { onNote(outcome.error); continue; }
     const item = outcome.item;
+    if (outcome.duplicate) { // already in the library: select it, but do not process or delete it
+      onNote(`"${item.name}" is already in the library.`);
+      done.push(item);
+      continue;
+    }
     try {
       const url = api.convertFileSrc(item.path);
       if (item.kind === 'audio') {

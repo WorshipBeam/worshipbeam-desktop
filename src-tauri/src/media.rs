@@ -191,6 +191,34 @@ pub fn commit_staged(conn: &Connection, dir: &Path, staged: Staged) -> Result<Me
     get(conn, dir, id).map_err(|e| e.to_string())
 }
 
+/// True when both files hold the same bytes. They are read in pieces, since a video can be gigabytes.
+fn same_bytes(a: &Path, b: &Path) -> bool {
+    let (Ok(mut fa), Ok(mut fb)) = (std::fs::File::open(a), std::fs::File::open(b)) else { return false };
+    let (mut ba, mut bb) = (vec![0u8; 64 * 1024], vec![0u8; 64 * 1024]);
+    loop {
+        let Ok(n) = fa.read(&mut ba) else { return false };
+        if n == 0 {
+            return matches!(fb.read(&mut bb), Ok(0));
+        }
+        if fb.read_exact(&mut bb[..n]).is_err() || ba[..n] != bb[..n] {
+            return false;
+        }
+    }
+}
+
+/// Adds a staged file to the library, unless the library already holds an identical file of the same kind:
+/// then the staged copy is dropped and the existing item is returned. The flag says whether it was added.
+pub fn commit_staged_unique(conn: &Connection, dir: &Path, staged: Staged) -> Result<(MediaItem, bool), String> {
+    let found = list(conn, dir).map_err(|e| e.to_string())?.into_iter().find(|m| m.kind == staged.kind && m.bytes == staged.bytes as i64 && same_bytes(Path::new(&m.path), &staged.path));
+    match found {
+        Some(item) => {
+            let _ = std::fs::remove_file(&staged.path);
+            Ok((item, false))
+        }
+        None => commit_staged(conn, dir, staged).map(|item| (item, true)),
+    }
+}
+
 /// Copies one image, video or audio file into the library. The file is streamed by the OS copy, never loaded whole.
 #[cfg(test)]
 pub fn import_file(conn: &Connection, dir: &Path, src: &Path) -> Result<MediaItem, String> {
@@ -202,6 +230,8 @@ pub fn import_file(conn: &Connection, dir: &Path, src: &Path) -> Result<MediaIte
 pub struct ImportOutcome {
     pub item: Option<MediaItem>,
     pub error: Option<String>,
+    /// The library already held this file, so `item` is the existing entry and nothing was added.
+    pub duplicate: bool,
 }
 
 /// Imports several files. Each is copied without holding the database lock, which is only taken for the quick
@@ -212,11 +242,11 @@ pub fn import_paths(conn: &std::sync::Mutex<Connection>, dir: &Path, paths: &[St
         .map(|p| {
             let result = stage_file(dir, Path::new(p)).and_then(|staged| {
                 let c = conn.lock().map_err(|e| e.to_string())?;
-                commit_staged(&c, dir, staged)
+                commit_staged_unique(&c, dir, staged)
             });
             match result {
-                Ok(item) => ImportOutcome { item: Some(item), error: None },
-                Err(error) => ImportOutcome { item: None, error: Some(error) },
+                Ok((item, added)) => ImportOutcome { item: Some(item), error: None, duplicate: !added },
+                Err(error) => ImportOutcome { item: None, error: Some(error), duplicate: false },
             }
         })
         .collect()
@@ -323,6 +353,25 @@ mod tests {
         assert!(src.exists());
         let webp = [b"RIFF".as_slice(), &[0, 0, 0, 0], b"WEBPVP8 "].concat();
         assert!(import_file(&c, &lib, &source(&dir, "a.webp", &webp)).unwrap().path.ends_with(".webp"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn importing_the_same_file_twice_adds_nothing() {
+        let (c, dir) = setup();
+        let lib = lib(&dir);
+        let shared = std::sync::Mutex::new(c);
+        let a = source(&dir, "Sun.png", PNG).to_string_lossy().to_string();
+        let copy = source(&dir, "Sun copy.png", PNG).to_string_lossy().to_string();
+        let other = source(&dir, "Moon.png", &[PNG, &[9]].concat()).to_string_lossy().to_string();
+        let first = import_paths(&shared, &lib, &[a.clone()]);
+        assert!(!first[0].duplicate);
+        // The same bytes under another name are the same file; different bytes are not.
+        let again = import_paths(&shared, &lib, &[a, copy, other]);
+        assert!(again[0].duplicate && again[1].duplicate && !again[2].duplicate);
+        assert_eq!(again[0].item.as_ref().unwrap().id, first[0].item.as_ref().unwrap().id);
+        let c = shared.into_inner().unwrap();
+        assert_eq!(list(&c, &lib).unwrap().len(), 2);
         let _ = std::fs::remove_dir_all(dir);
     }
 
