@@ -1,7 +1,7 @@
 import * as api from './api.js';
 import { createSelect } from './components/select.js';
 import { colorControl, BG_PRESETS } from './components/color-control.js';
-import { el, button, toggle as switchControl } from './components/form.js';
+import { el, button, input, toggle as switchControl } from './components/form.js';
 import { reportVideo } from './media-player.js';
 import { getJson, setJson } from './prefs.js';
 import { showError } from './components/error-dialog.js';
@@ -9,12 +9,15 @@ import { showError } from './components/error-dialog.js';
 // Screen manager: every connected display can present, each with its own theme, background and content (for
 // example the stage screen shows a stage theme with the clock and timer, while the projector shows the song).
 // Settings are remembered per display.
-const DEFAULT_CONFIG = { on: false, themeId: null, bgMode: 'follow', bgColor: '#000000', shows: 'live', via: 'window', network: 'local' };
+const DEFAULT_CONFIG = { on: false, themeId: null, tag: '', bgMode: 'follow', bgColor: '#000000', shows: 'live', via: 'window', network: 'local' };
 const STORAGE = 'screens';
 
 // A display's identity. It survives the monitor list changing order, so a screen keeps its settings.
 const screenKey = (m) => `${m.name}|${m.x},${m.y}|${m.width}x${m.height}`;
 const windowLabel = (m) => `out-${m.index}`;
+const MAX_TAG = 24;
+// "Screen 2" or, when the screen has a label of its own (Choir, Singers…), "Screen 2 · Choir".
+const withTag = (base, tag) => (tag ? `${base} · ${tag}` : base);
 
 // The stream output is not tied to a display. It goes out as a window to capture, or as a web address.
 const STREAM = { stream: true, key: 'stream', label: 'out-stream' };
@@ -64,7 +67,7 @@ export function createScreens({ store, outputStateFor }) {
   // ----- choosing which screens follow what goes live -----
   const nameOf = (label) => {
     const i = monitors.findIndex((m) => windowLabel(m) === label);
-    return i >= 0 ? `Screen ${i + 1}` : 'Stream';
+    return i >= 0 ? withTag(`Screen ${i + 1}`, cfg(screenKey(monitors[i])).tag) : withTag('Stream', cfg(STREAM.key).tag);
   };
   const targetsChanged = () => window.dispatchEvent(new Event('screen-targets'));
   function setFollowing(label, follow) {
@@ -199,14 +202,26 @@ export function createScreens({ store, outputStateFor }) {
     const box = el('div', `screen-card${live ? ' presenting' : ''}`);
 
     const head = el('div', 'screen-head');
+    let title;
     if (m.stream) {
-      head.append(el('span', 'screen-title', 'Stream'), el('span', 'hint', byAddress ? 'Web address' : '1920×1080 window'));
+      title = el('span', 'screen-title', withTag('Stream', c.tag));
+      head.append(title, el('span', 'hint', byAddress ? 'Web address' : '1920×1080 window'));
     } else {
-      head.append(el('span', 'screen-title', `Screen ${i + 1}`), el('span', 'hint', `${m.name} · ${m.width}×${m.height}`));
+      title = el('span', 'screen-title', withTag(`Screen ${i + 1}`, c.tag));
+      head.append(title, el('span', 'hint', `${m.name} · ${m.width}×${m.height}`));
       if (m.primary) head.append(el('span', 'screen-chip', 'Control display'));
     }
     if (live) head.append(el('span', 'screen-chip live', 'Presenting'));
     box.append(head);
+    const tag = input(null, c.tag, 'Audience, Choir, Lobby…');
+    tag.maxLength = MAX_TAG;
+    tag.setAttribute('aria-label', 'Label for this screen');
+    tag.addEventListener('input', () => {
+      patch(key, { tag: tag.value.trim() });
+      title.textContent = withTag(m.stream ? 'Stream' : `Screen ${i + 1}`, cfg(key).tag);
+      targetsChanged(); // the Send to buttons use the label
+    });
+    box.append(row('Label', tag));
     box.append(row(m.stream ? 'Use the stream' : 'Use this screen', switchControl(m.stream ? 'Use the stream' : 'Use this screen', c.on, (v) => {
       patch(key, { on: v });
       if (m.stream) syncObsServer();
@@ -312,7 +327,7 @@ export function createScreens({ store, outputStateFor }) {
     targets: () => [...open.keys()].map((label) => ({ label, name: nameOf(label), following: !held.has(label) })),
     setFollowing,
     // For the Live preview: every screen that is switched on, and the settings of one of them.
-    previewChoices: () => [...monitors.map((m, i) => ({ value: screenKey(m), label: `Screen ${i + 1}` })), { value: STREAM.key, label: 'Stream' }].filter((c) => cfg(c.value).on),
+    previewChoices: () => [...monitors.map((m, i) => ({ value: screenKey(m), label: withTag(`Screen ${i + 1}`, cfg(screenKey(m)).tag) })), { value: STREAM.key, label: withTag('Stream', cfg(STREAM.key).tag) }].filter((c) => cfg(c.value).on),
     configOf: cfg,
     // Finds the connected screens at startup, so the Live preview can offer them before the Screens tab is opened.
     async preload() {
