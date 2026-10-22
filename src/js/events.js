@@ -107,6 +107,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
 
   // ----- loading -----
   async function loadEvents(selectId = event?.id) {
+    await saveNotes(); // so the fresh list below already has the note that was just typed
     events = await api.listEvents(showingTemplates);
     eventsList.setItems(events);
     $('events-count').textContent = events.length ? String(events.length) : '';
@@ -141,12 +142,14 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   let notesOpen = getPref('eventNotesOpen') === '1';
   let notesTimer = null;
   let notesDirty = false;
+  const notesDrafts = new Map(); // event id -> text that could not be saved, kept so it is not lost
 
   function syncNotes() {
     notesToggle.disabled = !event;
-    notesText.value = event?.notes ?? '';
+    const draft = event ? notesDrafts.get(event.id) : undefined;
+    notesText.value = draft ?? event?.notes ?? '';
     notesText.disabled = !event;
-    notesDirty = false;
+    notesDirty = draft !== undefined;
     clearTimeout(notesTimer);
     drawNotes();
   }
@@ -166,7 +169,9 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     try {
       await api.setEventNotes(target.id, value);
       target.notes = value.trimEnd();
+      notesDrafts.delete(target.id);
     } catch (e) {
+      notesDrafts.set(target.id, value); // shown again when this event is opened, and saved again on the next try
       showError(e);
     }
     if (target === event) drawNotes();
@@ -183,6 +188,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     notesTimer = setTimeout(saveNotes, 600); // one save after typing pauses
   });
   notesText.addEventListener('blur', saveNotes);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveNotes(); }); // the window is being hidden or closed
 
   async function loadItems(selectItemId = null) {
     const token = ++loadToken;
