@@ -373,7 +373,7 @@ mod tests {
         let a = source(&dir, "Sun.png", PNG).to_string_lossy().to_string();
         let copy = source(&dir, "Sun copy.png", PNG).to_string_lossy().to_string();
         let other = source(&dir, "Moon.png", &[PNG, &[9]].concat()).to_string_lossy().to_string();
-        let first = import_paths(&shared, &lib, &[a.clone()]);
+        let first = import_paths(&shared, &lib, std::slice::from_ref(&a));
         assert!(!first[0].duplicate);
         // The same bytes under another name are the same file; different bytes are not.
         let again = import_paths(&shared, &lib, &[a, copy, other]);
