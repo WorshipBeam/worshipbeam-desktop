@@ -11,6 +11,7 @@ import { mediaUrl, describeMedia, loadMedia, pushDropHandler } from './media.js'
 import { updateDisplay } from './display.js';
 import { createAudioPlayer } from './media-player.js';
 import { renderMediaRow, renderMediaCell, importIntoLibrary, chooseAndImport } from './media-row.js';
+import { showError } from './components/error-dialog.js';
 
 const TABS = [{ id: 'all', label: 'All' }, { id: 'image', label: 'Images' }, { id: 'video', label: 'Videos' }, { id: 'audio', label: 'Audio' }];
 const EMPTY = {
@@ -27,8 +28,8 @@ export function createMediaView({ store }) {
   const $ = (id) => document.getElementById(id);
   const previewPlayers = [];
   let selectedId = null;
-  let tab = TABS.some((t) => t.id === getPref('mediaTab')) ? getPref('mediaTab') : 'all';
   let picks = new Set(); // several items selected (Shift or Ctrl/Cmd+click), for deleting them together
+  let tab = TABS.some((t) => t.id === getPref('mediaTab')) ? getPref('mediaTab') : 'all';
   let view = getPref('mediaView') === 'list' ? 'list' : 'grid';
 
   const select = (m) => {
@@ -47,7 +48,6 @@ export function createMediaView({ store }) {
   const active = () => (view === 'grid' ? grid : list);
   $('media-list-body').prepend(list.el, grid.el);
 
-  // ----- tabs and the list / grid switch -----
   function markPicks() {
     const widget = active();
     widget.items.forEach((m, n) => widget.markRow(n, 'multi', picks.size > 1 && picks.has(m.id)));
@@ -83,6 +83,7 @@ export function createMediaView({ store }) {
     $('btn-media-delete').textContent = several ? `Delete ${picks.size}` : 'Delete';
   }
 
+  // ----- tabs and the list / grid switch -----
   const tabs = createTabs({
     label: 'Media type',
     tabs: TABS,
@@ -115,8 +116,7 @@ export function createMediaView({ store }) {
   }
 
   function showStatus(text) {
-    $('media-status').textContent = text;
-    $('media-status').hidden = !text;
+    if (text) showError(text, 'Import problem');
   }
 
   // Empties the preview, freeing a playing video's decoder and a picture's decoded copy.

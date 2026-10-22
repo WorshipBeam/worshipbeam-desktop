@@ -6,10 +6,15 @@ export function el(tag, className, text) {
   return e;
 }
 
-// The red line at the bottom of a dialog; screen readers announce what is put in it.
+// Where a dialog reports an error. Setting its text shows the error in a popup over the dialog (after the current
+// handler finishes, so a focus() call that follows the assignment does not pull focus out of the popup). Clearing it
+// does nothing, so existing `error.textContent = ''` calls stay harmless.
 export function errorLine() {
   const e = el('div', 'form-error');
-  e.setAttribute('role', 'alert');
+  Object.defineProperty(e, 'textContent', {
+    get: () => '',
+    set(text) { if (text) queueMicrotask(() => import('./error-dialog.js').then((m) => m.showError(text))); },
+  });
   return e;
 }
 

@@ -3,6 +3,7 @@ import { on } from './shortcuts.js';
 import { createListbox } from './components/listbox.js';
 import { placePopup } from './components/popup.js';
 import { el } from './components/form.js';
+import { showError } from './components/error-dialog.js';
 
 // Search the Bible by the words in its verses. The results open in a list under the search box; choosing one
 // opens that chapter at the verse. getTranslation() says which version to search (the first one chosen).
@@ -75,7 +76,7 @@ export function createBibleSearch({ input, getTranslation, onPick }) {
       try {
         hits = await api.searchBible(translation, query);
       } catch (e) {
-        if (mine === token) head.textContent = String(e);
+        if (mine === token) { head.textContent = ''; showError(e); }
         return false;
       }
       if (mine !== token) return false;

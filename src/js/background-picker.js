@@ -8,6 +8,7 @@ import { thumbUrl, mediaUrl, loadMedia, pushDropHandler } from './media.js';
 import { renderMediaRow, importIntoLibrary, chooseAndImport } from './media-row.js';
 import { toPayload } from './background.js';
 import { resolveTheme } from './theme.js';
+import { showError } from './components/error-dialog.js';
 
 const DIMS = [[0, 'None'], [20, '20%'], [40, '40%'], [60, '60%'], [80, '80%']];
 const FITS = [['cover', 'Fill the screen (crop)'], ['contain', 'Fit inside (no crop)'], ['stretch', 'Stretch']];
@@ -81,7 +82,6 @@ export function openBackgroundPicker({ store, title = 'Background', current, inh
   colors.sync();
 
   // ----- image list -----
-  const status = el('span', 'hint');
   const list = createListbox({
     label: 'Images and videos',
     rowHeight: 52,
@@ -103,7 +103,7 @@ export function openBackgroundPicker({ store, title = 'Background', current, inh
   }
 
   const BACKGROUND_KINDS = ['image', 'video']; // audio cannot be a background
-  const showStatus = (text) => { status.textContent = text; };
+  const showStatus = (text) => { if (text) showError(text, 'Import problem'); };
   function added(done) {
     if (!done.length) return;
     refreshList(done[done.length - 1].id);
@@ -126,7 +126,7 @@ export function openBackgroundPicker({ store, title = 'Background', current, inh
 
   panels.media = el('div', 'bg-panel drop-zone');
   const importRow = el('div', 'bg-import-row');
-  importRow.append(button('Import', 'btn small', importFiles), status);
+  importRow.append(button('Import', 'btn small', importFiles));
   panels.media.append(importRow, emptyNote, listBox, fitField, dimField);
 
   async function apply(close) {

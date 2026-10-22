@@ -16,6 +16,7 @@ import { openNameDialog } from './event-dialogs.js';
 import { openMediaPicker } from './media-picker.js';
 import { updateDisplay, TRANSITIONS } from './display.js';
 import { blankLayer } from './render.js';
+import { showError } from './components/error-dialog.js';
 
 const SAMPLES = {
   song: {
@@ -246,6 +247,7 @@ export function createThemeView({ store }) {
 
   // ----- saving and undo -----
   function note(text, bad = false) {
+    if (bad) { showError(text); return; }
     $('theme-status').textContent = text;
     $('theme-status').hidden = !text;
     $('theme-status').classList.toggle('bad', bad);
@@ -1400,7 +1402,7 @@ export function createThemeView({ store }) {
       choose(id);
       note(`Added "${store.get().themes[id]?.name ?? 'the theme'}".`);
     } catch (e) {
-      note(String(e), true);
+      showError(e, String(e) === 'This theme is already in your list.' ? 'Theme already added' : 'Could not add theme');
     }
   }
 

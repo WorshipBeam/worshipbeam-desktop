@@ -4,6 +4,7 @@ import { colorControl, BG_PRESETS } from './components/color-control.js';
 import { el, button, toggle as switchControl } from './components/form.js';
 import { reportVideo } from './media-player.js';
 import { getJson, setJson } from './prefs.js';
+import { showError } from './components/error-dialog.js';
 
 // Screen manager: every connected display can present, each with its own theme, background and content (for
 // example the stage screen shows a stage theme with the clock and timer, while the projector shows the song).
@@ -43,8 +44,8 @@ export function createScreens({ store, outputStateFor }) {
   };
 
   function note(text) {
-    $('screens-status').textContent = text;
-    $('screens-status').hidden = !text;
+    $('screens-status').hidden = true;
+    if (text) showError(text);
   }
 
   // ----- sending state -----

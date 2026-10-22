@@ -3,6 +3,7 @@ import { el, languageName, confirmDialog } from './components/form.js';
 import { openModal } from './components/modal.js';
 import { createListbox } from './components/listbox.js';
 import { createSelect } from './components/select.js';
+import { showError } from './components/error-dialog.js';
 
 // The Bible list is shared by reference (main, the Bible tab and the Events tab all read it).
 // After a download or removal it is updated in place and 'bible-versions' tells the pickers to rebuild.
@@ -52,7 +53,7 @@ async function queueDownload(id, versions) {
       await api.downloadBible(downloads.busy);
       await refreshVersions(versions);
     } catch (e) {
-      downloads.error = String(e);
+      showError(e, 'Download failed');
     }
   }
   downloads.busy = null;
@@ -137,7 +138,7 @@ function createBibleSettings(versions) {
       await refreshVersions(versions);
       status.textContent = '';
     } catch (e) {
-      status.textContent = String(e);
+      showError(e);
     }
     render();
   }
@@ -152,7 +153,7 @@ function createBibleSettings(versions) {
   status.textContent = downloads.error || 'Checking for more Bibles';
   api.remoteBibles().then(
     (r) => { remote = r; status.textContent = ''; render(); },
-    () => { status.textContent = 'Could not reach the online list. Downloaded Bibles still work.'; },
+    () => { status.textContent = ''; showError('Could not reach the online list. Downloaded Bibles still work.'); },
   );
   return { el: root, focus: () => list.focus(), dispose: () => { downloads.listeners.delete(refresh); list.destroy(); } };
 }

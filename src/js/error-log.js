@@ -1,4 +1,5 @@
 import * as api from './api.js';
+import { showError } from './components/error-dialog.js';
 
 // Script errors and unhandled promise rejections are written to the app's log file (Settings has Open log folder
 // and Copy log). Errors the app shows to the user itself are not repeated here.
@@ -35,7 +36,7 @@ export function createDiagnosticsSection() {
       try {
         status.textContent = await onClick();
       } catch (e) {
-        status.textContent = String(e);
+        showError(e);
       }
     });
     return b;

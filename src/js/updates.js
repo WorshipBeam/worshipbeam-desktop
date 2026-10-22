@@ -2,6 +2,7 @@ import * as api from './api.js';
 import { getPref, setPref } from './prefs.js';
 import { openModal } from './components/modal.js';
 import { el } from './components/form.js';
+import { showError } from './components/error-dialog.js';
 
 // Looking for a newer version of the app on worshipbeam.com. It only ever tells the user; the user downloads the
 // installer. Every failure is quiet unless the user asked for the check.
@@ -93,7 +94,7 @@ export async function announceLibraryUpdate(store, onUpdated) {
           try {
             await api.applyLibraryUpdate();
           } catch (e) {
-            error.textContent = String(e);
+            showError(e);
             busy = false;
             return;
           }

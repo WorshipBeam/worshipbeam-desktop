@@ -3,6 +3,7 @@ import { openModal } from './components/modal.js';
 import { createListbox } from './components/listbox.js';
 import { canTransliterate, autoTransliterate } from './columns.js';
 import { el, button, input, languageName } from './components/form.js';
+import { showError } from './components/error-dialog.js';
 
 // Search the online song catalog and copy a song into the library. Nothing is requested until the user presses Enter
 // or Search, so the service is never asked while someone is still typing. `onAdded(id)` runs after a song was added
@@ -114,7 +115,8 @@ export function openOnlineSongs({ query = '', onAdded }) {
     } catch (e) {
       if (token !== searchToken) return;
       results.setItems([]);
-      status.textContent = String(e);
+      status.textContent = '';
+      showError(e);
     }
   }
 
@@ -138,7 +140,7 @@ export function openOnlineSongs({ query = '', onAdded }) {
       onAdded(id);
     } catch (e) {
       busy = false;
-      status.textContent = String(e);
+      showError(e);
       syncAction();
     }
   }

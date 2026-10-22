@@ -15,6 +15,7 @@ import { getJson, setJson, previewAnimationOn, setPref } from './prefs.js';
 import * as api from './api.js';
 import { autoCheckOn, setAutoCheck, checkForUpdates } from './updates.js';
 import { renderLines, setLanguageStyles } from './render.js';
+import { showError } from './components/error-dialog.js';
 
 // Reset options. Each asks first and says what changes and what is kept.
 function resetSection(store, themeSelect) {
@@ -48,7 +49,7 @@ function resetSection(store, themeSelect) {
         themeSelect.setValue(getThemePref());
         status.textContent = 'Done.';
       } catch (e) {
-        status.textContent = String(e);
+        showError(e);
       }
     });
     wrap.append(head, el('div', 'hint', text), btn);
@@ -79,7 +80,7 @@ function songsSection() {
     try {
       await work();
     } catch (e) {
-      status.textContent = String(e);
+      showError(e);
     }
     exportBtn.disabled = importBtn.disabled = false;
     button.focus();

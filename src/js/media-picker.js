@@ -3,6 +3,7 @@ import { createListbox } from './components/listbox.js';
 import { el, button, errorLine } from './components/form.js';
 import { pushDropHandler } from './media.js';
 import { renderMediaRow, importIntoLibrary, chooseAndImport } from './media-row.js';
+import { showError } from './components/error-dialog.js';
 
 const WORDS = { image: ['image', 'Images', 'an image'], video: ['video', 'Videos', 'a video'], audio: ['audio file', 'Audio', 'an audio file'] };
 
@@ -11,7 +12,6 @@ const WORDS = { image: ['image', 'Images', 'an image'], video: ['video', 'Videos
 // below the list (it is called once the dialog exists, so it may focus them).
 export function openMediaPicker({ store, kind = 'image', title = 'Choose an image', confirmLabel = 'Use image', selectedId = null, extra = null, onPick }) {
   const [word, plural, article] = WORDS[kind];
-  const status = el('span', 'hint');
   const error = errorLine();
   const ofKind = () => store.get().mediaList.filter((m) => m.kind === kind);
 
@@ -35,7 +35,7 @@ export function openMediaPicker({ store, kind = 'image', title = 'Choose an imag
     if (items.length) list.select(i >= 0 ? i : 0, { notify: false });
   }
 
-  const showStatus = (text) => { status.textContent = text; };
+  const showStatus = (text) => { if (text) showError(text, 'Import problem'); };
   const added = (mine) => refresh(mine.length ? mine[mine.length - 1].id : undefined);
   const importPaths = async (paths) => added(await importIntoLibrary({ store, paths, kinds: [kind], onStatus: showStatus }));
   const importFiles = async () => added(await chooseAndImport({ store, kinds: [kind], onStatus: showStatus }));
@@ -57,7 +57,7 @@ export function openMediaPicker({ store, kind = 'image', title = 'Choose an imag
     onClose: popDrop,
     build(body) {
       const row = el('div', 'bg-import-row');
-      row.append(button('Import', 'btn small', importFiles), status);
+      row.append(button('Import', 'btn small', importFiles));
       body.append(row, empty, box);
       extra?.(body);
       body.append(error);
