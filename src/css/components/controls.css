@@ -230,3 +230,5 @@
 
 .progress { height: 6px; margin-top: 10px; border-radius: 3px; background: var(--panel-alt); overflow: hidden; }
 .progress-fill { height: 100%; width: 100%; transform-origin: left; transform: scaleX(0); background: var(--sel-strong); transition: transform 120ms; }
+.progress-fill.moving { width: 35%; transform: none; transition: none; animation: progress-slide 1.1s ease-in-out infinite alternate; }
+@keyframes progress-slide { from { transform: translateX(0); } to { transform: translateX(185%); } }

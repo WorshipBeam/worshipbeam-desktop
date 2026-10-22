@@ -85,9 +85,10 @@ async function audioCheck(url) {
 // A popup with a progress bar while files are imported (a video can take a while). It appears only if the import
 // is not quick, and keeps Escape and clicks from closing it.
 function openProgress(total) {
+  // One file has no steps to count, so its bar just moves back and forth until it is done.
   const text = el('div', 'confirm-text');
   const bar = el('div', 'progress');
-  const fill = el('div', 'progress-fill');
+  const fill = el('div', total === 1 ? 'progress-fill moving' : 'progress-fill');
   bar.append(fill);
   let close = null;
   const timer = setTimeout(() => {
@@ -101,7 +102,7 @@ function openProgress(total) {
   return {
     update(n, name) {
       text.textContent = total > 1 ? `Importing ${n} of ${total}: ${name}` : `Importing ${name}`;
-      fill.style.transform = `scaleX(${n / total})`;
+      if (total > 1) fill.style.transform = `scaleX(${(n - 1) / total})`; // the file being imported is not counted yet
     },
     done() {
       clearTimeout(timer);
