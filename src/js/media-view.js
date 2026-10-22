@@ -41,10 +41,21 @@ export function createMediaView({ store }) {
     label: 'Media library',
     rowHeight: 52,
     getLabel: (m) => m.name,
-    renderRow: renderMediaRow,
+    renderRow(row, m) { // rows are drawn again as the list scrolls, so the picked ones are marked here
+      row.classList.toggle('multi', picks.size > 1 && picks.has(m.id));
+      renderMediaRow(row, m);
+    },
     onSelect: select,
   });
-  const grid = createGrid({ label: 'Media library, grid', getLabel: (m) => m.name, renderCell: renderMediaCell, onSelect: select });
+  const grid = createGrid({
+    label: 'Media library, grid',
+    getLabel: (m) => m.name,
+    renderCell(cell, m) {
+      cell.classList.toggle('multi', picks.size > 1 && picks.has(m.id));
+      renderMediaCell(cell, m);
+    },
+    onSelect: select,
+  });
   const active = () => (view === 'grid' ? grid : list);
   $('media-list-body').prepend(list.el, grid.el);
 
