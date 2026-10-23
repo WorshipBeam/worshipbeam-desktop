@@ -7,7 +7,7 @@ import { recordLive } from './bible-history.js';
 // Bible tab: books | chapters | verses | cross references. All data comes from Rust.
 export function createBibleView({ store, setLive, versions, initial }) {
   const $ = (id) => document.getElementById(id);
-  let translations = initial ? [initial] : [];   // one to three, in display order; the first drives names and cross refs
+  let translations = [...initial];   // one to three, in display order; the first drives names and cross refs
   let namesByT = {};                // translation -> { usfm: display name }
   let booksByT = {};                // translation -> [{ usfm, name, chapters }]
   let books = [];

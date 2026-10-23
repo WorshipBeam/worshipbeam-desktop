@@ -33,7 +33,7 @@ import { setLanguageStyles } from './render.js';
 import { createHistoryPanel } from './bible-history.js';
 import { startUpdates, announceUpdates, announceLibraryUpdate } from './updates.js';
 import { loadDisplay, createDisplayPanel } from './display.js';
-import { getPref, setPref } from './prefs.js';
+import { getPref, setPref, getJson, setJson } from './prefs.js';
 
 initTheme();
 initDesktopFeel();
@@ -780,15 +780,18 @@ $('bible-panes').append(noBible);
 const syncNoBible = () => { noBible.hidden = versions.length > 0; $('bible-panes').classList.toggle('no-bible', !versions.length); };
 window.addEventListener('bible-versions', syncNoBible);
 syncNoBible();
-const initialVersion = pickVersion();
-const bible = createBibleView({ store, setLive, versions, initial: initialVersion });
+// The chosen Bible versions are remembered between runs; versions that were removed since are dropped.
+const saveVersions = (list) => setJson('bibleVersions', list);
+const savedVersions = getJson('bibleVersions', []).filter((id) => versions.some((v) => v.id === id)).slice(0, 3);
+const initialVersions = savedVersions.length ? savedVersions : [pickVersion()].filter(Boolean);
+const bible = createBibleView({ store, setLive, versions, initial: initialVersions });
 const bibleSearch = createBibleSearch({
   input: search,
   getTranslation: () => bible.current().translations[0],
   onPick: (hit) => bible.showVerse(hit.book, hit.chapter, hit.verse),
 });
-const versionSelect = createVersionSelect({ versions, onChange: (list) => bible.setTranslations(list), live: true });
-versionSelect.setValue(initialVersion ? [initialVersion] : []);
+const versionSelect = createVersionSelect({ versions, onChange: (list) => { saveVersions(list); bible.setTranslations(list); }, live: true });
+versionSelect.setValue(initialVersions);
 $('versions-select').append(versionSelect.el);
 createHistoryPanel({
   versions,
@@ -796,6 +799,7 @@ createHistoryPanel({
     const list = e.translations.filter((id) => versions.some((v) => v.id === id));
     if (list.length && list.join() !== versionSelect.value.join()) {
       versionSelect.setValue(list);
+      saveVersions(list);
       await bible.setTranslations(list);
     }
     await bible.showVerse(e.book, e.chapter, e.verse);
@@ -806,6 +810,7 @@ window.addEventListener('bible-versions', () => {
   const kept = versionSelect.value.filter((id) => versions.some((v) => v.id === id));
   const next = kept.length ? kept : [pickVersion()].filter(Boolean);
   versionSelect.setValue(next);
+  saveVersions(next);
   bible.setTranslations(next);
 });
 const searchText = { songs: '', bible: '' };
