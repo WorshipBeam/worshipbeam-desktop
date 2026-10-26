@@ -210,9 +210,11 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .canvas-tools .tool-spacer { flex: 1; }
 .canvas-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--panel-alt); }
 .tool-sep { width: 1px; height: 16px; background: var(--border); }
-.canvas-stage { flex: 1; min-height: 0; overflow: auto; padding: 22px 22px 12px; }
+.canvas-stage { flex: 1; min-height: 0; overflow: auto; padding: 0 0 12px; }
+/* The margin around the screen shows the part of a layer that sticks out past its edge. It clips what goes further, so a layer moved out never adds scrollbars or resizes the screen. */
+.canvas-bleed { padding: 22px; overflow: hidden; }
 .canvas-wrap { position: relative; width: 100%; }
-.canvas-wrap + .form-hint { margin-top: 12px; }
+.canvas-bleed + .form-hint { margin: 0 22px; }
 .canvas-overlay { position: absolute; inset: 0; z-index: 5; touch-action: none; user-select: none; -webkit-user-select: none; }
 .canvas-overlay:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 3px; }
 .canvas-item { position: absolute; box-sizing: border-box; outline: 1px dashed rgba(255, 255, 255, 0.35); }

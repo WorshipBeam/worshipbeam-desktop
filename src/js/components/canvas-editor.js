@@ -4,7 +4,8 @@
 // It only edits rectangles. The caller owns the data and draws the real preview underneath, so the editor can
 // be used for themes now and for custom slides later.
 //
-// Coordinates are percentages of the screen (0-100), so they do not depend on the preview size.
+// Coordinates are percentages of the screen (0-100), so they do not depend on the preview size. An item may be
+// moved partly off the screen (the output clips it).
 //   getItems(): [{ id, label, x, y, w, h }], bottom to top
 //   onChange(id, rect): called while dragging or nudging, for a live preview
 //   onCommit(): called when an interaction ends (save, add an undo step)
@@ -12,6 +13,7 @@
 //   (onDelete and onDuplicate get the main selected id; the caller acts on the whole selection)
 
 const MIN = 1.5;            // smallest width or height, in percent
+const KEEP = 2;             // an item can be moved off the screen, but this much of it (percent) stays on it, so it can be grabbed
 const SNAP_PX = 6;          // how close (in screen pixels) an edge must be to snap
 const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 const round = (n) => Math.round(n * 100) / 100;
@@ -207,13 +209,15 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
       };
       const bw = box.r - box.x;
       const bh = box.b - box.y;
-      let x = clamp(box.x + dx, 0, 100 - bw);
-      let y = clamp(box.y + dy, 0, 100 - bh);
+      // Every item keeps a sliver on the screen, so the shift is limited by the item closest to leaving it.
+      const lim = (key, size, d) => clamp(d, Math.max(...all.map((a) => KEEP - a[key] - a[size])), Math.min(...all.map((a) => 100 - KEEP - a[key])));
+      let x = box.x + lim('x', 'w', dx);
+      let y = box.y + lim('y', 'h', dy);
       if (snapping) {
         const sx = snapAxis([x, x + bw / 2, x + bw], xs, thX);
         const sy = snapAxis([y, y + bh / 2, y + bh], ys, thY);
-        if (sx) { x = clamp(x + sx.d, 0, 100 - bw); gx = [sx.at]; }
-        if (sy) { y = clamp(y + sy.d, 0, 100 - bh); gy = [sy.at]; }
+        if (sx) { x = box.x + lim('x', 'w', x + sx.d - box.x); gx = [sx.at]; }
+        if (sy) { y = box.y + lim('y', 'h', y + sy.d - box.y); gy = [sy.at]; }
       }
       drawGuides(gx, gy);
       for (const [id, a] of drag.starts) {
@@ -227,23 +231,26 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
       let right = r.x + r.w;
       let bottom = r.y + r.h;
       const dir = drag.dir;
-      if (dir.includes('w')) left = clamp(left + dx, 0, right - MIN);
-      if (dir.includes('e')) right = clamp(right + dx, left + MIN, 100);
-      if (dir.includes('n')) top = clamp(top + dy, 0, bottom - MIN);
-      if (dir.includes('s')) bottom = clamp(bottom + dy, top + MIN, 100);
+      // An edge can be dragged to the screen's edge, but one that already sits past it is never pulled back in.
+      const minX = Math.min(0, r.x), maxX = Math.max(100, r.x + r.w);
+      const minY = Math.min(0, r.y), maxY = Math.max(100, r.y + r.h);
+      if (dir.includes('w')) left = clamp(left + dx, minX, right - MIN);
+      if (dir.includes('e')) right = clamp(right + dx, left + MIN, maxX);
+      if (dir.includes('n')) top = clamp(top + dy, minY, bottom - MIN);
+      if (dir.includes('s')) bottom = clamp(bottom + dy, top + MIN, maxY);
       if (snapping) {
-        if (dir.includes('w')) { const s = snapAxis([left], xs, thX); if (s) { left = clamp(left + s.d, 0, right - MIN); gx = [s.at]; } }
-        if (dir.includes('e')) { const s = snapAxis([right], xs, thX); if (s) { right = clamp(right + s.d, left + MIN, 100); gx = [s.at]; } }
-        if (dir.includes('n')) { const s = snapAxis([top], ys, thY); if (s) { top = clamp(top + s.d, 0, bottom - MIN); gy = [s.at]; } }
-        if (dir.includes('s')) { const s = snapAxis([bottom], ys, thY); if (s) { bottom = clamp(bottom + s.d, top + MIN, 100); gy = [s.at]; } }
+        if (dir.includes('w')) { const s = snapAxis([left], xs, thX); if (s) { left = clamp(left + s.d, minX, right - MIN); gx = [s.at]; } }
+        if (dir.includes('e')) { const s = snapAxis([right], xs, thX); if (s) { right = clamp(right + s.d, left + MIN, maxX); gx = [s.at]; } }
+        if (dir.includes('n')) { const s = snapAxis([top], ys, thY); if (s) { top = clamp(top + s.d, minY, bottom - MIN); gy = [s.at]; } }
+        if (dir.includes('s')) { const s = snapAxis([bottom], ys, thY); if (s) { bottom = clamp(bottom + s.d, top + MIN, maxY); gy = [s.at]; } }
       }
       // Shift on a corner keeps the shape.
       if (e.shiftKey && dir.length === 2) {
         const ratio = r.w / r.h;
         const w = right - left;
         const h = w / ratio;
-        if (dir.includes('n')) top = clamp(bottom - h, 0, bottom - MIN);
-        else bottom = clamp(top + h, top + MIN, 100);
+        if (dir.includes('n')) top = clamp(bottom - h, minY, bottom - MIN);
+        else bottom = clamp(top + h, top + MIN, maxY);
       }
       next = { x: left, y: top, w: right - left, h: bottom - top };
     }
@@ -294,11 +301,11 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
     const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
     if (!move) return;
     e.preventDefault();
-    // The whole selection moves together, kept on the screen as one block.
+    // The whole selection moves together; each item keeps a sliver on the screen.
     const items = [...picked].map(byId).filter(Boolean);
     if (!items.length) return;
-    const dx = clamp(move[0], -Math.min(...items.map((i) => i.x)), 100 - Math.max(...items.map((i) => i.x + i.w)));
-    const dy = clamp(move[1], -Math.min(...items.map((i) => i.y)), 100 - Math.max(...items.map((i) => i.y + i.h)));
+    const dx = clamp(move[0], Math.max(...items.map((i) => KEEP - i.x - i.w)), Math.min(...items.map((i) => 100 - KEEP - i.x)));
+    const dy = clamp(move[1], Math.max(...items.map((i) => KEEP - i.y - i.h)), Math.min(...items.map((i) => 100 - KEEP - i.y)));
     for (const item of items) onChange(item.id, { x: round(item.x + dx), y: round(item.y + dy), w: item.w, h: item.h });
     nudged = true;
     refresh();

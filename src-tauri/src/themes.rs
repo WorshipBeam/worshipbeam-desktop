@@ -267,13 +267,17 @@ fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 32 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
+/// How much of a layer (percent of the screen) must stay on the screen.
+const OFF_SCREEN_KEEP: f64 = 2.0;
+
 fn check_area(a: &Area, what: &str) -> Result<(), String> {
-    within(a.x, 0.0, 100.0, &format!("{what}: left"))?;
-    within(a.y, 0.0, 100.0, &format!("{what}: top"))?;
+    within(a.x, -100.0, 100.0, &format!("{what}: left"))?;
+    within(a.y, -100.0, 100.0, &format!("{what}: top"))?;
     within(a.w, 0.5, 100.0, &format!("{what}: width"))?;
     within(a.h, 0.5, 100.0, &format!("{what}: height"))?;
-    if a.x + a.w > 100.01 || a.y + a.h > 100.01 {
-        return Err(format!("{what} must stay inside the screen."));
+    // A layer may stick out past the screen's edge, but part of it stays on the screen so it can still be reached.
+    if a.x + a.w < OFF_SCREEN_KEEP || a.y + a.h < OFF_SCREEN_KEEP || a.x > 100.0 - OFF_SCREEN_KEEP || a.y > 100.0 - OFF_SCREEN_KEEP {
+        return Err(format!("{what} must keep a little of itself on the screen."));
     }
     Ok(())
 }
@@ -741,7 +745,11 @@ mod tests {
         assert_eq!(one(layer("", "shape")), "Invalid layer id.");
         assert_eq!(one(layer("a b", "shape")), "Invalid layer id.");
         assert_eq!(one(layer("a", "video")), "Unknown layer type.");
-        assert_eq!(one(Layer { x: 90.0, w: 30.0, ..layer("a", "shape") }), "A layer must stay inside the screen.");
+        assert_eq!(one(Layer { x: 99.0, w: 30.0, ..layer("a", "shape") }), "A layer must keep a little of itself on the screen.");
+        assert_eq!(one(Layer { x: -30.0, w: 20.0, ..layer("a", "shape") }), "A layer must keep a little of itself on the screen.");
+        assert_eq!(one(Layer { y: 120.0, ..layer("a", "shape") }), "A layer: top must be between -100 and 100.");
+        // Sticking out past an edge is fine while part of the layer stays on the screen.
+        assert!(theme_with(vec![Layer { x: 90.0, w: 30.0, y: -10.0, ..layer("a", "shape") }]).validate().is_ok());
         assert_eq!(one(Layer { opacity: 150, ..layer("a", "shape") }), "Opacity must be between 0 and 100.");
         assert_eq!(one(Layer { shape: "star".into(), ..layer("a", "shape") }), "Unknown shape.");
         assert_eq!(one(Layer { fill_mode: "pattern".into(), ..layer("a", "shape") }), "Unknown fill.");

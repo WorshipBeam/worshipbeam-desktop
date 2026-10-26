@@ -388,7 +388,7 @@ export function createThemeView({ store }) {
 
   const position = (getRect) => ['x', 'y', 'w', 'h'].map((k, i) => {
     const label = ['Left', 'Top', 'Width', 'Height'][i];
-    const n = num(getRect, k, { min: k === 'w' || k === 'h' ? 0.5 : 0, max: 100, step: 0.5, unit: '%' });
+    const n = num(getRect, k, { min: k === 'w' || k === 'h' ? 0.5 : -100, max: 100, step: 0.5, unit: '%' });
     posInputs[k] = { field: n.field, getRect };
     return row(label, n.el);
   });
