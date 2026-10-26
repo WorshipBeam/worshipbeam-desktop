@@ -169,8 +169,8 @@ loadThemes(store);
 initFileDrop(); // register the file-drop listeners once
 
 // ---------- Live / output ----------
-// Which song markings the display settings hide, and whether a Bible reference names its version.
-const hiddenMarks = (d) => ({ numbers: d.hideNumbers === 'hide', repeats: d.hideRepeats === 'hide', version: d.showVersion !== 'hide' });
+// Which song markings the display settings hide.
+const hiddenMarks = (d) => ({ numbers: d.hideNumbers === 'hide', repeats: d.hideRepeats === 'hide' });
 
 // What Clear leaves: no picture or video, only a plain color.
 const plainBackground = (display) => ({ kind: 'color', color: display.bgMode === 'color' ? display.bg : '#000000', text: null });

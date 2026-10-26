@@ -19,20 +19,22 @@ export const stripMarks = (line, { numbers = true, repeats = true } = {}) => {
 // Which transliteration mode applies to a column: Bible columns carry the version they came from, songs do not.
 export const modeFor = (column, display) => (column.version ? display.translitBible : display.translit);
 
-export function buildColumn({ text, lang, ref: plainRef, version, translit }, mode, hide = {}) {
-  const ref = plainRef && version && hide.version ? `${plainRef} (${version})` : plainRef;
+// A Bible column keeps its version beside the reference; the theme's reference layer shows it (or not, by the Bible version setting).
+export function buildColumn({ text, lang, ref, version, translit }, mode, hide = {}) {
+  const plainRef = ref;
   const noRef = !plainRef;
   const clean = (hide.numbers || hide.repeats) && noRef ? (l) => stripMarks(l, hide) : (l) => l;
   const lines = text.split('\n').map(clean);
   const latin = translit ? translit.split('\n').map(clean) : supports(lang) ? lines.map((l) => transliterate(l, lang)) : null;
   if (mode === 'off' || !latin) {
-    return { ref, lines: lines.map((t) => ({ text: t, lang })) };
+    return { ref, version, lines: lines.map((t) => ({ text: t, lang })) };
   }
   // The lines that need no transliteration become null, so the rest still line up with their own lyric line.
   const needed = latin.map((t, i) => (lines[i] !== undefined && (latinOnly(lines[i]) || t === lines[i]) ? null : t));
-  if (mode === 'only') return { ref, lines: latin.map((t, i) => ({ text: needed[i] ?? lines[i] ?? t, lang: 'en' })) };
+  if (mode === 'only') return { ref, version, lines: latin.map((t, i) => ({ text: needed[i] ?? lines[i] ?? t, lang: 'en' })) };
   return {
     ref,
+    version,
     lines: [
       ...lines.map((t) => ({ text: t, lang })),
       // An empty entry keeps its place, so side-by-side rows stay level; the output skips empty ones.

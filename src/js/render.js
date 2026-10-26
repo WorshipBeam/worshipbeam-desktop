@@ -353,9 +353,14 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       return text.childElementCount > 0;
     }
     if (l.kind === 'reference') {
-      for (const r of new Set(cols.slice(0, 3).map((c) => c.ref).filter(Boolean))) {
+      // One reference, from the first version, with every version shown named after it: John 3:16 (KJV, ASV).
+      // The Bible version setting in the right pane turns the names off.
+      const shown = cols.slice(0, 3);
+      const ref = shown.find((c) => c.ref)?.ref;
+      if (ref) {
+        const names = current?.display?.showVersion === 'hide' ? [] : [...new Set(shown.map((c) => c.version).filter(Boolean))];
         const line = document.createElement('div');
-        line.textContent = r;
+        line.textContent = names.length ? `${ref} (${names.join(', ')})` : ref;
         text.append(line);
       }
       return text.childElementCount > 0;
@@ -710,7 +715,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       }
       widgetArea.hidden = true;
       const cols = visible(state) ? state.columns : [];
-      const key = JSON.stringify([theme, cols, info, languageStylesKey(), stage.offsetWidth, stage.offsetHeight]);
+      const key = JSON.stringify([theme, cols, info, state.display?.showVersion, languageStylesKey(), stage.offsetWidth, stage.offsetHeight]);
       if (key !== lastLayerKey) {
         lastLayerKey = key;
         drawLayers(theme, cols);
