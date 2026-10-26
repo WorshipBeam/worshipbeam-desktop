@@ -65,6 +65,8 @@ pub struct Layer {
     pub valign: Option<String>,
     pub shadow: Option<String>,
     pub line_height: Option<f64>,
+    /// "none" (as written), "upper" or "lower". A group's choice covers its texts that keep "none".
+    pub text_case: String,
     /// "auto": as large as fits the layer. "fixed": the size below. (Groups and layers outside groups.)
     pub size_mode: String,
     /// Fixed text size, as a percentage of the screen height (8 is about 86 px on a 1080-pixel screen).
@@ -142,6 +144,7 @@ impl Default for Layer {
             valign: None,
             shadow: None,
             line_height: None,
+            text_case: "none".into(),
             size_mode: "fixed".into(),
             size: 6.0,
             shrink: true,
@@ -340,6 +343,7 @@ impl Layer {
         if let Some(l) = self.line_height {
             within(l, 1.0, 2.5, "Line spacing")?;
         }
+        one_of(&self.text_case, &["none", "upper", "lower"], "text case")?;
         one_of(&self.size_mode, &["auto", "fixed"], "size option")?;
         within(self.size, 1.0, 40.0, "Text size")?;
         within(self.scale as f64, 20.0, 200.0, "Text size")?;

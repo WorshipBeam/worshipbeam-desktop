@@ -23,7 +23,7 @@ export const languageStylesKey = () => JSON.stringify(languageStyles);
 
 // Used when no theme is given (matches the "Default" theme).
 // A complete layer with the same defaults as the backend's.
-export const blankLayer = (id, kind, extra = {}) => ({ id, name: '', kind, visible: true, locked: false, x: 10, y: 10, w: 20, h: 20, opacity: 100, rotation: 0, font: null, weight: null, color: null, align: null, valign: null, shadow: null, line_height: null, size_mode: 'fixed', size: 6, shrink: true, scale: 100, fill_mode: 'solid', fill: '#1c6dd0', fill2: '#0b1d3a', angle: 180, fill_opacity: 100, radius: 0, border_color: null, border_width: 0, border_style: 'solid', box_shadow: 'none', pad: 0, text: '', layout: 'row', hide_when_empty: true, shape: 'rectangle', media_id: null, fit: 'contain', clock_format: '24h', show_seconds: false, source: 'item', next_lines: 'full', direction: 'column', gap: 1, grow: 1, children: [], ...extra });
+export const blankLayer = (id, kind, extra = {}) => ({ id, name: '', kind, visible: true, locked: false, x: 10, y: 10, w: 20, h: 20, opacity: 100, rotation: 0, font: null, weight: null, color: null, align: null, valign: null, shadow: null, line_height: null, text_case: 'none', size_mode: 'fixed', size: 6, shrink: true, scale: 100, fill_mode: 'solid', fill: '#1c6dd0', fill2: '#0b1d3a', angle: 180, fill_opacity: 100, radius: 0, border_color: null, border_width: 0, border_style: 'solid', box_shadow: 'none', pad: 0, text: '', layout: 'row', hide_when_empty: true, shape: 'rectangle', media_id: null, fit: 'contain', clock_format: '24h', show_seconds: false, source: 'item', next_lines: 'full', direction: 'column', gap: 1, grow: 1, children: [], ...extra });
 const plain = (id, kind, extra) => blankLayer(id, kind, { fill_mode: 'none', size_mode: 'auto', ...extra });
 export const FALLBACK_THEME = {
   font: 'sans', weight: 500, color: '#ffffff', align: 'center', shadow: 'soft', line_height: 1.5,
@@ -331,6 +331,17 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     if (l.line_height) node.style.lineHeight = String(l.line_height);
   }
 
+  // Upper or lower case, by the rules of each line's own language (so Turkish i and Greek final sigma come out right).
+  // Scripts without case, such as the Indic ones, come through unchanged. Clocks and timers redraw their own text, so they are left as they are.
+  function applyCase(text, mode) {
+    if (mode !== 'upper' && mode !== 'lower') return;
+    const walk = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const lang = n.parentElement?.closest('[lang]')?.lang || undefined;
+      n.nodeValue = mode === 'upper' ? n.nodeValue.toLocaleUpperCase(lang) : n.nodeValue.toLocaleLowerCase(lang);
+    }
+  }
+
   // Fills a layer's text element. Returns false when there is nothing to show.
   function fillText(text, l, cols) {
     if (l.kind === 'lyrics') {
@@ -410,6 +421,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       liveTicks = liveTicks.filter((t) => t.el !== text);
       return null;
     }
+    applyCase(text, l.text_case !== 'none' ? l.text_case : group?.text_case);
     node.style.opacity = String(l.opacity / 100);
     textStyle(node, l);
     text.style.margin = VALIGN[l.valign ?? 'middle'];

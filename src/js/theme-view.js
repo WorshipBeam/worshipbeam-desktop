@@ -771,6 +771,7 @@ export function createThemeView({ store }) {
       row('Align', choice('Alignment', L, 'align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right']], { nullable: true })),
       row('Vertical', choice('Vertical position', L, 'valign', [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']], { nullable: true })),
       row('Shadow', choice('Text shadow', L, 'shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']], { nullable: true })),
+      row('Letter case', choice('Letter case', L, 'text_case', [['none', 'As written'], ['upper', 'UPPERCASE'], ['lower', 'lowercase']])),
       row('Line spacing', choice('Line spacing', L, 'line_height', [[1.2, 'Tight'], [1.5, 'Normal'], [1.75, 'Loose'], [2, 'Very loose']], { numeric: true, nullable: true })),
     ];
   }
