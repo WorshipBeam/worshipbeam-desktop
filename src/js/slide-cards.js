@@ -64,6 +64,23 @@ function watch(box) {
   observer.observe(box);
 }
 
+// A rebuilt list drops its old boxes. The observer is not sure to report a box that was already off screen, so
+// once the new cards are made, any card whose box left the page gives its stage back here.
+let sweeping = false;
+function sweepSoon() {
+  if (sweeping) return;
+  sweeping = true;
+  queueMicrotask(() => {
+    sweeping = false;
+    for (const [box, card] of cards) {
+      if (box.isConnected) continue;
+      card.unmount();
+      cards.delete(box);
+      observer?.unobserve(box);
+    }
+  });
+}
+
 // Fills a list row with a card for `slide`. ctx: { store, themeId, title, eventName, songKey }.
 export function renderSlideCard(row, slide, index, ctx) {
   row.classList.add('slide-card');
@@ -111,9 +128,25 @@ export function renderSlideCard(row, slide, index, ctx) {
   };
   cards.set(box, entry);
   watch(box);
+  sweepSoon();
 }
 
-// A theme, the display settings or the pictures changed: draw the cards that are on screen again.
-export function redrawCards() {
-  for (const card of drawn) card.draw();
+// A theme, the display settings or the pictures changed: draw the cards that are on screen again. Only what a card
+// shows counts (not, say, the background), and several changes in a row draw once.
+const looks = (s) => {
+  const d = s.display;
+  return [s.media, s.themeList, d.themeId, d.translit, d.translitBible, d.showVersion, d.hideNumbers, d.hideRepeats, JSON.stringify(d.langFonts)];
+};
+let seen = [];
+let queued = false;
+export function redrawCards(s) {
+  const now = looks(s);
+  if (now.every((v, i) => v === seen[i])) return;
+  seen = now;
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(() => {
+    queued = false;
+    for (const card of drawn) card.draw();
+  });
 }

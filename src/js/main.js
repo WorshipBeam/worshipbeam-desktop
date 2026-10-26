@@ -333,7 +333,7 @@ store.subscribe((s, changed) => {
   }
   if (changed.includes('tab')) { applyTab(s.tab); renderLiveMonitor(s); } // the preview that is on screen may be the one to play a video
   if (changed.includes('media') || changed.includes('themeList') || changed.includes('serviceTimer')) { pushOutput(); renderLiveMonitor(s); }
-  if (changed.includes('media') || changed.includes('themeList') || changed.includes('display')) redrawCards(); // the slide previews follow the theme and settings
+  if (changed.includes('media') || changed.includes('themeList') || changed.includes('display')) redrawCards(s); // the slide previews follow the theme and settings
   if (changed.includes('display')) {
     setLanguageStyles(s.display.langFonts);
     pushOutput();

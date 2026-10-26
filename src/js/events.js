@@ -86,8 +86,9 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       slide.start = () => goLive(i); // a video player starts its video by taking the item live
       slide.setRepeat = (value) => setRepeat(slide.item, value);
       const item = items[shown];
-      if (slidesAsGrid() && cardable(slide)) renderSlideCard(row, slide, i, { store, themeId: item?.theme_eff ?? null, title: item?.title, eventName: event?.name, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.key : null });
-      else renderSlideRow(row, slide, i, display, showChords);
+      const n = slides[0]?.blank ? i - 1 : i; // the blank slide is not counted, so the first lyric slide is still 1
+      if (slidesAsGrid() && cardable(slide)) renderSlideCard(row, slide, n, { store, themeId: item?.theme_eff ?? null, title: item?.title, eventName: event?.name, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.key : null });
+      else renderSlideRow(row, slide, n, display, showChords);
     },
     onPick: (_, i) => { if (store.get().autoLive && !slides[i]?.audio) goLive(i); }, // audio never starts by itself
     onActivate: (_, i) => goLive(i),
@@ -357,9 +358,9 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   // The key of a song item (and how long stanzas are split) changes what its slides look like.
   const songKey = createTransposeControl({ onChange: () => refreshSlides() });
   $('transpose-slot-ev').append(songKey.el);
-  function refreshSlides() {
+  async function refreshSlides() {
     cache.clear();
-    if (shown >= 0) showItem(shown);
+    if (shown >= 0) await showItem(shown);
   }
 
   // ----- going live -----
@@ -533,7 +534,18 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     }
     if (changed.includes('display') && s.display.blankBeforeSong !== shownBlank) {
       shownBlank = s.display.blankBeforeSong;
-      refreshSlides(); // the slides of a song gain or lose the blank one
+      // The slides of a song gain or lose the blank one, so what is live moves by one place with them.
+      const { live } = s;
+      const at = live?.kind === 'event' ? live.key.lastIndexOf(':') : -1;
+      const liveItem = at > 0 ? items.find((it) => String(it.id) === live.key.slice(0, at)) : null;
+      if (liveItem?.kind === 'song') {
+        const index = Math.max(0, live.index + (shownBlank === 'yes' ? 1 : -1));
+        store.set({ live: { ...live, key: `${liveItem.id}:${index}`, index } });
+      }
+      refreshSlides().then(() => {
+        const l = store.get().live;
+        if (l?.kind === 'event' && shown >= 0 && l.key.startsWith(`${items[shown].id}:`) && l.index < slides.length) slidesList.select(l.index, { notify: false });
+      });
     }
     if ((changed.includes('display') && `${s.display.translit}|${s.display.translitBible}` !== shownTranslit) || (changed.includes('showChords') && s.showChords !== shownChords)) {
       shownTranslit = `${s.display.translit}|${s.display.translitBible}`;

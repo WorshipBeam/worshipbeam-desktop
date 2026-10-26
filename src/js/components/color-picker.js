@@ -82,13 +82,15 @@ export function openColorPicker(anchor, color, label, onPick) {
     hue.setAttribute('aria-valuenow', String(Math.round(hsv.h)));
     if (document.activeElement !== hex) { hex.value = c; hex.classList.remove('invalid'); }
   }
-  const commit = () => onPick(current());
+  let dirty = false; // a drag changed the preview and the color has not been passed on yet
+  const commit = () => { dirty = false; onPick(current()); };
 
   // Drag on a track: `move` turns the pointer's place (0..1 across, 0..1 down) into a change.
   function drag(track, move) {
     const at = (e) => {
       const r = track.getBoundingClientRect();
       move(clamp((e.clientX - r.left) / r.width, 0, 1), clamp((e.clientY - r.top) / r.height, 0, 1));
+      dirty = true;
       draw();
     };
     track.addEventListener('pointerdown', (e) => {
@@ -99,7 +101,9 @@ export function openColorPicker(anchor, color, label, onPick) {
       e.preventDefault();
     });
     track.addEventListener('pointermove', (e) => { if (track.hasPointerCapture(e.pointerId)) at(e); });
-    track.addEventListener('pointerup', (e) => { if (track.hasPointerCapture(e.pointerId)) { track.releasePointerCapture(e.pointerId); commit(); } });
+    track.addEventListener('pointerup', (e) => { if (track.hasPointerCapture(e.pointerId)) track.releasePointerCapture(e.pointerId); });
+    // Release, cancel and a lost window all end the capture: the color picked so far is the one to keep.
+    track.addEventListener('lostpointercapture', () => { if (dirty) commit(); });
   }
   drag(area, (x, y) => { hsv.s = x; hsv.v = 1 - y; });
   drag(hue, (x) => { hsv.h = x * 359; });
@@ -137,17 +141,21 @@ export function openColorPicker(anchor, color, label, onPick) {
 
   let offEscape = () => {};
   const outside = (e) => { if (!popup.contains(e.target) && !anchor.contains(e.target)) close(); };
+  const gone = new MutationObserver(() => { if (!anchor.isConnected) close(); }); // the panel that opened it was rebuilt
   function close() {
     if (openPicker?.popup !== popup) return;
+    if (dirty) commit();
     openPicker = null;
+    gone.disconnect();
     offEscape();
     document.removeEventListener('mousedown', outside, true);
     popup.remove();
     if (anchor.isConnected) anchor.focus(); // never leave focus on the removed popup
   }
-  popup.addEventListener('keydown', (e) => { if (e.key === 'Tab' && e.target === hex && !e.shiftKey) close(); });
+  popup.addEventListener('focusout', (e) => { if (e.relatedTarget && !popup.contains(e.relatedTarget)) close(); }); // Tab leaves the popup: it closes, so focus never gets past it into the page behind
   offEscape = on('escape', () => { close(); return true; });
   document.addEventListener('mousedown', outside, true);
+  gone.observe(document.body, { childList: true, subtree: true });
 
   document.body.append(popup);
   draw();

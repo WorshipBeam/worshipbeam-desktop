@@ -19,7 +19,6 @@ export const stripMarks = (line, { numbers = true, repeats = true } = {}) => {
 // Which transliteration mode applies to a column: Bible columns carry the version they came from, songs do not.
 export const modeFor = (column, display) => (column.version ? display.translitBible : display.translit);
 
-// A Bible column keeps its version beside the reference; the theme's reference layer shows it (or not, by the Bible version setting).
 // Which song markings the display settings hide.
 export const hiddenMarks = (d) => ({ numbers: d.hideNumbers === 'hide', repeats: d.hideRepeats === 'hide' });
 

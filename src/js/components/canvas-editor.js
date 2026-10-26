@@ -13,7 +13,7 @@
 //   (onDelete and onDuplicate get the main selected id; the caller acts on the whole selection)
 
 const MIN = 1.5;            // smallest width or height, in percent
-const KEEP = 2;             // an item can be moved off the screen, but this much of it (percent) stays on it, so it can be grabbed
+export const KEEP = 2;             // an item can be moved off the screen, but this much of it (percent) stays on it, so it can be grabbed
 const SNAP_PX = 6;          // how close (in screen pixels) an edge must be to snap
 const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 const round = (n) => Math.round(n * 100) / 100;
@@ -234,23 +234,23 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
       // An edge can be dragged to the screen's edge, but one that already sits past it is never pulled back in.
       const minX = Math.min(0, r.x), maxX = Math.max(100, r.x + r.w);
       const minY = Math.min(0, r.y), maxY = Math.max(100, r.y + r.h);
-      if (dir.includes('w')) left = clamp(left + dx, minX, right - MIN);
-      if (dir.includes('e')) right = clamp(right + dx, left + MIN, maxX);
-      if (dir.includes('n')) top = clamp(top + dy, minY, bottom - MIN);
-      if (dir.includes('s')) bottom = clamp(bottom + dy, top + MIN, maxY);
+      if (dir.includes('w')) left = clamp(left + dx, minX, Math.min(right - MIN, 100 - KEEP));
+      if (dir.includes('e')) right = clamp(right + dx, Math.max(left + MIN, KEEP), maxX);
+      if (dir.includes('n')) top = clamp(top + dy, minY, Math.min(bottom - MIN, 100 - KEEP));
+      if (dir.includes('s')) bottom = clamp(bottom + dy, Math.max(top + MIN, KEEP), maxY);
       if (snapping) {
-        if (dir.includes('w')) { const s = snapAxis([left], xs, thX); if (s) { left = clamp(left + s.d, minX, right - MIN); gx = [s.at]; } }
-        if (dir.includes('e')) { const s = snapAxis([right], xs, thX); if (s) { right = clamp(right + s.d, left + MIN, maxX); gx = [s.at]; } }
-        if (dir.includes('n')) { const s = snapAxis([top], ys, thY); if (s) { top = clamp(top + s.d, minY, bottom - MIN); gy = [s.at]; } }
-        if (dir.includes('s')) { const s = snapAxis([bottom], ys, thY); if (s) { bottom = clamp(bottom + s.d, top + MIN, maxY); gy = [s.at]; } }
+        if (dir.includes('w')) { const s = snapAxis([left], xs, thX); if (s) { left = clamp(left + s.d, minX, Math.min(right - MIN, 100 - KEEP)); gx = [s.at]; } }
+        if (dir.includes('e')) { const s = snapAxis([right], xs, thX); if (s) { right = clamp(right + s.d, Math.max(left + MIN, KEEP), maxX); gx = [s.at]; } }
+        if (dir.includes('n')) { const s = snapAxis([top], ys, thY); if (s) { top = clamp(top + s.d, minY, Math.min(bottom - MIN, 100 - KEEP)); gy = [s.at]; } }
+        if (dir.includes('s')) { const s = snapAxis([bottom], ys, thY); if (s) { bottom = clamp(bottom + s.d, Math.max(top + MIN, KEEP), maxY); gy = [s.at]; } }
       }
       // Shift on a corner keeps the shape.
       if (e.shiftKey && dir.length === 2) {
         const ratio = r.w / r.h;
         const w = right - left;
         const h = w / ratio;
-        if (dir.includes('n')) top = clamp(bottom - h, minY, bottom - MIN);
-        else bottom = clamp(top + h, top + MIN, maxY);
+        if (dir.includes('n')) top = clamp(bottom - h, minY, Math.min(bottom - MIN, 100 - KEEP));
+        else bottom = clamp(top + h, Math.max(top + MIN, KEEP), maxY);
       }
       next = { x: left, y: top, w: right - left, h: bottom - top };
     }

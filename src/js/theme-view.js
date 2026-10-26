@@ -3,7 +3,7 @@ import { on } from './shortcuts.js';
 import { createListbox } from './components/listbox.js';
 import { createSelect } from './components/select.js';
 import { colorControl, BG_PRESETS, FG_PRESETS } from './components/color-control.js';
-import { createCanvasEditor } from './components/canvas-editor.js';
+import { createCanvasEditor, KEEP } from './components/canvas-editor.js';
 import { openModal } from './components/modal.js';
 import { el, input, textarea, confirmDialog } from './components/form.js';
 import { icon } from './icons.js';
@@ -363,14 +363,15 @@ export function createThemeView({ store }) {
   }
 
   // ----- form controls (each edits `getObj()[key]`; getObj is re-read each time so undo cannot leave a stale object) -----
-  function num(getObj, key, { min, max, step = 1, unit = '' }) {
+  function num(getObj, key, { min, max, step = 1, unit = '', range = null }) {
     const box = el('div', 'number-field');
     const field = input('', String(getObj()[key]));
     field.inputMode = 'decimal';
     field.setAttribute('aria-label', key);
     const apply = (v) => {
       if (!Number.isFinite(v)) { field.value = String(getObj()[key]); return; }
-      v = Math.round(Math.min(max, Math.max(min, Math.round(v / step) * step)) * 100) / 100;
+      const [lo, hi] = range ? range(getObj()) : [min, max];
+      v = Math.round(Math.min(hi, Math.max(lo, Math.round(v / step) * step)) * 100) / 100;
       getObj()[key] = v;
       field.value = String(v);
       changed();
@@ -388,7 +389,10 @@ export function createThemeView({ store }) {
 
   const position = (getRect) => ['x', 'y', 'w', 'h'].map((k, i) => {
     const label = ['Left', 'Top', 'Width', 'Height'][i];
-    const n = num(getRect, k, { min: k === 'w' || k === 'h' ? 0.5 : -100, max: 100, step: 0.5, unit: '%' });
+    // A layer may stick out past the screen, but a sliver of it stays on (the same rule as dragging, and the saved theme's).
+    const [pos, size] = i < 2 ? [k, i ? 'h' : 'w'] : [i === 2 ? 'x' : 'y', k];
+    const range = i < 2 ? (r) => [KEEP - r[size], 100 - KEEP] : (r) => [Math.max(0.5, KEEP - r[pos]), 100];
+    const n = num(getRect, k, { min: -100, max: 100, step: 0.5, unit: '%', range });
     posInputs[k] = { field: n.field, getRect };
     return row(label, n.el);
   });

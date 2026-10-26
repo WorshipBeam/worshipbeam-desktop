@@ -117,12 +117,16 @@ export function createListbox({
     if (selected >= 0 && (always || selected !== before)) onPick(items[selected], selected);
   }
 
-  // How many rows share the first line, which is how far Up and Down move in the grid.
+  // How many cards share a line, which is how far Up and Down move in the grid. Counted from the first card, since
+  // a full-width row (a picture or a clip) can come before it.
   function columns() {
-    const first = rows.get(0);
-    if (!gridOn || !first) return 1;
+    if (!gridOn) return 1;
+    let f = 0;
+    while (rows.get(f) && !rows.get(f).classList.contains('slide-card')) f++;
+    const first = rows.get(f);
+    if (!first) return 1;
     let n = 0;
-    while (rows.get(n) && rows.get(n).offsetTop === first.offsetTop) n++;
+    while (rows.get(f + n) && rows.get(f + n).offsetTop === first.offsetTop) n++;
     return Math.max(1, n);
   }
 
@@ -135,8 +139,18 @@ export function createListbox({
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     let handled = true;
     switch (e.key) {
-      case 'ArrowDown': { const n = columns(); if (n === 1 || selected + n < items.length) pick(selected + n); break; }
-      case 'ArrowUp': { const n = columns(); if (n === 1 || selected - n >= 0) pick(selected < 0 ? 0 : selected - n); break; }
+      case 'ArrowDown': {
+        const n = columns();
+        if (n === 1 || selected + n < items.length) pick(selected + n);
+        else if (Math.floor(selected / n) < Math.floor((items.length - 1) / n)) pick(items.length - 1); // a short last line
+        break;
+      }
+      case 'ArrowUp': {
+        const n = columns();
+        if (selected < 0) pick(0);
+        else if (n === 1 || selected - n >= 0) pick(selected - n);
+        break;
+      }
       case 'ArrowRight': if (gridOn) pick(selected + 1); else handled = false; break;
       case 'ArrowLeft': if (gridOn) pick(selected < 0 ? 0 : selected - 1); else handled = false; break;
       case 'Home': pick(0); break;
