@@ -13,6 +13,7 @@ export function createListbox({
   onActivate = () => {},
   onPick = () => {},  // user-driven selection (click or keys), even when the row was already selected
   pageKeys = true,    // false lets PageUp/PageDown bubble to the global shortcut registry
+  onReorder = null,   // (from, to) => void; rows can be dragged to a new place (plain lists only). `to` is the index the item ends up at
 }) {
   const id = `lb${uid++}`;
   const el = document.createElement('div');
@@ -180,6 +181,64 @@ export function createListbox({
     const row = e.target.closest('.row');
     if (row) onActivate(items[Number(row.dataset.index)], Number(row.dataset.index));
   });
+
+  // Drag to reorder, with pointer events (no browser drag image). A line shows where the row will land; Escape cancels.
+  if (onReorder && !rowHeight) {
+    inner.addEventListener('pointerdown', (e) => {
+      const row = e.target.closest('.row');
+      if (e.button !== 0 || !row || e.target.closest('button, input, select, textarea')) return;
+      const from = Number(row.dataset.index);
+      const startY = e.clientY;
+      let dragging = false;
+      let drop = null; // { to, over, after }
+      const unmark = () => { drop?.over.classList.remove('drop-before', 'drop-after'); drop = null; };
+      const move = (ev) => {
+        if (!dragging) {
+          if (Math.abs(ev.clientY - startY) < 5) return;
+          dragging = true;
+          row.classList.add('dragging');
+          el.classList.add('reordering');
+        }
+        const box = el.getBoundingClientRect();
+        if (ev.clientY < box.top + 24) el.scrollTop -= 12;
+        else if (ev.clientY > box.bottom - 24) el.scrollTop += 12;
+        unmark();
+        const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.row');
+        if (!over || !inner.contains(over)) return;
+        const index = Number(over.dataset.index);
+        const r = over.getBoundingClientRect();
+        const after = ev.clientY > r.top + r.height / 2;
+        let to = after ? index + 1 : index;
+        if (to > from) to -= 1; // the dragged row leaves its old place first
+        if (to === from) return;
+        drop = { to, over, after };
+        over.classList.add(after ? 'drop-after' : 'drop-before');
+      };
+      const finish = (cancel) => {
+        document.removeEventListener('pointermove', move);
+        document.removeEventListener('pointerup', up);
+        document.removeEventListener('pointercancel', cancel_);
+        document.removeEventListener('keydown', key, true);
+        row.classList.remove('dragging');
+        el.classList.remove('reordering');
+        const target = drop?.to;
+        unmark();
+        if (!dragging) return;
+        // The release is followed by a click on the row: swallow it, so the drop does not also select.
+        const swallow = (ev) => ev.stopPropagation();
+        inner.addEventListener('click', swallow, { capture: true, once: true });
+        setTimeout(() => inner.removeEventListener('click', swallow, true), 0);
+        if (!cancel && target != null) onReorder(from, target);
+      };
+      const up = () => finish(false);
+      const cancel_ = () => finish(true);
+      const key = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); finish(true); } };
+      document.addEventListener('pointermove', move);
+      document.addEventListener('pointerup', up);
+      document.addEventListener('pointercancel', cancel_);
+      document.addEventListener('keydown', key, true);
+    });
+  }
 
   let ro = null;
   if (rowHeight) {

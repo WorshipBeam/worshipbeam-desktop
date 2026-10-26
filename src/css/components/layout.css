@@ -151,6 +151,13 @@
 .row.run-item { gap: 8px; }
 .row.run-item .tag { flex: none; min-width: 40px; text-align: center; }
 .row.run-item.missing .grow { color: var(--live); }
+/* Dragging a run-sheet row: the row dims and a line shows where it will land. */
+.listbox:not(.virtual) .row.drop-before, .listbox:not(.virtual) .row.drop-after { position: relative; }
+.row.drop-before::before, .row.drop-after::after { content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); pointer-events: none; }
+.row.drop-before::before { top: 0; }
+.row.drop-after::after { bottom: 0; }
+.row.dragging { opacity: 0.5; }
+.listbox.reordering, .listbox.reordering .row { cursor: grabbing; }
 .row.run-item.is-live { box-shadow: inset 2px 0 0 var(--live); }
 .row.run-item .playing-mark { display: none; flex: none; color: var(--live); }
 .row.run-item.is-playing .playing-mark { display: inline-flex; animation: playing-pulse 1.2s ease-in-out infinite; }

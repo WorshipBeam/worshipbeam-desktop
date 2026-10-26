@@ -81,6 +81,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     },
     onSelect: (_, i) => showItem(i),
     onActivate: () => { if (slidesList.length) slidesList.focus(); },
+    onReorder: (from, to) => moveItemTo(items[from], to), // drag and drop in the run sheet
   });
   $('runsheet-body').append(runList.el);
 
@@ -655,6 +656,13 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     await loadEvents(event.id);
     const after = items[Math.min(at, items.length - 1)];
     await loadItems(after?.id ?? null);
+    runList.focus();
+  }
+
+  async function moveItemTo(it, index) {
+    if (!it) return;
+    await api.moveEventItemTo(it.id, index);
+    await loadItems(it.id);
     runList.focus();
   }
 

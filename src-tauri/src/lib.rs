@@ -393,6 +393,12 @@ async fn move_event_item(s: State<'_, Dbs>, id: i64, delta: i64) -> Result<(), S
     events::move_item(&c, id, delta).map_err(err)
 }
 
+#[tauri::command]
+async fn move_event_item_to(s: State<'_, Dbs>, id: i64, index: i64) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    events::move_item_to(&c, id, index).map_err(err)
+}
+
 /// Verses of one chapter (a range, or all) in one to three translations, with display references.
 #[tauri::command]
 async fn bible_passage(
@@ -922,6 +928,7 @@ pub fn run() {
             update_event_item,
             remove_event_item,
             move_event_item,
+            move_event_item_to,
             bible_passage,
             preview_slides,
             compose_body,

@@ -54,6 +54,7 @@
     "allow-log-frontend-error",
     "allow-media-usage",
     "allow-move-event-item",
+    "allow-move-event-item-to",
     "allow-open-download",
     "allow-open-log-folder",
     "allow-open-screen",

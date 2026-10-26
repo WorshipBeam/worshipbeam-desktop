@@ -29,6 +29,7 @@ export const addEventItem = (eventId, item) => invoke('add_event_item', { eventI
 export const updateEventItem = (id, item) => invoke('update_event_item', { id, item });
 export const removeEventItem = (id) => invoke('remove_event_item', { id });
 export const moveEventItem = (id, delta) => invoke('move_event_item', { id, delta });
+export const moveEventItemTo = (id, index) => invoke('move_event_item_to', { id, index });
 export const biblePassage = (translations, book, chapter, verseStart, verseEnd) =>
   invoke('bible_passage', { translations, book, chapter, verseStart: verseStart ?? null, verseEnd: verseEnd ?? null });
 export const { convertFileSrc } = window.__TAURI__.core;

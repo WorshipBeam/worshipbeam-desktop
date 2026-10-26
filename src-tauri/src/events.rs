@@ -616,6 +616,23 @@ pub fn move_item(conn: &Connection, id: i64, delta: i64) -> rusqlite::Result<()>
     tx.commit()
 }
 
+/// Moves an item to a place in its event (0 is the first). A place past the end means the end.
+pub fn move_item_to(conn: &Connection, id: i64, index: i64) -> rusqlite::Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    let event_id: i64 = tx.query_row("SELECT event_id FROM event_items WHERE id=?", [id], |r| r.get(0))?;
+    let mut ids: Vec<i64> = {
+        let mut q = tx.prepare("SELECT id FROM event_items WHERE event_id=? ORDER BY position")?;
+        let rows = q.query_map([event_id], |r| r.get(0))?;
+        rows.collect::<Result<_, _>>()?
+    };
+    ids.retain(|x| *x != id);
+    ids.insert((index.max(0) as usize).min(ids.len()), id);
+    for (position, item) in ids.iter().enumerate() {
+        tx.execute("UPDATE event_items SET position=?1 WHERE id=?2", params![position as i64, item])?;
+    }
+    tx.commit()
+}
+
 /// An item as the run sheet shows it. Titles are looked up live, so renaming a song updates the event.
 #[derive(Serialize, Debug)]
 pub struct ItemView {
@@ -852,6 +869,21 @@ mod tests {
         move_item(&c, again, -1).unwrap();
         assert_eq!(titles(&c, ev), vec!["three", "four", "two"]);
         assert_eq!(list_events(&c, false).unwrap()[0].items, 3);
+    }
+
+    #[test]
+    fn an_item_can_be_moved_to_any_place() {
+        let c = db();
+        let ev = event(&c, "E");
+        let ids: Vec<i64> = ["a", "b", "c", "d"].iter().map(|t| add_item(&c, ev, slide(t)).unwrap()).collect();
+        move_item_to(&c, ids[0], 2).unwrap();
+        assert_eq!(titles(&c, ev), vec!["b", "c", "a", "d"]);
+        move_item_to(&c, ids[3], 0).unwrap();
+        assert_eq!(titles(&c, ev), vec!["d", "b", "c", "a"]);
+        move_item_to(&c, ids[3], 99).unwrap(); // past the end: last
+        assert_eq!(titles(&c, ev), vec!["b", "c", "a", "d"]);
+        move_item_to(&c, ids[1], 0).unwrap(); // where it already is: nothing changes
+        assert_eq!(titles(&c, ev), vec!["b", "c", "a", "d"]);
     }
 
     #[test]

@@ -46,6 +46,7 @@ const COMMANDS: &[&str] = &[
     "log_frontend_error",
     "media_usage",
     "move_event_item",
+    "move_event_item_to",
     "open_download",
     "open_log_folder",
     "open_screen",
