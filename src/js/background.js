@@ -9,12 +9,12 @@ export function resolveBackground(bg, display, media) {
   const text = bg?.text ?? null; // null: the default text color from the display settings
   if (src.mode === 'camera') {
     const source = cameraOf({ body: src.color }); // a Live video item: its source is kept as JSON
-    if (source) return { kind: 'camera', deviceId: source.id, label: source.label, fit: 'contain', color: '#000000', text };
+    if (source) return { kind: 'camera', deviceId: source.id, label: source.label, fit: 'contain', color: '#000000', text, own: !!src.own };
   }
   if (src.mode === 'media') {
     const m = media[src.media_id];
     if (m?.path) {
-      const look = { url: convertFileSrc(m.path), dim: src.dim ?? 0, fit: src.fit ?? 'cover', color: '#000000', text };
+      const look = { url: convertFileSrc(m.path), dim: src.dim ?? 0, fit: src.fit ?? 'cover', color: '#000000', text, own: !!src.own };
       if (src.once) { look.once = true; look.mediaId = m.id; look.autoplay = src.autoplay !== false; look.loop = !!src.loop; } // a video item plays once, with sound; a background video loops silently
       // A video also carries a still frame: previews show that instead of decoding a second video.
       return m.kind === 'video' ? { kind: 'video', poster: thumbUrl(m), ...look } : { kind: 'image', ...look };

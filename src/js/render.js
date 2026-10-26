@@ -224,7 +224,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
   function setBackground(bg, display) {
     if (bg.kind === 'video' && !video && !(bg.once && playItems())) bg = { ...bg, kind: 'image', url: bg.poster };
     // Neither the text color nor the playback options change the layer, so they must not trigger a fade or restart the video.
-    const { text: _text, loop: _loop, autoplay: _autoplay, ...look } = bg;
+    const { text: _text, loop: _loop, autoplay: _autoplay, own: _own, ...look } = bg;
     const key = JSON.stringify(look);
     if (key === bgKey) return;
     const first = bgKey === null;
@@ -683,7 +683,8 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       layoutWidget(theme);
       // A theme can force a plain screen color (a lower third keyed over video).
       const background = state.background ?? { kind: 'color', color: state.display.bg };
-      setBackground(themeBackground(theme.background) ?? background, state.display);
+      // An image, video or camera item is the content itself, so a theme's background never covers it.
+      setBackground((!background.own && themeBackground(theme.background)) || background, state.display);
       syncVideo(state.black);
       // An item can have its own transition; otherwise the theme's applies.
       const transition = state.transition ?? theme.transition ?? 'fade';

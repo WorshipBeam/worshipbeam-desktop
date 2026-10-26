@@ -298,9 +298,9 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
 
   // What an item puts behind (or instead of) its text: an image or video item fills the screen with its file.
   const bgOf = (item) => item.kind === 'camera'
-    ? { mode: 'camera', color: item.body, dim: 0, text: null, fit: 'contain' }
+    ? { mode: 'camera', color: item.body, dim: 0, text: null, fit: 'contain', own: true }
     : (item.kind === 'image' || item.kind === 'video') && !item.missing
-    ? { mode: 'media', color: null, media_id: item.media_id, dim: 0, text: null, fit: 'contain', once: item.kind === 'video', autoplay: item.autoplay, loop: item.repeat }
+    ? { mode: 'media', color: null, media_id: item.media_id, dim: 0, text: null, fit: 'contain', once: item.kind === 'video', autoplay: item.autoplay, loop: item.repeat, own: true }
     : item.eff ?? null;
 
   // The live slide keeps the background of its item, which can change when the run sheet is edited.
