@@ -27,7 +27,24 @@ function savedVolume() {
   return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1;
 }
 
+// Told when the set of files being played changes (run-sheet rows mark what is playing).
+const playbackListeners = new Set();
+export const onPlayback = (fn) => { playbackListeners.add(fn); };
+// Library ids of the audio and video files that are playing right now.
+export function playingMediaIds() {
+  const ids = new Set();
+  if (audio && !audio.paused && nowPlaying) ids.add(nowPlaying.id);
+  if (video?.playing) ids.add(video.mediaId);
+  return ids;
+}
+let playingKey = '';
+
 function syncAll() {
+  const key = [...playingMediaIds()].join(',');
+  if (key !== playingKey) {
+    playingKey = key;
+    for (const fn of playbackListeners) fn();
+  }
   for (const p of players) {
     if (p.el.isConnected) p.sync();
     else players.delete(p); // its row was removed from the list

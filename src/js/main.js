@@ -91,7 +91,7 @@ const slides = createListbox({
   renderRow(row, slide, i) {
     const { display, showChords, song } = store.get();
     const shown = fromSongSlide(slide, song?.lang ?? '');
-    if (slidesAsGrid() && cardable(shown)) renderSlideCard(row, shown, i, { store, title: song?.title, songKey: song?.key });
+    if (slidesAsGrid() && cardable(shown)) renderSlideCard(row, shown, i, { store, first: i === 0, title: song?.title, songKey: song?.key });
     else renderSlideRow(row, shown, i, display, showChords);
   },
   onPick: (_, i) => { if (store.get().autoLive) goLive(i); },

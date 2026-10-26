@@ -12,7 +12,7 @@ import { loadMedia } from './media.js';
 import { createVersionSelect } from './bible-library.js';
 import { createTransposeControl } from './components/transpose-control.js';
 import { songOptions } from './transpose.js';
-import { toggleAudio, stopAudio, audioPlayingId } from './media-player.js';
+import { toggleAudio, stopAudio, audioPlayingId, onPlayback, playingMediaIds } from './media-player.js';
 import { openCameraItemDialog, cameraOf } from './camera-item-dialog.js';
 import { openMediaItemDialog } from './media-item-dialog.js';
 import { resolveTheme } from './theme.js';
@@ -64,6 +64,12 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       const title = el('span', 'grow', it.title);
       if (it.lang) title.lang = it.lang;
       row.append(title);
+      if (it.kind === 'audio' || it.kind === 'video') {
+        const mark = el('span', 'playing-mark');
+        mark.title = it.kind === 'audio' ? 'Playing' : 'Playing on the output';
+        mark.append(icon(it.kind === 'audio' ? 'volume-2' : 'play', 14));
+        row.append(mark);
+      }
       // Background chip: solid where an item sets its own background, faded where it just inherits one.
       const { display, media } = store.get();
       const d = describeBackground(it.eff, display, media);
@@ -87,7 +93,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       slide.setRepeat = (value) => setRepeat(slide.item, value);
       const item = items[shown];
       const n = slides[0]?.blank ? i - 1 : i; // the blank slide is not counted, so the first lyric slide is still 1
-      if (slidesAsGrid() && cardable(slide)) renderSlideCard(row, slide, n, { store, themeId: item?.theme_eff ?? null, title: item?.title, eventName: event?.name, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.key : null });
+      if (slidesAsGrid() && cardable(slide)) renderSlideCard(row, slide, n, { store, themeId: item?.theme_eff ?? null, bg: item?.eff ?? null, first: i === 0, title: item?.title, eventName: event?.name, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.key : null });
       else renderSlideRow(row, slide, n, display, showChords);
     },
     onPick: (_, i) => { if (store.get().autoLive && !slides[i]?.audio) goLive(i); }, // audio never starts by itself
@@ -511,7 +517,15 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     goLive(matches.find((i) => i > current) ?? matches[0]);
   }
 
+  // Audio and video items that are playing get a mark, so it shows when you have moved on to another item.
+  function refreshPlaying() {
+    const playing = playingMediaIds();
+    items.forEach((it, i) => runList.markRow(i, 'is-playing', (it.kind === 'audio' || it.kind === 'video') && playing.has(it.media_id)));
+  }
+  onPlayback(refreshPlaying);
+
   function refreshMarks() {
+    refreshPlaying();
     const { live } = store.get();
     const isEvent = live?.kind === 'event';
     items.forEach((it, i) => runList.markRow(i, 'is-live', isEvent && live.key.startsWith(`${it.id}:`)));

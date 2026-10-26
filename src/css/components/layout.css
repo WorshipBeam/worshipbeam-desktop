@@ -152,6 +152,10 @@
 .row.run-item .tag { flex: none; min-width: 40px; text-align: center; }
 .row.run-item.missing .grow { color: var(--live); }
 .row.run-item.is-live { box-shadow: inset 2px 0 0 var(--live); }
+.row.run-item .playing-mark { display: none; flex: none; color: var(--live); }
+.row.run-item.is-playing .playing-mark { display: inline-flex; animation: playing-pulse 1.2s ease-in-out infinite; }
+@keyframes playing-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .row.run-item.is-playing .playing-mark { animation: none; } }
 .picker-list { position: relative; height: 300px; margin-top: 4px; border: 1px solid var(--border); border-radius: var(--radius); }
 /* The extra selector outranks `.modal-body .listbox` (max-height, border), so the list fills its box. */
 .picker-list .listbox, .modal-body .picker-list .listbox { position: absolute; inset: 0; height: auto; max-height: none; border: 0; }
@@ -337,11 +341,19 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .event-notes .notes-text { display: block; height: 110px; min-height: 0; max-height: none; margin: 0; border-width: 1px 0 0; border-radius: 0; font-size: 14px; line-height: 1.7; }
 
 /* Slides as a grid of previews (Songs and Events tabs). A card that is not a text slide (a picture, video or audio) keeps its row. */
-.listbox.as-grid .listbox-inner { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); align-content: start; gap: 8px; padding: 8px; }
+/* Cards keep a steady size and a wider pane gets more of them, so the labels never drift away from their previews. */
+.listbox.as-grid .listbox-inner { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 240px)); justify-content: start; align-content: start; gap: 10px; padding: 10px; }
 .listbox.as-grid .row:not(.slide-card) { grid-column: 1 / -1; }
-.row.slide-card { display: grid; align-items: start; gap: 4px; min-height: 0; padding: 4px; border-radius: var(--radius); content-visibility: auto; contain-intrinsic-size: auto 120px; }
-.card-preview { position: relative; overflow: hidden; background: #000; border: 1px solid var(--border); border-radius: 3px; }
-.card-label { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; }
+/* A card is one tile: the preview on top, a label bar under it. Selection and live mark the whole tile. */
+.row.slide-card { display: grid; align-items: start; gap: 0; min-height: 0; padding: 0; overflow: hidden; background: var(--panel-alt); border: 1px solid var(--border); border-radius: 6px; content-visibility: auto; contain-intrinsic-size: auto 120px; }
+.row.slide-card:hover { border-color: var(--text-dim); }
+.row.slide-card[aria-selected="true"] { background: var(--sel-muted); border-color: var(--text-dim); }
+.listbox:focus .row.slide-card[aria-selected="true"] { background: var(--sel-strong); border-color: var(--sel-strong); color: var(--sel-text); }
+.row.slide-card.is-live { border-color: var(--live); box-shadow: 0 0 0 1px var(--live); }
+.card-preview { position: relative; overflow: hidden; background: #000; border-bottom: 1px solid var(--border); }
+.card-label { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 8px; font-size: 11px; line-height: 16px; }
+.card-label .tag { flex: none; padding: 0 8px; font-size: 10px; line-height: 16px; }
 .card-label .num { color: var(--text-dim); font-weight: 700; }
+.card-label .key { margin-left: auto; padding: 0 5px; color: var(--text-dim); font-size: 10px; border: 1px solid var(--border); border-radius: 3px; }
 .listbox:focus .row.slide-card[aria-selected="true"] .card-label .num { color: inherit; }
-.row.slide-card.is-live { box-shadow: inset 0 0 0 2px var(--live); }
+.listbox:focus .row.slide-card[aria-selected="true"] .card-label .key { color: inherit; border-color: rgba(255, 255, 255, 0.4); }

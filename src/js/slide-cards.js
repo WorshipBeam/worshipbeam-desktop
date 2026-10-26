@@ -1,9 +1,12 @@
 import { createMonitor } from './monitor.js';
 import { buildColumn, modeFor, hiddenMarks } from './columns.js';
 import { resolveTheme } from './theme.js';
+import { resolveBackground } from './background.js';
+import { thumbUrl } from './media.js';
 
 // Slides as a grid of small previews. A card is a real stage (the same drawing code as the output) scaled down,
-// on black and with the theme's text layers, so it shows how the words will sit on the screen. Only the cards on
+// with the theme's layers, so it shows how the words will sit on the screen. The first card also has the background,
+// so the list shows what the slides sit on; the others stay black, which costs far less memory. Only the cards on
 // screen have a stage; one that scrolls away gives its stage back, so a long list costs little memory.
 
 // Whether the slides show as a grid is the Slide view setting (Settings > Display). The list is the default: it needs
@@ -24,21 +27,32 @@ export function watchSlideView(store) {
 // Songs, Bible verses and text slides have a card; pictures, videos, audio and clocks keep their own row.
 export const cardable = (slide) => slide.blank || !slide.audio && !slide.media && !slide.summary && !slide.widget && slide.columns?.length > 0;
 
-// The theme without its background (cards are black) and without clocks and timers (they tick, a preview should not).
-function previewTheme(theme) {
+// The theme without clocks and timers (they tick, a preview should not), and without its own background unless asked.
+function previewTheme(theme, withBackground) {
   const keep = (layers) => layers
     .filter((l) => l.kind !== 'clock' && l.kind !== 'timer')
     .map((l) => (l.children?.length ? { ...l, children: keep(l.children) } : l));
-  return { ...theme, background: theme.background ? { ...theme.background, mode: 'inherit' } : theme.background, layers: keep(theme.layers ?? []) };
+  const background = withBackground || !theme.background ? theme.background : { ...theme.background, mode: 'inherit' };
+  return { ...theme, background, layers: keep(theme.layers ?? []) };
+}
+
+// The background of the slide's item (or the default one). A card is small, so a picture or a video's still frame
+// is swapped for its thumbnail: the full file is never decoded once per card.
+function backgroundFor(ctx, display, media) {
+  const bg = resolveBackground(ctx.bg ?? null, display, media);
+  if (bg.kind !== 'image' && bg.kind !== 'video') return bg;
+  const m = media[ctx.bg?.media_id ?? display.bgMedia];
+  const thumb = m && thumbUrl(m);
+  return thumb ? { ...bg, kind: 'image', url: thumb, poster: undefined } : bg;
 }
 
 function stateFor(slide, ctx) {
-  const { display } = ctx.store.get();
+  const { display, media } = ctx.store.get();
   return {
     columns: slide.columns.map((c) => buildColumn(c, modeFor(c, display), hiddenMarks(display))),
     widget: null,
-    background: { kind: 'color', color: '#000000', text: null },
-    theme: previewTheme(resolveTheme(ctx.themeId ?? null, ctx.store)),
+    background: ctx.first ? backgroundFor(ctx, display, media) : { kind: 'color', color: '#000000', text: null },
+    theme: previewTheme(resolveTheme(ctx.themeId ?? null, ctx.store), ctx.first),
     info: { title: ctx.title ?? '', eventName: ctx.eventName ?? '', key: ctx.songKey ?? null, next: null, timer: null },
     black: false,
     display,
@@ -81,7 +95,7 @@ function sweepSoon() {
   });
 }
 
-// Fills a list row with a card for `slide`. ctx: { store, themeId, title, eventName, songKey }.
+// Fills a list row with a card for `slide`. ctx: { store, themeId, bg, first, title, eventName, songKey }.
 export function renderSlideCard(row, slide, index, ctx) {
   row.classList.add('slide-card');
   const box = document.createElement('div');
@@ -132,10 +146,10 @@ export function renderSlideCard(row, slide, index, ctx) {
 }
 
 // A theme, the display settings or the pictures changed: draw the cards that are on screen again. Only what a card
-// shows counts (not, say, the background), and several changes in a row draw once.
+// shows counts, and several changes in a row draw once.
 const looks = (s) => {
   const d = s.display;
-  return [s.media, s.themeList, d.themeId, d.translit, d.translitBible, d.showVersion, d.hideNumbers, d.hideRepeats, JSON.stringify(d.langFonts)];
+  return [s.media, s.themeList, d.themeId, d.bgMode, d.bg, d.bgMedia, d.bgDim, d.bgFit, d.translit, d.translitBible, d.showVersion, d.hideNumbers, d.hideRepeats, JSON.stringify(d.langFonts)];
 };
 let seen = [];
 let queued = false;
