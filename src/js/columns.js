@@ -20,6 +20,9 @@ export const stripMarks = (line, { numbers = true, repeats = true } = {}) => {
 export const modeFor = (column, display) => (column.version ? display.translitBible : display.translit);
 
 // A Bible column keeps its version beside the reference; the theme's reference layer shows it (or not, by the Bible version setting).
+// Which song markings the display settings hide.
+export const hiddenMarks = (d) => ({ numbers: d.hideNumbers === 'hide', repeats: d.hideRepeats === 'hide' });
+
 export function buildColumn({ text, lang, ref, version, translit }, mode, hide = {}) {
   const plainRef = ref;
   const noRef = !plainRef;

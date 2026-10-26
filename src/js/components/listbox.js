@@ -28,6 +28,7 @@ export function createListbox({
   let selected = -1;
   const rows = new Map(); // index -> row element
   const typeAhead = createTypeAhead(getLabel);
+  let gridOn = false; // rows are laid out as cards in columns (see setGrid)
 
   function makeRow(i) {
     const row = document.createElement('div');
@@ -116,6 +117,15 @@ export function createListbox({
     if (selected >= 0 && (always || selected !== before)) onPick(items[selected], selected);
   }
 
+  // How many rows share the first line, which is how far Up and Down move in the grid.
+  function columns() {
+    const first = rows.get(0);
+    if (!gridOn || !first) return 1;
+    let n = 0;
+    while (rows.get(n) && rows.get(n).offsetTop === first.offsetTop) n++;
+    return Math.max(1, n);
+  }
+
   function pageSize() {
     const h = rowHeight ?? Math.max(1, inner.scrollHeight / Math.max(1, items.length));
     return Math.max(1, Math.floor(el.clientHeight / h) - 1);
@@ -125,8 +135,10 @@ export function createListbox({
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     let handled = true;
     switch (e.key) {
-      case 'ArrowDown': pick(selected + 1); break;
-      case 'ArrowUp': pick(selected < 0 ? 0 : selected - 1); break;
+      case 'ArrowDown': { const n = columns(); if (n === 1 || selected + n < items.length) pick(selected + n); break; }
+      case 'ArrowUp': { const n = columns(); if (n === 1 || selected - n >= 0) pick(selected < 0 ? 0 : selected - n); break; }
+      case 'ArrowRight': if (gridOn) pick(selected + 1); else handled = false; break;
+      case 'ArrowLeft': if (gridOn) pick(selected < 0 ? 0 : selected - 1); else handled = false; break;
       case 'Home': pick(0); break;
       case 'End': pick(items.length - 1); break;
       case 'PageDown': if (pageKeys) pick(selected + pageSize()); else handled = false; break;
@@ -171,6 +183,7 @@ export function createListbox({
     get selectedItem() { return items[selected]; },
     get length() { return items.length; },
     get items() { return items; },
+    setGrid(on) { gridOn = on; el.classList.toggle('as-grid', on); },
     markRow(i, cls, on) { rows.get(i)?.classList.toggle(cls, on); },
     destroy() { ro?.disconnect(); },
   };

@@ -34,6 +34,7 @@
 .setting-label { color: var(--text-dim); padding-top: 5px; }
 .setting-row > * { min-width: 0; }
 .setting-row .select-btn { width: 100%; min-width: 0; }
+.setting-row > .seg { justify-self: start; align-self: center; margin-right: 0; } /* an icon group keeps its own width */
 
 .color-control { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .swatch { width: 18px; height: 18px; padding: 0; border: 1px solid var(--border); border-radius: 3px; }

@@ -15,6 +15,8 @@ export const DEFAULT_DISPLAY = {
   showVersion: 'show',   // 'show' | 'hide': the Bible version after a reference, such as John 3:16 (KJV)
   hideNumbers: 'show',   // 'show' | 'hide': the number in front of a song line, such as "1."
   hideRepeats: 'show',   // 'show' | 'hide': repeat marks at the end of a song line, such as (2) or x2
+  slideView: 'list',     // 'list' | 'grid': the slides of a song or item, as rows or as a grid of previews
+  blankBeforeSong: 'no', // 'no' | 'yes': Events tab, a blank slide (the background only) before each song's first slide
   translit: 'off',     // 'off' | 'both' | 'only': for songs
   translitBible: 'off', // the same, for Bible verses
   maxLines: 0,         // 0 = every line of a stanza on one slide; otherwise longer stanzas are split into slides of at most this many lines
@@ -116,6 +118,7 @@ export function createOutputSettings(store) {
   const controls = [
     ['Background change', choice('Background change', [['fade', 'Fade'], ['none', 'Instant']], get('bgTransition'), set('bgTransition'))],
     ['Background speed', choice('Background fade speed', [[200, 'Fast'], [400, 'Normal'], [800, 'Slow'], [1500, 'Very slow']], get('bgTransitionMs'), set('bgTransitionMs', true))],
+    ['Blank before songs', choice('Add a blank slide before each song in an event', [['no', 'No'], ['yes', 'Yes, in events']], get('blankBeforeSong'), set('blankBeforeSong'))],
   ];
   const body = document.createElement('div');
   for (const [label, c] of controls) body.append(row(label, c.el));

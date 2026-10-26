@@ -16,6 +16,7 @@ import * as api from './api.js';
 import { autoCheckOn, setAutoCheck, checkForUpdates } from './updates.js';
 import { renderLines, setLanguageStyles } from './render.js';
 import { showError } from './components/error-dialog.js';
+import { icon } from './icons.js';
 
 // Reset options. Each asks first and says what changes and what is kept.
 function resetSection(store, themeSelect) {
@@ -128,7 +129,36 @@ function pageGeneral(store) {
     { value: 'dark', label: 'Dark' },
   ]);
   theme.setValue(getThemePref());
-  return { select: theme, nodes: [el('div', 'form-section', 'Appearance'), settingRow('Color mode', theme.el), el('div', 'hint', 'How the control window looks. The output screens use their theme.'), ...updatesSection(store)] };
+  // The same List / Grid icon buttons as the Media tab.
+  const view = el('div', 'seg');
+  view.setAttribute('role', 'group');
+  view.setAttribute('aria-label', 'Show slides as');
+  const viewButtons = {};
+  for (const [id, label] of [['list', 'List'], ['grid', 'Grid']]) {
+    const b = el('button', 'seg-btn');
+    b.type = 'button';
+    b.title = `${label} view`;
+    b.setAttribute('aria-label', `${label} view`);
+    b.append(icon(id === 'grid' ? 'layout-grid' : 'list', 14));
+    b.addEventListener('click', () => { updateDisplay(store, { slideView: id }); syncView(); });
+    viewButtons[id] = b;
+    view.append(b);
+  }
+  const syncView = () => {
+    for (const [id, b] of Object.entries(viewButtons)) b.setAttribute('aria-pressed', String(store.get().display.slideView === id));
+  };
+  syncView();
+  return {
+    // After "Reset settings" both controls are put back to their saved values.
+    select: { setValue(v) { theme.setValue(v); syncView(); } },
+    nodes: [
+      el('div', 'form-section', 'Appearance'),
+      settingRow('Color mode', theme.el),
+      el('div', 'hint', 'How the control window looks. The output screens use their theme.'),
+      settingRow('Show slides as', view),
+      ...updatesSection(store),
+    ],
+  };
 }
 
 function pageOutput(store) {

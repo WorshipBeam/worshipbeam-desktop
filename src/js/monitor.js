@@ -25,10 +25,13 @@ export function createMonitor(box, { playsVideoItems = () => false, onVideo = nu
     stageEl.style.transform = `scale(${w / VIRTUAL_WIDTH})`;
     stage.refit();
   }
-  new ResizeObserver(layout).observe(box);
+  const resize = new ResizeObserver(layout);
+  resize.observe(box);
 
   return {
-    render: (state) => stage.render(state, { animate: previewAnimationOn() }),
+    render: (state, { animate = previewAnimationOn() } = {}) => stage.render(state, { animate }),
+    layout,
+    destroy() { resize.disconnect(); stageEl.remove(); },
     control: (cmd) => stage.control(cmd),
     visible: () => box.offsetParent !== null, // only the preview that is on screen is drawn
     setAspect(a) {

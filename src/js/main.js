@@ -8,7 +8,7 @@ import { initSplitter } from './components/splitter.js';
 import { openModal } from './components/modal.js';
 import { createBibleView } from './bible.js';
 import { createSelect } from './components/select.js';
-import { buildColumn, modeFor } from './columns.js';
+import { buildColumn, modeFor, hiddenMarks } from './columns.js';
 import { createMonitor } from './monitor.js';
 import { openSongEditor } from './song-editor.js';
 import { openOnlineSongs } from './online-songs.js';
@@ -29,6 +29,7 @@ import { loadThemes, resolveTheme, enrichTheme } from './theme.js';
 import { loadMedia, initFileDrop } from './media.js';
 import { resolveBackground } from './background.js';
 import { renderSlideRow, fromSongSlide, slidesHaveChords } from './slide-view.js';
+import { renderSlideCard, cardable, slidesAsGrid, onSlideView, watchSlideView, redrawCards } from './slide-cards.js';
 import { setLanguageStyles } from './render.js';
 import { createHistoryPanel } from './bible-history.js';
 import { startUpdates, announceUpdates, announceLibraryUpdate } from './updates.js';
@@ -83,17 +84,22 @@ const songs = createListbox({
 $('songs-body').append(songs.el);
 
 // ---------- Slides ----------
+watchSlideView(store);
 const slides = createListbox({
   label: 'Slides',
   pageKeys: false,
   renderRow(row, slide, i) {
     const { display, showChords, song } = store.get();
-    renderSlideRow(row, fromSongSlide(slide, song?.lang ?? ''), i, display, showChords);
+    const shown = fromSongSlide(slide, song?.lang ?? '');
+    if (slidesAsGrid() && cardable(shown)) renderSlideCard(row, shown, i, { store, title: song?.title, songKey: song?.key });
+    else renderSlideRow(row, shown, i, display, showChords);
   },
   onPick: (_, i) => { if (store.get().autoLive) goLive(i); },
   onActivate: (_, i) => goLive(i),
 });
 $('slides-body').append(slides.el);
+slides.setGrid(slidesAsGrid());
+onSlideView((on) => { slides.setGrid(on); rerenderSlides(); });
 const songKey = createTransposeControl({ onChange: (id) => loadSong(id) });
 $('transpose-slot-songs').append(songKey.el);
 
@@ -169,9 +175,6 @@ loadThemes(store);
 initFileDrop(); // register the file-drop listeners once
 
 // ---------- Live / output ----------
-// Which song markings the display settings hide.
-const hiddenMarks = (d) => ({ numbers: d.hideNumbers === 'hide', repeats: d.hideRepeats === 'hide' });
-
 // What Clear leaves: no picture or video, only a plain color.
 const plainBackground = (display) => ({ kind: 'color', color: display.bgMode === 'color' ? display.bg : '#000000', text: null });
 
@@ -330,6 +333,7 @@ store.subscribe((s, changed) => {
   }
   if (changed.includes('tab')) { applyTab(s.tab); renderLiveMonitor(s); } // the preview that is on screen may be the one to play a video
   if (changed.includes('media') || changed.includes('themeList') || changed.includes('serviceTimer')) { pushOutput(); renderLiveMonitor(s); }
+  if (changed.includes('media') || changed.includes('themeList') || changed.includes('display')) redrawCards(); // the slide previews follow the theme and settings
   if (changed.includes('display')) {
     setLanguageStyles(s.display.langFonts);
     pushOutput();

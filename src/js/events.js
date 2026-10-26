@@ -17,6 +17,7 @@ import { openCameraItemDialog, cameraOf } from './camera-item-dialog.js';
 import { openMediaItemDialog } from './media-item-dialog.js';
 import { resolveTheme } from './theme.js';
 import { fromSongSlide, renderSlideRow, slidesHaveChords } from './slide-view.js';
+import { renderSlideCard, cardable, slidesAsGrid, onSlideView } from './slide-cards.js';
 import { openEventDialog, openNameDialog, today, confirmDeleteEvent, openSongPicker, openBibleDialog, openTextDialog, openClockDialog, openTimerDialog } from './event-dialogs.js';
 import { createTabs } from './components/tabs.js';
 import { openRunSheetExport } from './run-sheet-export.js';
@@ -84,12 +85,16 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       const { display, showChords } = store.get();
       slide.start = () => goLive(i); // a video player starts its video by taking the item live
       slide.setRepeat = (value) => setRepeat(slide.item, value);
-      renderSlideRow(row, slide, i, display, showChords);
+      const item = items[shown];
+      if (slidesAsGrid() && cardable(slide)) renderSlideCard(row, slide, i, { store, themeId: item?.theme_eff ?? null, title: item?.title, eventName: event?.name, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.key : null });
+      else renderSlideRow(row, slide, i, display, showChords);
     },
     onPick: (_, i) => { if (store.get().autoLive && !slides[i]?.audio) goLive(i); }, // audio never starts by itself
     onActivate: (_, i) => goLive(i),
   });
   $('ev-slides-body').append(slidesList.el);
+  slidesList.setGrid(slidesAsGrid());
+  onSlideView((on) => { slidesList.setGrid(on); slidesList.setItems(slides, { keepSelection: true }); refreshMarks(); });
 
   // ----- events and templates -----
   // Templates are run sheets kept to start new events from. They have their own tab and are edited like events.
@@ -264,7 +269,8 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       if (item.missing) return [];
       const song = await api.getSong(item.song_id, songOptions(store, item.song_id));
       songMeta.set(item.id, { id: song.id, key: song.key, original_key: song.original_key });
-      return song.slides.map((s) => fromSongSlide(s, song.lang));
+      const list = song.slides.map((s) => fromSongSlide(s, song.lang));
+      return store.get().display.blankBeforeSong === 'yes' ? [blankSlide(song.lang), ...list] : list;
     }
     if (item.kind === 'slide') {
       const parsed = await api.previewSlides(item.body);
@@ -277,6 +283,9 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       return { tag: null, verse: v.num, key: null, lang: langs[0], song: null, columns };
     });
   }
+
+  // A slide with nothing on it: the screen shows only the background, so the next slide appears out of a clean gap.
+  const blankSlide = (lang) => ({ tag: { text: 'Blank', kind: 'custom' }, key: null, lang, song: null, columns: [], blank: true, summary: 'Nothing on the screen, only the background.' });
 
   async function showItem(i) {
     if (i < 0 || i >= items.length) return;
@@ -324,11 +333,11 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     if (slides[slideIndex + 1]) return nextLinesOf(slides[slideIndex + 1]);
     const following = items[shown + 1];
     if (!following) return null;
-    if (cache.has(following.id)) return nextLinesOf(cache.get(following.id)[0]);
+    if (cache.has(following.id)) return nextLinesOf(cache.get(following.id).find((s) => !s.blank));
     const forKey = liveKey(shown, slideIndex);
     slidesFor(shown + 1).then((list) => {
       const cur = store.get().live;
-      if (cur?.kind === 'event' && cur.key === forKey) setLive({ ...cur, next: nextLinesOf(list[0]) });
+      if (cur?.kind === 'event' && cur.key === forKey) setLive({ ...cur, next: nextLinesOf(list.find((s) => !s.blank)) });
     });
     return undefined;
   }
@@ -512,6 +521,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   let shownBgMedia = store.get().display.bgMedia;
   let shownTranslit = `${store.get().display.translit}|${store.get().display.translitBible}`;
   let shownChords = store.get().showChords;
+  let shownBlank = store.get().display.blankBeforeSong;
   store.subscribe((s, changed) => {
     if (changed.includes('live')) refreshMarks();
     if (changed.includes('media') || (changed.includes('display') && (s.display.bgMode !== shownBg || s.display.bg !== shownBgColor || s.display.bgMedia !== shownBgMedia))) {
@@ -520,6 +530,10 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       shownBgMedia = s.display.bgMedia;
       if (items.length) runList.setItems(items, { keepSelection: true }); // chips show the new default
       notifyBackground();
+    }
+    if (changed.includes('display') && s.display.blankBeforeSong !== shownBlank) {
+      shownBlank = s.display.blankBeforeSong;
+      refreshSlides(); // the slides of a song gain or lose the blank one
     }
     if ((changed.includes('display') && `${s.display.translit}|${s.display.translitBible}` !== shownTranslit) || (changed.includes('showChords') && s.showChords !== shownChords)) {
       shownTranslit = `${s.display.translit}|${s.display.translitBible}`;

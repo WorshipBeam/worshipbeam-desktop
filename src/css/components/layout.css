@@ -57,7 +57,7 @@
   border-radius: var(--radius);
 }
 /* A full-size stage (see monitor.js) scaled down to fit, so it matches the output exactly. */
-.live-monitor .stage, .theme-monitor .stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.live-monitor .stage, .theme-monitor .stage, .card-preview .stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .pane-live { overflow: auto; }
 .live-status { display: flex; align-items: center; gap: 6px; padding: 0 10px 4px; min-width: 0; color: var(--text); }
 .live-status[hidden] { display: none; }
@@ -335,3 +335,13 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .notes-toggle:disabled { opacity: 0.5; }
 .notes-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .event-notes .notes-text { display: block; height: 110px; min-height: 0; max-height: none; margin: 0; border-width: 1px 0 0; border-radius: 0; font-size: 14px; line-height: 1.7; }
+
+/* Slides as a grid of previews (Songs and Events tabs). A card that is not a text slide (a picture, video or audio) keeps its row. */
+.listbox.as-grid .listbox-inner { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); align-content: start; gap: 8px; padding: 8px; }
+.listbox.as-grid .row:not(.slide-card) { grid-column: 1 / -1; }
+.row.slide-card { display: grid; align-items: start; gap: 4px; min-height: 0; padding: 4px; border-radius: var(--radius); content-visibility: auto; contain-intrinsic-size: auto 120px; }
+.card-preview { position: relative; overflow: hidden; background: #000; border: 1px solid var(--border); border-radius: 3px; }
+.card-label { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; }
+.card-label .num { color: var(--text-dim); font-weight: 700; }
+.listbox:focus .row.slide-card[aria-selected="true"] .card-label .num { color: inherit; }
+.row.slide-card.is-live { box-shadow: inset 0 0 0 2px var(--live); }
