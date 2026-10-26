@@ -67,6 +67,20 @@ pub struct Layer {
     pub line_height: Option<f64>,
     /// "none" (as written), "upper" or "lower". A group's choice covers its texts that keep "none".
     pub text_case: String,
+    /// Extra space between letters in em, for Latin text only (Indic scripts are never spaced out). A group's value covers its texts that keep 0.
+    pub letter_spacing: f64,
+    /// An outline around the letters: its color (None draws none) and thickness in pixels on a 1080-pixel screen. A group's covers its texts that have none.
+    pub outline_color: Option<String>,
+    pub outline_width: f64,
+    /// Lyrics and transliteration: a bar behind each line. None draws no bars.
+    pub line_bg: Option<String>,
+    /// Space inside a bar, and between bars, as a percentage of the screen height.
+    pub line_pad: f64,
+    pub line_gap: f64,
+    /// Corner radius of a bar, in pixels on a 1080-pixel screen.
+    pub line_radius: i64,
+    /// "full": as wide as the layer. "text": as wide as the line.
+    pub line_fit: String,
     /// "auto": as large as fits the layer. "fixed": the size below. (Groups and layers outside groups.)
     pub size_mode: String,
     /// Fixed text size, as a percentage of the screen height (8 is about 86 px on a 1080-pixel screen).
@@ -145,6 +159,14 @@ impl Default for Layer {
             shadow: None,
             line_height: None,
             text_case: "none".into(),
+            letter_spacing: 0.0,
+            outline_color: None,
+            outline_width: 2.0,
+            line_bg: None,
+            line_pad: 1.0,
+            line_gap: 0.8,
+            line_radius: 0,
+            line_fit: "full".into(),
             size_mode: "fixed".into(),
             size: 6.0,
             shrink: true,
@@ -344,6 +366,14 @@ impl Layer {
             within(l, 1.0, 2.5, "Line spacing")?;
         }
         one_of(&self.text_case, &["none", "upper", "lower"], "text case")?;
+        within(self.letter_spacing, 0.0, 1.0, "Letter spacing")?;
+        self.outline_color = optional_hex(self.outline_color.take(), "outline")?;
+        within(self.outline_width, 0.0, 20.0, "Outline thickness")?;
+        self.line_bg = optional_hex(self.line_bg.take(), "line background")?;
+        within(self.line_pad, 0.0, 10.0, "Line padding")?;
+        within(self.line_gap, 0.0, 10.0, "Line gap")?;
+        within(self.line_radius as f64, 0.0, 200.0, "Line corner radius")?;
+        one_of(&self.line_fit, &["full", "text"], "line width")?;
         one_of(&self.size_mode, &["auto", "fixed"], "size option")?;
         within(self.size, 1.0, 40.0, "Text size")?;
         within(self.scale as f64, 20.0, 200.0, "Text size")?;

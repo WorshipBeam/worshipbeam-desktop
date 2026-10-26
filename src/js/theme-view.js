@@ -761,6 +761,18 @@ export function createThemeView({ store }) {
     return fs.el;
   }
 
+  // A bar behind each line of lyrics or transliteration.
+  function lineBarRows(L) {
+    return [
+      section('Line bars'),
+      row('Bar color', color('Line bar color', L, 'line_bg', BG_PRESETS, 'None')),
+      row('Width', choice('Bar width', L, 'line_fit', [['full', 'Full width'], ['text', 'Fit the text']])),
+      row('Padding', num(L, 'line_pad', { min: 0, max: 10, step: 0.25, unit: '%' }).el),
+      row('Gap', num(L, 'line_gap', { min: 0, max: 10, step: 0.25, unit: '%' }).el),
+      row('Corners', num(L, 'line_radius', { min: 0, max: 200, step: 2, unit: 'px' }).el),
+    ];
+  }
+
   // The style fields a layer can override (empty means "same as the theme").
   function styleRows(L) {
     return [
@@ -773,6 +785,11 @@ export function createThemeView({ store }) {
       row('Shadow', choice('Text shadow', L, 'shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']], { nullable: true })),
       row('Letter case', choice('Letter case', L, 'text_case', [['none', 'As written'], ['upper', 'UPPERCASE'], ['lower', 'lowercase']])),
       row('Line spacing', choice('Line spacing', L, 'line_height', [[1.2, 'Tight'], [1.5, 'Normal'], [1.75, 'Loose'], [2, 'Very loose']], { numeric: true, nullable: true })),
+      row('Letter spacing', num(L, 'letter_spacing', { min: 0, max: 1, step: 0.05, unit: 'em' }).el),
+      hint('Letter spacing applies to Latin text only; Indic scripts are never spaced out.'),
+      row('Outline', color('Text outline color', L, 'outline_color', FG_PRESETS, 'None')),
+      row('Outline size', num(L, 'outline_width', { min: 0.5, max: 20, step: 0.5, unit: 'px' }).el),
+      ...(['lyrics', 'translit'].includes(L().kind) ? lineBarRows(L) : []),
     ];
   }
 

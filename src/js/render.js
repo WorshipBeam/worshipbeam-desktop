@@ -23,7 +23,7 @@ export const languageStylesKey = () => JSON.stringify(languageStyles);
 
 // Used when no theme is given (matches the "Default" theme).
 // A complete layer with the same defaults as the backend's.
-export const blankLayer = (id, kind, extra = {}) => ({ id, name: '', kind, visible: true, locked: false, x: 10, y: 10, w: 20, h: 20, opacity: 100, rotation: 0, font: null, weight: null, color: null, align: null, valign: null, shadow: null, line_height: null, text_case: 'none', size_mode: 'fixed', size: 6, shrink: true, scale: 100, fill_mode: 'solid', fill: '#1c6dd0', fill2: '#0b1d3a', angle: 180, fill_opacity: 100, radius: 0, border_color: null, border_width: 0, border_style: 'solid', box_shadow: 'none', pad: 0, text: '', layout: 'row', hide_when_empty: true, shape: 'rectangle', media_id: null, fit: 'contain', clock_format: '24h', show_seconds: false, source: 'item', next_lines: 'full', direction: 'column', gap: 1, grow: 1, children: [], ...extra });
+export const blankLayer = (id, kind, extra = {}) => ({ id, name: '', kind, visible: true, locked: false, x: 10, y: 10, w: 20, h: 20, opacity: 100, rotation: 0, font: null, weight: null, color: null, align: null, valign: null, shadow: null, line_height: null, text_case: 'none', letter_spacing: 0, outline_color: null, outline_width: 2, line_bg: null, line_pad: 1, line_gap: 0.8, line_radius: 0, line_fit: 'full', size_mode: 'fixed', size: 6, shrink: true, scale: 100, fill_mode: 'solid', fill: '#1c6dd0', fill2: '#0b1d3a', angle: 180, fill_opacity: 100, radius: 0, border_color: null, border_width: 0, border_style: 'solid', box_shadow: 'none', pad: 0, text: '', layout: 'row', hide_when_empty: true, shape: 'rectangle', media_id: null, fit: 'contain', clock_format: '24h', show_seconds: false, source: 'item', next_lines: 'full', direction: 'column', gap: 1, grow: 1, children: [], ...extra });
 const plain = (id, kind, extra) => blankLayer(id, kind, { fill_mode: 'none', size_mode: 'auto', ...extra });
 export const FALLBACK_THEME = {
   font: 'sans', weight: 500, color: '#ffffff', align: 'center', shadow: 'soft', line_height: 1.5,
@@ -342,6 +342,32 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     }
   }
 
+  // Space between letters, for Latin text only: spacing breaks the conjuncts of Indic scripts, so a line with any of them is left alone.
+  function applySpacing(text, em) {
+    if (!em) return;
+    const walk = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const s = n.nodeValue;
+      if (/\p{Script=Latin}/u.test(s) && !/[\u0900-\u0DFF]/.test(s)) n.parentElement.style.letterSpacing = `${em}em`;
+    }
+  }
+
+  // A bar behind each line of lyrics or transliteration, with space between the bars.
+  function applyBars(text, l, k, H) {
+    const edge = { left: 'flex-start', center: 'center', right: 'flex-end' }[l.align ?? current?.theme?.align ?? 'center'];
+    for (const box of text.classList.contains('layer-text') && text.querySelector('.layer-col') ? text.querySelectorAll('.layer-col') : [text]) {
+      box.style.display = 'flex';
+      box.style.flexDirection = 'column';
+      box.style.gap = px((H * l.line_gap) / 100);
+      for (const line of box.children) {
+        line.style.background = l.line_bg;
+        line.style.padding = px((H * l.line_pad) / 100);
+        line.style.borderRadius = l.line_radius ? px(l.line_radius * k) : '0';
+        if (l.line_fit === 'text') { line.style.width = 'fit-content'; line.style.alignSelf = edge; }
+      }
+    }
+  }
+
   // Fills a layer's text element. Returns false when there is nothing to show.
   function fillText(text, l, cols) {
     if (l.kind === 'lyrics') {
@@ -422,6 +448,14 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       return null;
     }
     applyCase(text, l.text_case !== 'none' ? l.text_case : group?.text_case);
+    applySpacing(text, l.letter_spacing || group?.letter_spacing || 0);
+    const outline = l.outline_color ? l : group?.outline_color ? group : null;
+    if (outline?.outline_width) {
+      // The stroke is painted under the letters, so only its outer half shows: twice the width gives the width asked for.
+      node.style.webkitTextStroke = `${outline.outline_width * 2 * k}px ${outline.outline_color}`;
+      node.style.paintOrder = 'stroke fill';
+    }
+    if (l.line_bg && (l.kind === 'lyrics' || l.kind === 'translit')) applyBars(text, l, k, H);
     node.style.opacity = String(l.opacity / 100);
     textStyle(node, l);
     text.style.margin = VALIGN[l.valign ?? 'middle'];
