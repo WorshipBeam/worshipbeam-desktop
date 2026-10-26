@@ -1,7 +1,9 @@
 export const FG_PRESETS = [['#ffffff', 'White'], ['#ffe066', 'Yellow'], ['#d0d0d0', 'Light gray'], ['#111111', 'Near black'], ['#000000', 'Black']];
 export const BG_PRESETS = [['#000000', 'Black'], ['#0b1d3a', 'Navy'], ['#0f2a1a', 'Forest'], ['#ffffff', 'White'], ['#00b140', 'Chroma green'], ['#0047bb', 'Chroma blue']];
 
-// Color picker made of preset swatches plus a hex field (no native color input).
+import { openColorPicker } from './color-picker.js';
+
+// Color picker made of preset swatches and a button that opens the full picker, which has the hex field (no native color input).
 export function colorControl(presets, label, get, set) {
   const wrap = document.createElement('div');
   wrap.className = 'color-control';
@@ -15,23 +17,24 @@ export function colorControl(presets, label, get, set) {
     b.addEventListener('click', () => set(hex));
     return [hex, b];
   });
-  const hexInput = document.createElement('input');
-  hexInput.className = 'input hex';
-  hexInput.maxLength = 7;
-  hexInput.spellcheck = false;
-  hexInput.setAttribute('aria-label', `${label} hex value`);
-  hexInput.addEventListener('input', () => {
-    const ok = /^#[0-9a-f]{6}$/i.test(hexInput.value);
-    hexInput.classList.toggle('invalid', !ok);
-    if (ok) set(hexInput.value.toLowerCase());
-  });
-  wrap.append(...swatches.map(([, b]) => b), hexInput);
+  const custom = document.createElement('button');
+  custom.type = 'button';
+  custom.className = 'swatch swatch-custom';
+  custom.title = 'Pick any color';
+  custom.setAttribute('aria-label', `${label}: pick any color`);
+  custom.setAttribute('aria-haspopup', 'dialog');
+  custom.addEventListener('click', () => openColorPicker(custom, get(), label, (hex) => set(hex)));
+  wrap.append(...swatches.map(([, b]) => b), custom);
   return {
     el: wrap,
     sync() {
       const v = get();
       for (const [hex, b] of swatches) b.setAttribute('aria-pressed', String(hex === v));
-      if (document.activeElement !== hexInput) { hexInput.value = v; hexInput.classList.remove('invalid'); }
+      // A color that is not a preset shows on the picker button itself, so the current color is always visible.
+      const own = /^#[0-9a-f]{6}$/i.test(v ?? '') && !swatches.some(([hex]) => hex === v);
+      custom.style.background = own ? v : '';
+      custom.setAttribute('aria-pressed', String(own));
+      custom.title = own ? `${v}: pick any color` : 'Pick any color';
     },
   };
 }

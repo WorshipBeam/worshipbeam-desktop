@@ -192,7 +192,6 @@ export function createDisplayPanel(store, { tab = 'songs', background = null, ba
         cc.sync();
         const off = itemText.disabled();
         for (const b of cc.el.querySelectorAll('button')) b.disabled = off;
-        cc.el.querySelector('input').disabled = off;
         reset.disabled = off || !itemText.canReset();
       },
     }]);

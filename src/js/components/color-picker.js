@@ -1,0 +1,161 @@
+import { on } from '../shortcuts.js';
+import { placePopup } from './popup.js';
+
+// A color picker popup: a saturation/brightness square, a hue slider and a hex field. Built from plain elements
+// (no native color input). Dragging changes the preview only; the color is set when the mouse is released, when a
+// key is pressed, or when a valid hex is typed, so one change makes one entry in an undo history.
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+function hexToHsv(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+  let h = 0;
+  if (d) h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: h * 60, s: max ? d / max : 0, v: max };
+}
+
+function hsvToHex({ h, s, v }) {
+  const f = (n) => {
+    const k = (n + h / 60) % 6;
+    return Math.round((v - v * s * Math.max(0, Math.min(k, 4 - k, 1))) * 255);
+  };
+  return `#${[f(5), f(3), f(1)].map((x) => x.toString(16).padStart(2, '0')).join('')}`;
+}
+
+let openPicker = null; // only one picker is open at a time
+
+// Opens the picker below `anchor`. `color` is the current '#rrggbb'; `onPick(hex)` is called with each chosen color.
+export function openColorPicker(anchor, color, label, onPick) {
+  openPicker?.close();
+  const hsv = /^#[0-9a-f]{6}$/i.test(color ?? '') ? hexToHsv(color) : { h: 0, s: 0, v: 0 };
+
+  const popup = document.createElement('div');
+  popup.className = 'color-picker';
+  popup.setAttribute('role', 'dialog');
+  popup.setAttribute('aria-label', `${label} picker`);
+
+  const area = document.createElement('div');
+  area.className = 'cp-area';
+  area.tabIndex = 0;
+  area.setAttribute('role', 'slider');
+  area.setAttribute('aria-label', 'Saturation and brightness');
+  const areaThumb = document.createElement('div');
+  areaThumb.className = 'cp-thumb';
+  area.append(areaThumb);
+
+  const hue = document.createElement('div');
+  hue.className = 'cp-hue';
+  hue.tabIndex = 0;
+  hue.setAttribute('role', 'slider');
+  hue.setAttribute('aria-label', 'Hue');
+  hue.setAttribute('aria-valuemin', '0');
+  hue.setAttribute('aria-valuemax', '359');
+  const hueThumb = document.createElement('div');
+  hueThumb.className = 'cp-thumb';
+  hue.append(hueThumb);
+
+  const row = document.createElement('div');
+  row.className = 'cp-row';
+  const preview = document.createElement('div');
+  preview.className = 'cp-preview';
+  const hex = document.createElement('input');
+  hex.className = 'input hex';
+  hex.maxLength = 7;
+  hex.spellcheck = false;
+  hex.setAttribute('aria-label', `${label} hex value`);
+  row.append(preview, hex);
+  popup.append(area, hue, row);
+
+  const current = () => hsvToHex(hsv);
+  function draw() {
+    const c = current();
+    area.style.backgroundColor = hsvToHex({ h: hsv.h, s: 1, v: 1 });
+    areaThumb.style.left = `${hsv.s * 100}%`;
+    areaThumb.style.top = `${(1 - hsv.v) * 100}%`;
+    areaThumb.style.background = c;
+    hueThumb.style.left = `${(hsv.h / 360) * 100}%`;
+    hueThumb.style.background = hsvToHex({ h: hsv.h, s: 1, v: 1 });
+    preview.style.background = c;
+    area.setAttribute('aria-valuetext', `Saturation ${Math.round(hsv.s * 100)}%, brightness ${Math.round(hsv.v * 100)}%`);
+    hue.setAttribute('aria-valuenow', String(Math.round(hsv.h)));
+    if (document.activeElement !== hex) { hex.value = c; hex.classList.remove('invalid'); }
+  }
+  const commit = () => onPick(current());
+
+  // Drag on a track: `move` turns the pointer's place (0..1 across, 0..1 down) into a change.
+  function drag(track, move) {
+    const at = (e) => {
+      const r = track.getBoundingClientRect();
+      move(clamp((e.clientX - r.left) / r.width, 0, 1), clamp((e.clientY - r.top) / r.height, 0, 1));
+      draw();
+    };
+    track.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      track.setPointerCapture(e.pointerId);
+      track.focus();
+      at(e);
+      e.preventDefault();
+    });
+    track.addEventListener('pointermove', (e) => { if (track.hasPointerCapture(e.pointerId)) at(e); });
+    track.addEventListener('pointerup', (e) => { if (track.hasPointerCapture(e.pointerId)) { track.releasePointerCapture(e.pointerId); commit(); } });
+  }
+  drag(area, (x, y) => { hsv.s = x; hsv.v = 1 - y; });
+  drag(hue, (x) => { hsv.h = x * 359; });
+
+  // Arrow keys: 1 step, Shift for 10.
+  area.addEventListener('keydown', (e) => {
+    const step = e.shiftKey ? 0.1 : 0.01;
+    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[e.key];
+    if (!d) return;
+    hsv.s = clamp(hsv.s + d[0], 0, 1);
+    hsv.v = clamp(hsv.v + d[1], 0, 1);
+    draw();
+    commit();
+    e.preventDefault();
+  });
+  hue.addEventListener('keydown', (e) => {
+    const step = e.shiftKey ? 10 : 1;
+    const d = { ArrowLeft: -step, ArrowDown: -step, ArrowRight: step, ArrowUp: step }[e.key];
+    if (!d) return;
+    hsv.h = clamp(hsv.h + d, 0, 359);
+    draw();
+    commit();
+    e.preventDefault();
+  });
+  hex.addEventListener('input', () => {
+    const v = hex.value.startsWith('#') ? hex.value : `#${hex.value}`;
+    const ok = /^#[0-9a-f]{6}$/i.test(v);
+    hex.classList.toggle('invalid', !ok);
+    if (!ok) return;
+    Object.assign(hsv, hexToHsv(v));
+    draw();
+    onPick(v.toLowerCase());
+  });
+  hex.addEventListener('blur', draw); // an unfinished or invalid entry goes back to the chosen color
+
+  let offEscape = () => {};
+  const outside = (e) => { if (!popup.contains(e.target) && !anchor.contains(e.target)) close(); };
+  function close() {
+    if (openPicker?.popup !== popup) return;
+    openPicker = null;
+    offEscape();
+    document.removeEventListener('mousedown', outside, true);
+    popup.remove();
+    if (anchor.isConnected) anchor.focus(); // never leave focus on the removed popup
+  }
+  popup.addEventListener('keydown', (e) => { if (e.key === 'Tab' && e.target === hex && !e.shiftKey) close(); });
+  offEscape = on('escape', () => { close(); return true; });
+  document.addEventListener('mousedown', outside, true);
+
+  document.body.append(popup);
+  draw();
+  placePopup(popup, anchor);
+  area.focus();
+  openPicker = { popup, close };
+  return openPicker;
+}
+
+// Closes the open picker if there is one (e.g. when the panel that opened it is rebuilt).
+export const closeColorPicker = () => openPicker?.close();
