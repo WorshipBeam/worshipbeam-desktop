@@ -24,6 +24,6 @@ export function openMediaItemDialog({ store, kind, item = null, onSave }) {
       body.append(field('Title (optional)', 'media-item-title', title));
       if (kind === 'video') body.append(field('Auto play', 'media-item-autoplay', autoplaySelect.el));
     },
-    onPick: (m) => onSave({ kind, media_id: m.id, title: title.value, ...(kind === 'video' ? { autoplay } : {}), repeat: item?.repeat ?? false }),
+    onPick: (m) => onSave({ kind, media_id: m.id, title: title.value, ...(kind === 'video' ? { autoplay } : {}), repeat: item?.repeat ?? false, ...(kind !== 'audio' ? { media_fit: item?.media_fit ?? 'fit' } : {}) }),
   });
 }

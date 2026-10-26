@@ -265,7 +265,7 @@ export function createVideoPlayer(media, { start, autoplay = true, repeat = fals
     },
     toggle() {
       if (mine()) return sendVideo({ type: 'toggle' });
-      if (!autoplay) startWhenReady = media.id;
+      if (!(typeof autoplay === 'function' ? autoplay() : autoplay)) startWhenReady = media.id;
       start?.();
     },
     seek: (fraction) => { if (mine()) sendVideo({ type: 'seek', value: fraction }); },

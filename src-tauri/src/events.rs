@@ -5,7 +5,7 @@ use crate::db::nfc;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-const SCHEMA_VERSION: i64 = 13;
+const SCHEMA_VERSION: i64 = 14;
 
 fn items_ddl(table: &str) -> String {
     format!(
@@ -156,6 +156,10 @@ pub fn open(conn: &Connection) -> rusqlite::Result<()> {
     if version < 13 {
         // A free-text note on each event, for the operator only (never shown on an output).
         conn.execute_batch("ALTER TABLE events ADD COLUMN notes TEXT NOT NULL DEFAULT '';")?;
+    }
+    if version < 14 {
+        // Pictures and videos can fill the screen, fit inside it or stretch to it.
+        conn.execute_batch("ALTER TABLE event_items ADD COLUMN media_fit TEXT;")?;
     }
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
@@ -345,7 +349,7 @@ pub fn create_event(conn: &Connection, input: EventInput) -> Result<i64, String>
 /// The columns of an item that are copied with it (everything except its own id and the event it belongs to).
 const ITEM_COLUMNS: &str = "position, kind, title, song_id, lang, translations, book, chapter, verse_start, verse_end, body,
     timer_mode, duration_secs, target_time, clock_format, show_seconds, bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit,
-    transition, theme_id, media_id, autoplay, repeat";
+    transition, theme_id, media_id, autoplay, repeat, media_fit";
 
 /// A copy of an event with all its items, background, theme and transitions: a duplicate, or (when `as_template`)
 /// a template to start new events from. Copying a template with `as_template` false starts an event from it.
@@ -420,6 +424,8 @@ pub struct ItemInput {
     pub autoplay: Option<bool>,
     /// Audio and video items: start again when they end (default no).
     pub repeat: Option<bool>,
+    /// Image and video items: "fit" (all of it shows), "fill" (covers the screen, cropped) or "stretch" (default fit).
+    pub media_fit: Option<String>,
 }
 
 fn valid_time(t: &str) -> bool {
@@ -496,6 +502,9 @@ fn clean_item(mut i: ItemInput) -> Result<ItemInput, String> {
         },
         "image" | "video" | "audio" => {
             i.media_id.ok_or_else(|| format!("Choose {} from the library.", if i.kind == "image" { "an image" } else if i.kind == "video" { "a video" } else { "an audio file" }))?;
+            if i.media_fit.as_deref().is_some_and(|f| !matches!(f, "fit" | "fill" | "stretch")) {
+                return Err("Choose fit, fill or stretch.".into());
+            }
         }
         "camera" => i.body = Some(clean_source(i.body.as_deref().unwrap_or(""))?),
         _ => return Err("Unknown item type.".into()),
@@ -518,7 +527,7 @@ macro_rules! item_params {
             ":book": $i.book, ":chapter": $i.chapter, ":verse_start": $i.verse_start, ":verse_end": $i.verse_end, ":body": $i.body,
             ":lang": $i.lang, ":timer_mode": $i.timer_mode, ":duration_secs": $i.duration_secs, ":target_time": $i.target_time,
             ":clock_format": $i.clock_format, ":show_seconds": $i.show_seconds, ":media_id": $i.media_id, ":autoplay": $i.autoplay,
-            ":repeat": $i.repeat,
+            ":repeat": $i.repeat, ":media_fit": $i.media_fit,
         }
     };
 }
@@ -531,9 +540,9 @@ pub fn add_item(conn: &Connection, event_id: i64, input: ItemInput) -> Result<i6
         .map_err(|e| e.to_string())?;
     conn.execute(
         "INSERT INTO event_items (event_id, position, kind, title, song_id, translations, book, chapter, verse_start, verse_end, body, lang,
-                                  timer_mode, duration_secs, target_time, clock_format, show_seconds, media_id, autoplay, repeat)
+                                  timer_mode, duration_secs, target_time, clock_format, show_seconds, media_id, autoplay, repeat, media_fit)
          VALUES (:event_id, :position, :kind, :title, :song_id, :translations, :book, :chapter, :verse_start, :verse_end, :body, :lang,
-                 :timer_mode, :duration_secs, :target_time, :clock_format, :show_seconds, :media_id, :autoplay, :repeat)",
+                 :timer_mode, :duration_secs, :target_time, :clock_format, :show_seconds, :media_id, :autoplay, :repeat, :media_fit)",
         [&[(":event_id", &event_id as &dyn rusqlite::ToSql), (":position", &position)][..], item_params!(i)].concat().as_slice(),
     )
     .map_err(|e| e.to_string())?;
@@ -552,7 +561,7 @@ pub fn update_item(conn: &Connection, id: i64, input: ItemInput) -> Result<(), S
             "UPDATE event_items SET kind=:kind, title=:title, song_id=:song_id, translations=:translations, book=:book, chapter=:chapter,
                     verse_start=:verse_start, verse_end=:verse_end, body=:body, lang=:lang, timer_mode=:timer_mode, duration_secs=:duration_secs,
                     target_time=:target_time, clock_format=:clock_format, show_seconds=:show_seconds, media_id=:media_id, autoplay=:autoplay,
-                    repeat=:repeat WHERE id=:id",
+                    repeat=:repeat, media_fit=:media_fit WHERE id=:id",
             [&[(":id", &id as &dyn rusqlite::ToSql)][..], item_params!(i)].concat().as_slice(),
         )
         .map_err(|e| e.to_string())?;
@@ -663,6 +672,8 @@ pub struct ItemView {
     pub autoplay: bool,
     /// Audio and video items start again when they end.
     pub repeat: bool,
+    /// Image and video items: "fit", "fill" or "stretch".
+    pub media_fit: String,
     pub bg: Bg,
     /// The background that applies here (None: the app's default).
     pub eff: Option<EffBg>,
@@ -709,7 +720,7 @@ pub fn list_items(
 
     let mut st = conn.prepare(
         "SELECT id, kind, title, song_id, translations, book, chapter, verse_start, verse_end, body, lang,
-                timer_mode, duration_secs, target_time, clock_format, show_seconds, media_id, autoplay, repeat,
+                timer_mode, duration_secs, target_time, clock_format, show_seconds, media_id, autoplay, repeat, media_fit,
                 bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit, transition, theme_id
          FROM event_items WHERE event_id=? ORDER BY position",
     )?;
@@ -732,6 +743,7 @@ pub fn list_items(
         let media_id: Option<i64> = r.get("media_id")?;
         let autoplay: bool = r.get::<_, Option<bool>>("autoplay")?.unwrap_or(true);
         let repeat: bool = r.get::<_, Option<bool>>("repeat")?.unwrap_or(false);
+        let media_fit: String = r.get::<_, Option<String>>("media_fit")?.unwrap_or_else(|| "fit".into());
         let bg = bg_from_row(r)?;
         let transition: Option<String> = r.get("transition")?;
         let theme_id: Option<i64> = r.get("theme_id")?;
@@ -786,7 +798,7 @@ pub fn list_items(
         out.push(ItemView {
             id, kind, title, subtitle, missing, song_id, translations, book, chapter, verse_start: vs, verse_end: ve, body,
             custom_title, lang, timer_mode, duration_secs, target_time, clock_format,
-            show_seconds: show_seconds.unwrap_or(false), media_id, autoplay, repeat, bg, eff: current.clone(), transition, theme_id, theme_eff: theme_id.or(event_theme),
+            show_seconds: show_seconds.unwrap_or(false), media_id, autoplay, repeat, media_fit, bg, eff: current.clone(), transition, theme_id, theme_eff: theme_id.or(event_theme),
         });
     }
     Ok(out)
@@ -1235,6 +1247,21 @@ mod tests {
         crate::media::delete(&c, std::path::Path::new("."), audio).unwrap();
         let views = list_items(&c, &songs_db(), &|_: &str, _: &str| None, ev).unwrap();
         assert!(views[1].missing && views[1].title == "(audio was deleted)");
+    }
+
+    #[test]
+    fn an_image_keeps_its_fit() {
+        let c = db();
+        let ev = event(&c, "Sunday");
+        let img = image(&c);
+        let with = |fit: Option<&str>| ItemInput { kind: "image".into(), media_id: Some(img), media_fit: fit.map(Into::into), ..Default::default() };
+        let id = add_item(&c, ev, with(None)).unwrap();
+        let fit = |c: &Connection| list_items(c, &songs_db(), &|_: &str, _: &str| None, ev).unwrap()[0].media_fit.clone();
+        assert_eq!(fit(&c), "fit"); // the default
+        update_item(&c, id, with(Some("fill"))).unwrap();
+        assert_eq!(fit(&c), "fill");
+        assert!(update_item(&c, id, with(Some("zoom"))).is_err());
+        assert_eq!(fit(&c), "fill");
     }
 
     #[test]

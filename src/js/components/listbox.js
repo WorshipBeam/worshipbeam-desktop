@@ -138,6 +138,7 @@ export function createListbox({
 
   el.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target !== el && e.target.closest('button, input, select, textarea')) return; // a control inside a row keeps its own keys
     let handled = true;
     switch (e.key) {
       case 'ArrowDown': {

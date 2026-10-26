@@ -293,8 +293,17 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .no-bible-notice[hidden] { display: none; }
 .empty-title { font-size: 15px; font-weight: 700; }
 
-.slide-media-thumb { display: block; width: 100%; max-width: 280px; aspect-ratio: 16 / 9; object-fit: cover; margin-bottom: 6px; border-radius: 3px; background: #000; }
-.slide-media-thumb:hover { filter: brightness(1.08); }
+/* The card of an image, video or audio item: a preview on a 16:9 screen, its settings, then the player. */
+.media-card { display: grid; gap: 6px; max-width: 320px; }
+.media-frame { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: #000; color: var(--text-dim); border: 1px solid var(--border); border-radius: 4px; }
+.media-frame:hover { border-color: var(--text-dim); }
+.media-frame-img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; } /* filling the frame, so Fit shows all of the picture */
+.media-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.media-options .seg { margin-right: 0; background: var(--panel); }
+.media-options .seg-btn { color: var(--text); }
+.media-options .seg-btn[aria-pressed="true"] { color: var(--accent-text); }
+.media-name { display: flex; align-items: center; gap: 6px; min-width: 0; color: inherit; }
+.media-name .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Layers panel (under the theme list) */
 #themes-list-body { flex: 0 0 34%; min-height: 120px; }

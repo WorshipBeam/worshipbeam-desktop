@@ -91,7 +91,9 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     renderRow(row, slide, i) {
       const { display, showChords } = store.get();
       slide.start = () => goLive(i); // a video player starts its video by taking the item live
-      slide.setRepeat = (value) => setRepeat(slide.item, value);
+      slide.setRepeat = (value) => saveMedia(slide.item, { repeat: value });
+      slide.setFit = (fit) => saveMedia(slide.item, { media_fit: fit });
+      slide.setAutoplay = (value) => saveMedia(slide.item, { autoplay: value });
       const item = items[shown];
       const n = slides[0]?.blank ? i - 1 : i; // the blank slide is not counted, so the first lyric slide is still 1
       if (slidesAsGrid() && cardable(slide)) renderSlideCard(row, slide, n, { store, themeId: item?.theme_eff ?? null, bg: item?.eff ?? null, first: i === 0, title: item?.title, eventName: event?.name, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.key : null });
@@ -317,7 +319,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   const bgOf = (item) => item.kind === 'camera'
     ? { mode: 'camera', color: item.body, dim: 0, text: null, fit: 'contain', own: true }
     : (item.kind === 'image' || item.kind === 'video') && !item.missing
-    ? { mode: 'media', color: null, media_id: item.media_id, dim: 0, text: null, fit: 'contain', once: item.kind === 'video', autoplay: item.autoplay, loop: item.repeat, own: true }
+    ? { mode: 'media', color: null, media_id: item.media_id, dim: 0, text: null, fit: { fill: 'cover', stretch: 'stretch' }[item.media_fit] ?? 'contain', once: item.kind === 'video', autoplay: item.autoplay, loop: item.repeat, own: true }
     : item.eff ?? null;
 
   // The live slide keeps the background of its item, which can change when the run sheet is edited.
@@ -350,13 +352,15 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     return undefined;
   }
 
-  // The repeat button of an audio or video player is saved with the item (the player itself changes at once).
-  async function setRepeat(item, value) {
+  // The settings of an audio, video or image item (repeat, auto play, fit) are saved as they change; the card itself
+  // already shows the new value.
+  async function saveMedia(item, patch) {
     if (!item) return;
-    item.repeat = value;
-    const { id, kind, media_id: mediaId, custom_title: title, autoplay } = item;
+    Object.assign(item, patch);
+    const { id, kind, media_id: mediaId, custom_title: title, autoplay, repeat, media_fit: mediaFit } = item;
     try {
-      await api.updateEventItem(id, { kind, media_id: mediaId, title, autoplay, repeat: value });
+      await api.updateEventItem(id, { kind, media_id: mediaId, title, autoplay, repeat, media_fit: mediaFit });
+      if (patch.media_fit) refreshLiveBackground(); // the output follows when this item is on it
     } catch {
       await loadItems(id); // it could not be saved: show what is really stored
     }

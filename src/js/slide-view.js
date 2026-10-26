@@ -1,6 +1,5 @@
 import { buildColumn, modeFor } from './columns.js';
-import { createAudioPlayer, createVideoPlayer } from './media-player.js';
-import { thumbUrl } from './media.js';
+import { renderMediaCard } from './media-card.js';
 import { renderLines } from './render.js';
 
 // Draws one song slide in the control window: lyrics (optionally with chords above the words) and,
@@ -120,21 +119,8 @@ export function renderSlideRow(row, slide, index, display, showChords) {
   }
   const body = document.createElement('div');
   body.className = 'text';
-  if (slide.audio) {
-    body.append(createAudioPlayer(slide.audio, { repeat: !!slide.item?.repeat, onRepeat: slide.setRepeat }).el);
-  } else if (slide.media) {
-    if (slide.media.kind === 'video') {
-      // The video plays in the Live preview or on the output, so only its controls are needed here.
-      body.append(createVideoPlayer(slide.media, { start: slide.start, autoplay: slide.item?.autoplay !== false, repeat: !!slide.item?.repeat, onRepeat: slide.setRepeat }).el);
-    } else {
-      const thumb = document.createElement('img');
-      thumb.className = 'slide-media-thumb';
-      thumb.src = thumbUrl(slide.media);
-      thumb.alt = '';
-      thumb.draggable = false;
-      thumb.addEventListener('click', () => slide.start?.());
-      body.append(thumb);
-    }
+  if (slide.audio || slide.media) {
+    renderMediaCard(body, slide);
   } else if (slide.summary) {
     body.textContent = slide.summary;
   } else if (slide.song) {
