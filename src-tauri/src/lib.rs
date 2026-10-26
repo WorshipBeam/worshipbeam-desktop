@@ -780,7 +780,29 @@ pub fn run() {
         .map(|p| p.to_string_lossy().into_owned())
         .filter(|p| is_openable_file(p))
         .collect();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // A second launch (a shortcut clicked again, or a double-clicked file) hands over to the running app and exits,
+    // so two copies never share the database. This plugin must be registered first.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+        let paths: Vec<String> = args
+            .iter()
+            .skip(1)
+            .filter_map(|a| std::path::absolute(a).ok())
+            .map(|p| p.to_string_lossy().into_owned())
+            .filter(|p| is_openable_file(p))
+            .collect();
+        if !paths.is_empty() {
+            app.state::<OpenedFiles>().0.lock().unwrap().extend(paths);
+            let _ = app.emit("file:opened", ());
+        }
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+    }));
+    builder
         .manage(OpenedFiles(Mutex::new(launched_with)))
         .plugin(tauri_plugin_dialog::init())
         // A live video item opens a camera or capture card in the app's own pages. They are asked once by the system
