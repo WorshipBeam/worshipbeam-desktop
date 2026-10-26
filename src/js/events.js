@@ -106,7 +106,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   }
 
   // ----- loading -----
-  async function loadEvents(selectId = event?.id) {
+  async function loadEvents(selectId = event?.id, keep = null) {
     await saveNotes(); // so the fresh list below already has the note that was just typed
     events = await api.listEvents(showingTemplates);
     eventsList.setItems(events);
@@ -121,7 +121,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     const pick = i >= 0 ? i : events.length ? 0 : -1;
     if (pick >= 0) {
       eventsList.select(pick, { notify: false });
-      await openEvent(events[pick].id);
+      await openEvent(events[pick].id, keep);
     } else {
       event = null;
       syncNotes();
@@ -129,11 +129,12 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     }
   }
 
-  async function openEvent(id) {
+  // `keep` ({ itemId, slide }) puts the selection back on the same run-sheet item and slide after a reload.
+  async function openEvent(id, keep = null) {
     await saveNotes(); // the note of the event being left
     event = events.find((e) => e.id === id) ?? null;
     syncNotes();
-    await loadItems();
+    await loadItems(keep?.itemId ?? null, keep?.slide ?? 0);
   }
 
   // ----- the event's note: a collapsible box under the run sheet, saved as you type -----
@@ -190,7 +191,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   notesText.addEventListener('blur', saveNotes);
   document.addEventListener('visibilitychange', () => { if (document.hidden) saveNotes(); }); // the window is being hidden or closed
 
-  async function loadItems(selectItemId = null) {
+  async function loadItems(selectItemId = null, slide = 0) {
     const token = ++loadToken;
     cache.clear();
     items = event ? await api.listEventItems(event.id) : [];
@@ -206,6 +207,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     if (i >= 0) {
       runList.select(i, { notify: false });
       await showItem(i);
+      if (slide > 0 && token === loadToken && slides[slide]) slidesList.select(slide, { notify: false });
     } else {
       shown = -1;
       slides = [];
@@ -730,7 +732,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     el: runList.el,
     focus: () => (items.length ? runList.focus() : eventsList.focus()),
     // Reload on every visit: items may have been added from the Songs or Bible tab.
-    activate: () => loadEvents(event?.id).then(() => (items.length ? runList.focus() : eventsList.focus())),
+    activate: () => loadEvents(event?.id, { itemId: selectedItem()?.id ?? null, slide: slidesList.selectedIndex }).then(() => (items.length ? runList.focus() : eventsList.focus())),
     step,
     jump,
     refreshSlides,
