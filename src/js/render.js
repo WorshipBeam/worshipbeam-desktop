@@ -280,11 +280,11 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
   const stopTicking = () => { clearTimeout(ticker); ticker = null; };
 
   // ----- the theme's layers -----
-  let info = {}; // { title, eventName, next: { lines }, timer } sent with every state
+  let info = {}; // { title, eventName, key, next: { lines }, timer } sent with every state
   let liveTicks = [];
   let liveTicker = null;
   let gradientCount = 0;
-  const TEXT_KINDS = ['lyrics', 'translit', 'reference', 'title', 'next', 'clock', 'timer', 'text'];
+  const TEXT_KINDS = ['lyrics', 'translit', 'reference', 'title', 'next', 'key', 'clock', 'timer', 'text'];
   const ANIMATED = ['lyrics', 'translit', 'reference']; // only the text moves on a slide change, never its box
   const VALIGN = { top: '0 0 auto 0', middle: 'auto 0', bottom: 'auto 0 0 0' };
   const px = (v) => `${v}px`;
@@ -366,6 +366,10 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     }
     if (l.kind === 'title') {
       text.textContent = (l.source === 'event' ? info.eventName : info.title) ?? '';
+      return text.textContent !== '';
+    }
+    if (l.kind === 'key') {
+      text.textContent = info.key ? `${l.text ? `${l.text} ` : ''}${info.key}` : '';
       return text.textContent !== '';
     }
     if (l.kind === 'next') {

@@ -28,10 +28,10 @@ impl Default for Area {
 }
 
 
-const KINDS: &[&str] = &["group", "lyrics", "translit", "reference", "title", "next", "clock", "timer", "text", "image", "shape"];
+const KINDS: &[&str] = &["group", "lyrics", "translit", "reference", "title", "next", "key", "clock", "timer", "text", "image", "shape"];
 /// What may sit inside a group. Text flows inside it; a shape or picture fills the whole group, like a box. Layers
 /// are stacked like the screen's: the first in the list is in front, so a box last in the list is behind the text.
-const GROUPABLE: &[&str] = &["lyrics", "translit", "reference", "title", "next", "clock", "timer", "text", "shape", "image"];
+const GROUPABLE: &[&str] = &["lyrics", "translit", "reference", "title", "next", "key", "clock", "timer", "text", "shape", "image"];
 const MAX_LAYERS: usize = 60;
 const MAX_CHILDREN: usize = 8;
 
@@ -45,7 +45,7 @@ pub struct Layer {
     /// Shown in the layers list; empty means the name of its kind.
     pub name: String,
     /// "group", "lyrics" (song lines, or the Bible verses of every version), "translit" (the Latin lines),
-    /// "reference", or a stage item: "title", "next", "clock", "timer"; or "text", "image", "shape".
+    /// "reference", or a stage item: "title", "next", "key" (the song's key), "clock", "timer"; or "text", "image", "shape".
     pub kind: String,
     pub visible: bool,
     pub locked: bool,

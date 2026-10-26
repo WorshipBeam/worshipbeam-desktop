@@ -192,7 +192,7 @@ function outputState() {
 // What stage items (clock, service timer, next slide, title) show.
 function infoState() {
   const { live, serviceTimer } = store.get();
-  return { title: live?.title ?? '', eventName: live?.eventName ?? '', next: live?.next ?? null, timer: timerWidget(serviceTimer) };
+  return { title: live?.title ?? '', eventName: live?.eventName ?? '', key: live?.songKey ?? null, next: live?.next ?? null, timer: timerWidget(serviceTimer) };
 }
 
 // The state for one screen: the live content, with that screen's own theme, background and content settings.
@@ -279,6 +279,7 @@ function goLive(index) {
     columns: [{ text: song.slides[index].text, lang: song.lang, ref: '', translit: song.slides[index].translit }],
     title: song.title,
     eventName: '',
+    songKey: song.key ?? null,
     next: following ? { lines: following.text.split('\n').map((text) => ({ text, lang: song.lang })) } : null,
   });
 }

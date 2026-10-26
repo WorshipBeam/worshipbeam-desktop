@@ -374,6 +374,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       bg: bgOf(items[shown]),
       transition: items[shown].transition ?? null,
       theme: items[shown].theme_eff ?? null,
+      songKey: items[shown].kind === 'song' ? songMeta.get(items[shown].id)?.key ?? null : null,
       ...(slide.item && (slide.item.kind === 'clock' || slide.item.kind === 'timer') ? { widget: widgetOf(slide.item) } : {}),
     });
   }

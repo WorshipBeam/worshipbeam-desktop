@@ -51,6 +51,7 @@ const SAMPLES = {
 const SAMPLE_INFO = {
   title: 'Amazing Grace',
   eventName: 'Sunday service',
+  key: 'G',
   next: { lines: [{ text: 'How sweet the sound', lang: 'en' }, { text: 'That saved a wretch like me', lang: 'en' }] },
   timer: { type: 'timer', mode: 'down', target: null, running: false, endsAt: null, remainingMs: 272000, startedAt: null, elapsedMs: 0 },
 };
@@ -63,6 +64,7 @@ const KINDS = {
   reference: ['Reference', 'book'],
   title: ['Title', 'heading'],
   next: ['Next slide', 'skip-forward'],
+  key: ['Song key', 'music'],
   clock: ['Clock', 'clock'],
   timer: ['Service timer', 'timer'],
   text: ['Text', 'type'],
@@ -70,13 +72,13 @@ const KINDS = {
   shape: ['Shape', 'square'],
 };
 const SHAPES = { rectangle: ['Rectangle', 'square'], ellipse: ['Ellipse', 'circle'], triangle: ['Triangle', 'triangle'], line: ['Line', 'minus'], arrow: ['Arrow', 'arrow-right'] };
-const TEXT_KINDS = ['lyrics', 'translit', 'reference', 'title', 'next', 'clock', 'timer', 'text'];
+const TEXT_KINDS = ['lyrics', 'translit', 'reference', 'title', 'next', 'key', 'clock', 'timer', 'text'];
 const MAX_LAYERS = 60;
 const MAX_CHILDREN = 8;
 
 const ADD_OPTIONS = [
   ['group', 'Group'], ['lyrics', 'Lyrics / verses'], ['translit', 'Transliteration'], ['reference', 'Reference'],
-  ['title', 'Title'], ['next', 'Next slide'], ['clock', 'Clock'], ['timer', 'Service timer'], ['text', 'Text'], ['image', 'Image…'],
+  ['title', 'Title'], ['next', 'Next slide'], ['key', 'Song key'], ['clock', 'Clock'], ['timer', 'Service timer'], ['text', 'Text'], ['image', 'Image…'],
   ['shape:rectangle', 'Rectangle'], ['shape:ellipse', 'Ellipse'], ['shape:triangle', 'Triangle'], ['shape:line', 'Line'], ['shape:arrow', 'Arrow'],
 ];
 
@@ -88,6 +90,7 @@ const START = {
   reference: { x: 5, y: 80, w: 90, h: 10, fill_mode: 'none', size_mode: 'auto', scale: 50, opacity: 85 },
   title: { x: 28, y: 3, w: 44, h: 8, fill_mode: 'none', size: 3.5, weight: 500, align: 'center' },
   next: { x: 3, y: 72, w: 94, h: 24, fill_mode: 'none', size: 4, weight: 400, text: 'Next', align: 'left', valign: 'top' },
+  key: { x: 78, y: 12, w: 19, h: 7, fill_mode: 'none', size: 3.5, weight: 500, text: 'Key', align: 'right' },
   clock: { x: 78, y: 3, w: 19, h: 8, fill_mode: 'none', size: 5, weight: 700, align: 'right' },
   timer: { x: 3, y: 3, w: 20, h: 8, fill_mode: 'none', size: 5, weight: 700, align: 'left' },
   text: { x: 30, y: 4, w: 40, h: 10, fill_mode: 'none', text: 'Your text', size: 5, weight: 700, align: 'center' },
@@ -889,6 +892,12 @@ export function createThemeView({ store }) {
       label.addEventListener('input', () => { L().text = label.value; drawPreview(); });
       label.addEventListener('change', () => changed());
       rows.push(hint('Shows the text of the next slide, so performers see what is coming.'), row('Label', label), row('Lines', choice('Lines of the next slide', L, 'next_lines', [['full', 'All lines'], ['first', 'First line only']])), emptyRow());
+    } else if (kind === 'key') {
+      const label = input('', L().text, 'e.g. Key');
+      label.setAttribute('aria-label', 'Label before the key');
+      label.addEventListener('input', () => { L().text = label.value; drawPreview(); });
+      label.addEventListener('change', () => changed());
+      rows.push(hint('Shows the key of the current song, such as G, with any key change you chose. Nothing shows for items without a key.'), row('Label', label), emptyRow());
     } else if (kind === 'clock') {
       rows.push(hint('Shows the current time on this screen.'), row('Format', choice('Clock format', L, 'clock_format', [['24h', '24-hour (13:30)'], ['12h', '12-hour (1:30 PM)']])), row('Seconds', yesNo('Show seconds', L, 'show_seconds')));
     } else if (kind === 'timer') {
