@@ -92,21 +92,39 @@ export function renderLines(container, lines, { preview = false } = {}) {
   }
 }
 
-// Opacity/transform only, as short Web Animations (no animation library needed).
+// Opacity/transform only, as short Web Animations (no animation library needed). A slide change plays two halves: the old
+// text goes out, then the new text comes in. Sliding up or down keeps going the same way (the old text leaves upward as
+// the new text rises); sliding left or right sends the old text back the way the new text comes from.
 const FRAMES = {
   fade: [{ opacity: 0 }, { opacity: 1 }],
   slide: [{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }],
+  slidedown: [{ opacity: 0, transform: 'translateY(-14px)' }, { opacity: 1, transform: 'none' }],
   slideleft: [{ opacity: 0, transform: 'translateX(48px)' }, { opacity: 1, transform: 'none' }],
   slideright: [{ opacity: 0, transform: 'translateX(-48px)' }, { opacity: 1, transform: 'none' }],
   zoom: [{ opacity: 0, transform: 'scale(0.96)' }, { opacity: 1, transform: 'none' }],
 };
+const GOES_ON = { slide: 'translateY(-14px)', slidedown: 'translateY(14px)' }; // where the old text ends, when it keeps going
+const EASE_IN = 'cubic-bezier(0.22, 0.61, 0.36, 1)';  // arrives quickly, settles gently
+const EASE_OUT = 'cubic-bezier(0.4, 0, 1, 1)';        // leaves gently, then goes
+const PHASE = 0.6; // each of the two halves takes this share of the transition time
 
-function playTransition(el, name, ms = 250) {
+// With `afterOut` the new text waits for the old to finish leaving (and stays invisible until then).
+function playTransition(el, name, ms = 250, afterOut = false) {
   const frames = FRAMES[name];
   if (!frames) return;
   // The layer's own opacity is where the fade ends, so a half-see-through layer does not flash to full first.
   const own = el.style.opacity === '' ? 1 : Number(el.style.opacity);
-  el.animate(frames.map((f) => (f.opacity === undefined ? f : { ...f, opacity: f.opacity * own })), { duration: ms, easing: 'ease-out' });
+  const scaled = frames.map((f) => (f.opacity === undefined ? f : { ...f, opacity: f.opacity * own }));
+  const duration = afterOut ? ms * PHASE : ms;
+  el.animate(scaled, afterOut ? { duration, delay: ms * PHASE, easing: EASE_IN, fill: 'backwards' } : { duration, easing: EASE_IN });
+}
+
+function playOut(el, name, ms) {
+  const own = el.style.opacity === '' ? 1 : Number(el.style.opacity);
+  const frames = GOES_ON[name]
+    ? [{ opacity: own, transform: 'none' }, { opacity: 0, transform: GOES_ON[name] }]
+    : [...(FRAMES[name] ?? FRAMES.fade)].reverse().map((f) => (f.opacity === undefined ? f : { ...f, opacity: f.opacity * own }));
+  return el.animate(frames, { duration: ms * PHASE, easing: EASE_OUT, fill: 'forwards' });
 }
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -157,6 +175,7 @@ const ticks = (w) => w.type === 'clock' || w.mode === 'until' || w.running;
 export function createStage(stage, content, backdrop, { video = true, camera = false, onVideo = null, playItems = () => false, scroll = true } = {}) {
   let current = null;
   let lastSignature = '';
+  let lastShown = false; // whether the last draw had text on the screen (to know when something is leaving)
   const visible = (s) => !s.black && (!!s.widget || s.columns.length > 0);
   let theme = FALLBACK_THEME;
 
@@ -172,7 +191,10 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
   widgetArea.hidden = true;
   const layerHost = document.createElement('div');
   layerHost.className = 'layer-host';
-  stage.append(layerHost, widgetArea);
+  // The layers that were on the screen a moment ago, fading out under the new ones (see fadeOutOld).
+  const outHost = document.createElement('div');
+  outHost.className = 'layer-host layer-out';
+  stage.append(outHost, layerHost, widgetArea);
   const imageNodes = new Map(); // layer id -> its element, reused so pictures do not reload while editing
   const fitHints = new Map(); // layer id -> the text size that fitted last time
   const fitted = new Map(); // layer id -> the text size the layer was drawn at, as a fraction of the screen height
@@ -770,6 +792,23 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     fitHints.set(l.id, bisect(setSize, over, availH, cap, fixed ? 8 : 16, fitHints.get(l.id) ?? 0));
   }
 
+  // Puts a copy of the text that is on the screen under the layers and fades it out, so the old words leave instead of
+  // vanishing. Only the words fade (boxes, pictures and stage items stay as drawn). Returns false when there was nothing
+  // to fade. Call it before the layers are drawn again.
+  let outToken = 0;
+  function fadeOutOld(name, ms) {
+    const token = ++outToken;
+    outHost.replaceChildren();
+    if (!layerHost.childElementCount) return false;
+    outHost.style.lineHeight = layerHost.style.lineHeight;
+    outHost.style.textShadow = layerHost.style.textShadow;
+    outHost.append(...[...layerHost.children].map((n) => n.cloneNode(true)));
+    const words = outHost.querySelectorAll('.layer-lyrics, .layer-translit, .layer-reference');
+    if (!words.length) { outHost.replaceChildren(); return false; }
+    Promise.allSettled([...words].map((w) => playOut(w, name, ms).finished)).then(() => { if (token === outToken) outHost.replaceChildren(); });
+    return true;
+  }
+
   // Draws every layer of the theme for the current content. Pictures are reused; text is rebuilt (cheap).
   let animated = [];
   function drawLayers(t, cols) {
@@ -909,8 +948,12 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       const speed = theme.transition_ms ?? 250;
       applyThemeStyle(stage, theme);
       if (state.background?.text) stage.style.color = state.background.text; // set with the background, so it stays readable
+      // Going to black, and back, fades the whole screen at the speed of the theme's transition.
+      if (animate) stage.style.transitionDuration = transition === 'none' ? '0ms' : `${Math.max(200, Math.min(speed, 600))}ms`;
+      stage.style.transitionTimingFunction = 'ease-in-out';
       stage.classList.toggle('hidden', state.black);
       if (state.widget && visible(state)) {
+        lastShown = false;
         lastLayerKey = null;
         drawLayers(theme, []);
         scheduleLive(state.black);
@@ -923,17 +966,26 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
         return;
       }
       widgetArea.hidden = true;
-      const cols = visible(state) ? state.columns : [];
+      const shown = visible(state);
+      const cols = shown ? state.columns : [];
       const key = JSON.stringify([theme, cols, info, state.display?.showVersion, languageStylesKey(), stage.offsetWidth, stage.offsetHeight]);
+      // Animate only when the slide itself changed, not when a setting did.
+      const signature = JSON.stringify(state.columns);
+      const changed = signature !== lastSignature;
+      let afterOut = false;
       if (key !== lastLayerKey) {
         lastLayerKey = key;
+        // The words on the screen leave when another slide comes or when the screen is cleared (not for black: the whole screen fades).
+        if (animate && transition !== 'none' && lastShown && !state.black && (!shown || changed)) afterOut = fadeOutOld(transition, speed) && shown;
         drawLayers(theme, cols);
       }
       scheduleLive(state.black); // stage items such as a clock keep ticking, and a logo shows even with no text on screen
-      if (!visible(state)) return;
-      // Animate only when the slide itself changed, not when a setting did.
-      const signature = JSON.stringify(state.columns);
-      if (animate && signature !== lastSignature) for (const node of animated) playTransition(node, transition, speed);
+      lastShown = shown;
+      if (!shown) {
+        if (!state.black) lastSignature = null; // the same slide shown again after a clear comes in again
+        return;
+      }
+      if (animate && changed) for (const node of animated) playTransition(node, transition, speed, afterOut);
       lastSignature = signature;
     },
     // How large a layer's text was drawn last time, as a fraction of the screen height (the designer's text editor

@@ -42,7 +42,7 @@ function saveDisplay(d) {
 }
 
 
-export const TRANSITIONS = [['none', 'None'], ['fade', 'Fade'], ['slide', 'Slide up'], ['slideleft', 'Slide left'], ['slideright', 'Slide right'], ['zoom', 'Zoom']];
+export const TRANSITIONS = [['none', 'None'], ['fade', 'Fade'], ['slide', 'Slide up'], ['slidedown', 'Slide down'], ['slideleft', 'Slide left'], ['slideright', 'Slide right'], ['zoom', 'Zoom']];
 
 function row(label, control) {
   const r = document.createElement('div');

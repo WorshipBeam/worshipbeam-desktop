@@ -295,7 +295,7 @@ fn set_background(conn: &Connection, table: &str, id: i64, bg: Bg) -> Result<(),
 }
 
 /// Transitions the output can play when a slide changes.
-const TRANSITIONS: [&str; 6] = ["none", "fade", "slide", "slideleft", "slideright", "zoom"];
+const TRANSITIONS: [&str; 7] = ["none", "fade", "slide", "slidedown", "slideleft", "slideright", "zoom"];
 
 /// Sets (or, with None, clears) the transition used for one item's slides.
 pub fn set_item_transition(conn: &Connection, id: i64, transition: Option<String>) -> Result<(), String> {

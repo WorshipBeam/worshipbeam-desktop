@@ -283,7 +283,7 @@ pub struct Theme {
     pub line_height: f64,
     /// Song stanzas longer than this are split into slides of at most this many lines. 0 follows the Lines per slide setting.
     pub max_lines: i64,
-    /// How a new slide appears: "none", "fade", "slide", "slideleft", "slideright" or "zoom".
+    /// How a new slide appears: "none", "fade", "slide" (up), "slidedown", "slideleft", "slideright" or "zoom".
     pub transition: String,
     /// How long the slide transition takes, in milliseconds.
     pub transition_ms: i64,
@@ -471,7 +471,7 @@ impl Theme {
         self.color = hex(&self.color).ok_or("Choose a valid text color.")?;
         within(self.line_height, 0.5, 4.0, "Line spacing")?;
         within(self.max_lines as f64, 0.0, 12.0, "Lines per slide")?;
-        one_of(&self.transition, &["none", "fade", "slide", "slideleft", "slideright", "zoom"], "transition")?;
+        one_of(&self.transition, &["none", "fade", "slide", "slidedown", "slideleft", "slideright", "zoom"], "transition")?;
         within(self.transition_ms as f64, 0.0, 3000.0, "Transition speed")?;
         self.background.validate()?;
         if self.layers.iter().map(Layer::count).sum::<usize>() > MAX_LAYERS {
