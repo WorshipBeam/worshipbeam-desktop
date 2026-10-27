@@ -6,9 +6,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-10-27
+
+### Added
+
+- A Designs tab for making your own slides, such as a welcome or an announcement. Place text, pictures, shapes, a clock and a timer on a canvas, the way you design a theme, and give the slide its own background. Add it to an event with Add, then Designed slide. Type {event} or {date} in a text layer to show the event's name or date. Slides can be exported and imported as .wbslide files.
+- Double-click a text layer on the canvas to type its text right where it sits.
+- Text, clock, timer, picture, shape and group layers can be rotated. Drag the round handle above a selected layer, hold Shift to turn in steps of 15 degrees, or type the angle.
+- New text options in the theme designer: letter case (UPPERCASE or lowercase), letter spacing (which can be negative), an outline, and a bar behind each line of lyrics. Line spacing is now a number you type, from 0.5 to 4. Letter spacing leaves scripts whose letters join, such as Malayalam, Tamil and Arabic, alone unless you choose to space them too.
+- A song key layer for themes, to show the key of the song on the screen.
+- A color picker with a hex field next to the color swatches.
+- Theme layers can be moved partly off the canvas.
+- Show the slides of a song or item as a grid of small previews. Choose it in Settings, under General, Appearance. The first preview shows the background.
+- An option to add a blank slide before each song in an event, under Settings, Output.
+- Image and video items have Fit, Fill and Stretch buttons, and video items have an Auto play button, right in the Slides pane, with a preview of how the picture will sit on the screen.
+- Drag a run sheet item up or down to rearrange it.
+- A small player in the top bar shows audio or video that is playing from any tab, with Pause and Stop. Click it to go to the item that is playing.
+- Audio and video items that are playing are marked in the run sheet.
+
+### Changed
+
+- A Bible reference with several versions shows once, with the versions after it, such as John 3:16 (KJV, ASV). The Bible version setting in the right pane turns the names off.
+- The Screens tab is now Ctrl/Cmd+7, and Designs is Ctrl/Cmd+6.
+- Dropdown menus and the color picker close when you click anywhere outside them, including on the canvas.
+
 ### Fixed
 
 - The Bible versions you choose are remembered the next time you open the app.
+- On Windows, opening WorshipBeam again no longer starts a second window that is out of step with the first. The window that is already open comes to the front.
+- The selected item and slide in the Events tab are kept when you come back from another tab.
+- Image and video items are no longer hidden when a theme has its own background.
 
 ## [0.1.4] - 2026-10-22
 
