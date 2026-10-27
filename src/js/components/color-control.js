@@ -32,7 +32,9 @@ export function colorControl(presets, label, get, set) {
       for (const [hex, b] of swatches) b.setAttribute('aria-pressed', String(hex === v));
       // A color that is not a preset shows on the picker button itself, so the current color is always visible.
       const own = /^#[0-9a-f]{6}$/i.test(v ?? '') && !swatches.some(([hex]) => hex === v);
-      custom.style.background = own ? v : '';
+      // The picker button keeps its rainbow ring, so it never looks like a preset; its middle shows the chosen color.
+      custom.classList.toggle('has-color', own);
+      if (own) custom.style.setProperty('--own', v); else custom.style.removeProperty('--own');
       custom.setAttribute('aria-pressed', String(own));
       custom.title = own ? `${v}: pick any color` : 'Pick any color';
     },
