@@ -13,6 +13,11 @@ export function fontStack(name) {
   return `"${String(name).replace(/["\\]/g, '')}", ${FONTS.sans}`;
 }
 
+// Scripts whose letters join, stack or reorder: Arabic and its relatives, the Indic scripts, Thai, Lao, Khmer, Myanmar,
+// Tibetan. Space added between their letters can pull a word apart, so text in them is not spaced unless asked.
+const JOINED = /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Mongolian}\p{Script=Nko}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}\p{Script=Thai}\p{Script=Lao}\p{Script=Tibetan}\p{Script=Myanmar}\p{Script=Khmer}]/u;
+export const canSpace = (text) => !JOINED.test(text);
+
 // Per-language text styles from the Fonts page: { ml: { font, weight, line_height, scale } }. A line in that
 // language gets them instead of the theme's font and spacing.
 let languageStyles = {};
@@ -23,7 +28,7 @@ export const languageStylesKey = () => JSON.stringify(languageStyles);
 
 // Used when no theme is given (matches the "Default" theme).
 // A complete layer with the same defaults as the backend's.
-export const blankLayer = (id, kind, extra = {}) => ({ id, name: '', kind, visible: true, locked: false, x: 10, y: 10, w: 20, h: 20, opacity: 100, rotation: 0, font: null, weight: null, color: null, align: null, valign: null, shadow: null, line_height: null, text_case: 'none', letter_spacing: 0, outline_color: null, outline_width: 2, line_bg: null, line_pad: 1, line_gap: 0.8, line_radius: 0, line_fit: 'full', size_mode: 'fixed', size: 6, shrink: true, scale: 100, fill_mode: 'solid', fill: '#1c6dd0', fill2: '#0b1d3a', angle: 180, fill_opacity: 100, radius: 0, border_color: null, border_width: 0, border_style: 'solid', box_shadow: 'none', pad: 0, text: '', layout: 'row', hide_when_empty: true, shape: 'rectangle', media_id: null, fit: 'contain', clock_format: '24h', show_seconds: false, source: 'item', next_lines: 'full', direction: 'column', gap: 1, grow: 1, children: [], ...extra });
+export const blankLayer = (id, kind, extra = {}) => ({ id, name: '', kind, visible: true, locked: false, x: 10, y: 10, w: 20, h: 20, opacity: 100, rotation: 0, font: null, weight: null, color: null, align: null, valign: null, shadow: null, line_height: null, text_case: 'none', letter_spacing: 0, space_all_scripts: false, outline_color: null, outline_width: 2, line_bg: null, line_pad: 1, line_gap: 0.8, line_radius: 0, line_fit: 'full', size_mode: 'fixed', size: 6, shrink: true, scale: 100, fill_mode: 'solid', fill: '#1c6dd0', fill2: '#0b1d3a', angle: 180, fill_opacity: 100, radius: 0, border_color: null, border_width: 0, border_style: 'solid', box_shadow: 'none', pad: 0, text: '', layout: 'row', hide_when_empty: true, shape: 'rectangle', media_id: null, fit: 'contain', clock_format: '24h', show_seconds: false, source: 'item', next_lines: 'full', direction: 'column', gap: 1, grow: 1, children: [], ...extra });
 const plain = (id, kind, extra) => blankLayer(id, kind, { fill_mode: 'none', size_mode: 'auto', ...extra });
 export const FALLBACK_THEME = {
   font: 'sans', weight: 500, color: '#ffffff', align: 'center', shadow: 'soft', line_height: 1.5,
@@ -155,6 +160,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
   stage.append(layerHost, widgetArea);
   const imageNodes = new Map(); // layer id -> its element, reused so pictures do not reload while editing
   const fitHints = new Map(); // layer id -> the text size that fitted last time
+  const fitted = new Map(); // layer id -> the text size the layer was drawn at, as a fraction of the screen height
   let lastLayerKey = null; // what the layers were last drawn for; the same again needs no redraw
 
   // Background layer behind the text. A new background fades in over the old one; the same background
@@ -332,23 +338,28 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
   }
 
   // Upper or lower case, by the rules of each line's own language (so Turkish i and Greek final sigma come out right).
-  // Scripts without case, such as the Indic ones, come through unchanged. Clocks and timers redraw their own text, so they are left as they are.
+  // Scripts without case, such as Indic scripts, Arabic and Thai, come through unchanged. Clocks and timers redraw their own text, so they are left as they are.
   function applyCase(text, mode) {
     if (mode !== 'upper' && mode !== 'lower') return;
     const walk = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
     for (let n = walk.nextNode(); n; n = walk.nextNode()) {
       const lang = n.parentElement?.closest('[lang]')?.lang || undefined;
-      n.nodeValue = mode === 'upper' ? n.nodeValue.toLocaleUpperCase(lang) : n.nodeValue.toLocaleLowerCase(lang);
+      try {
+        n.nodeValue = mode === 'upper' ? n.nodeValue.toLocaleUpperCase(lang) : n.nodeValue.toLocaleLowerCase(lang);
+      } catch {
+        // A language tag the browser does not accept: use the plain rules.
+        n.nodeValue = mode === 'upper' ? n.nodeValue.toUpperCase() : n.nodeValue.toLowerCase();
+      }
     }
   }
 
-  // Space between letters, for Latin text only: spacing breaks the conjuncts of Indic scripts, so a line with any of them is left alone.
-  function applySpacing(text, em) {
+  // Space between letters. By default a line gets it only when it holds no script whose letters join or combine
+  // (spacing can pull those apart); the layer can ask for every script to be spaced.
+  function applySpacing(text, em, allScripts) {
     if (!em) return;
     const walk = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
     for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-      const s = n.nodeValue;
-      if (/\p{Script=Latin}/u.test(s) && !/[\u0900-\u0DFF]/.test(s)) n.parentElement.style.letterSpacing = `${em}em`;
+      if (allScripts || canSpace(n.nodeValue)) n.parentElement.style.letterSpacing = `${em}em`;
     }
   }
 
@@ -374,7 +385,8 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     if (!t.includes('{')) return t;
     const [y, m, d] = String(info.eventDate ?? '').split('-').map(Number);
     const date = y ? new Date(y, m - 1, d).toLocaleDateString(undefined, { dateStyle: 'long' }) : '';
-    return t.replaceAll('{event}', info.eventName ?? '').replaceAll('{date}', date);
+    // With no event or no date, the placeholder stays as typed.
+    return t.replaceAll('{event}', info.eventName || '{event}').replaceAll('{date}', date || '{date}');
   }
 
   // Fills a layer's text element. Returns false when there is nothing to show.
@@ -456,8 +468,9 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       liveTicks = liveTicks.filter((t) => t.el !== text);
       return null;
     }
-    applyCase(text, l.text_case !== 'none' ? l.text_case : group?.text_case);
-    applySpacing(text, l.letter_spacing || group?.letter_spacing || 0);
+    if (l.kind !== 'clock' && l.kind !== 'timer') applyCase(text, l.text_case !== 'none' ? l.text_case : group?.text_case); // a clock or timer redraws its own text every second
+    const spaced = l.letter_spacing ? l : group; // the layer's own spacing, else its group's
+    applySpacing(text, spaced?.letter_spacing || 0, !!spaced?.space_all_scripts);
     const outline = l.outline_color ? l : group?.outline_color ? group : null;
     if (outline?.outline_width) {
       // The stroke is painted under the letters, so only its outer half shows: twice the width gives the width asked for.
@@ -678,7 +691,11 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     }
     for (const id of [...imageNodes.keys()]) if (!seen.has(id)) imageNodes.delete(id);
     layerHost.replaceChildren(...nodes);
-    for (const { node, l } of fits) fitLayer(node, l, H);
+    fitted.clear();
+    for (const { node, l } of fits) {
+      fitLayer(node, l, H);
+      fitted.set(l.id, parseFloat(node.style.fontSize) / H);
+    }
   }
 
   // The first group (or lyrics layer) gives the clock / timer widget its place and box.
@@ -782,6 +799,9 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       if (animate && signature !== lastSignature) for (const node of animated) playTransition(node, transition, speed);
       lastSignature = signature;
     },
+    // How large a layer's text was drawn last time, as a fraction of the screen height (the designer's text editor
+    // uses it, so the text keeps its size while it is typed). Undefined for a layer that has not been drawn.
+    fittedSize: (id) => fitted.get(id),
     // Commands from the control window's video player: toggle, seek (0 to 1), volume (0 to 1), mute and loop (true or false).
     control(cmd) {
       const v = bgHost.lastElementChild?.querySelector('video[data-once]');

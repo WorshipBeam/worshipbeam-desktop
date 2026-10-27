@@ -630,6 +630,9 @@ fn import_theme_file(app: &tauri::AppHandle, kind: theme_file::Kind, path: &str)
     }
     let data = std::fs::read(source).map_err(|_| "Could not read that file.".to_string())?;
     let mut file = theme_file::unpack(kind, &data)?;
+    if kind == theme_file::Kind::Slide {
+        designs::check(file.theme.clone())?; // before any picture is added to the library
+    }
     let s = app.state::<Dbs>();
     // Pictures the library already has are reused, not added again.
     let found: Vec<Option<i64>> = file.pictures.iter().map(|(_, bytes)| media::find_same_bytes(&s.events, &s.media_dir, bytes).map(|m| m.id)).collect();

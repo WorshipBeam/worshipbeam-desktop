@@ -67,8 +67,10 @@ pub struct Layer {
     pub line_height: Option<f64>,
     /// "none" (as written), "upper" or "lower". A group's choice covers its texts that keep "none".
     pub text_case: String,
-    /// Extra space between letters in em, for Latin text only (Indic scripts are never spaced out). A group's value covers its texts that keep 0.
+    /// Extra space between letters in em (negative pulls them together). Only scripts written as separate letters (Latin, Cyrillic, Greek and the like) unless `space_all_scripts` is on. A group's value covers its texts that keep 0.
     pub letter_spacing: f64,
+    /// Also space out scripts whose letters join or combine (Indic scripts, Arabic, Thai, Khmer and others). Off by default: spacing can pull those letters apart, so it is the user's choice.
+    pub space_all_scripts: bool,
     /// An outline around the letters: its color (None draws none) and thickness in pixels on a 1080-pixel screen. A group's covers its texts that have none.
     pub outline_color: Option<String>,
     pub outline_width: f64,
@@ -160,6 +162,7 @@ impl Default for Layer {
             line_height: None,
             text_case: "none".into(),
             letter_spacing: 0.0,
+            space_all_scripts: false,
             outline_color: None,
             outline_width: 2.0,
             line_bg: None,

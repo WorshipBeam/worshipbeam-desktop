@@ -212,7 +212,8 @@ function infoState() {
 function outputStateFor(config) {
   const state = outputState();
   const { themes } = store.get();
-  if (config.themeId != null && themes[config.themeId]) state.theme = enrichTheme(themes[config.themeId].theme, store);
+  // A designed slide is its own theme, so a screen's theme does not replace it.
+  if (config.themeId != null && themes[config.themeId] && typeof store.get().live?.theme !== 'string') state.theme = enrichTheme(themes[config.themeId].theme, store);
   if (config.bgMode === 'color') state.background = { kind: 'color', color: config.bgColor, text: state.background.text };
   if (config.bgMode === 'transparent') state.background = { kind: 'color', color: 'transparent', text: state.background.text };
   if (config.shows === 'info') {
@@ -342,8 +343,8 @@ store.subscribe((s, changed) => {
     runSearch();
   }
   if (changed.includes('tab')) { applyTab(s.tab); renderLiveMonitor(s); } // the preview that is on screen may be the one to play a video
-  if (changed.includes('media') || changed.includes('themeList') || changed.includes('serviceTimer')) { pushOutput(); renderLiveMonitor(s); }
-  if (changed.includes('media') || changed.includes('themeList') || changed.includes('display')) redrawCards(s); // the slide previews follow the theme and settings
+  if (changed.includes('media') || changed.includes('themeList') || changed.includes('designs') || changed.includes('serviceTimer')) { pushOutput(); renderLiveMonitor(s); }
+  if (changed.includes('media') || changed.includes('themeList') || changed.includes('designs') || changed.includes('display')) redrawCards(s); // the slide previews follow the theme and settings
   if (changed.includes('display')) {
     setLanguageStyles(s.display.langFonts);
     pushOutput();

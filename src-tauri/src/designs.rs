@@ -18,7 +18,22 @@ pub struct DesignRow {
 }
 
 pub fn init(conn: &Connection) -> rusqlite::Result<()> {
-    conn.execute_batch("CREATE TABLE IF NOT EXISTS designs (id INTEGER PRIMARY KEY, name TEXT NOT NULL, json TEXT NOT NULL);")
+    // AUTOINCREMENT: the id of a deleted slide is never given to a new one, so a run-sheet item that pointed at it stays
+    // missing instead of showing some other slide.
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS designs (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, json TEXT NOT NULL);")?;
+    let sql: String = conn.query_row("SELECT sql FROM sqlite_master WHERE type='table' AND name='designs'", [], |r| r.get(0))?;
+    if !sql.contains("AUTOINCREMENT") {
+        // A table made before that: rebuilt with the same rows and ids.
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE designs_new (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, json TEXT NOT NULL);
+             INSERT INTO designs_new (id, name, json) SELECT id, name, json FROM designs;
+             DROP TABLE designs;
+             ALTER TABLE designs_new RENAME TO designs;",
+        )?;
+        tx.commit()?;
+    }
+    Ok(())
 }
 
 fn clean_name(name: &str) -> Result<String, String> {
@@ -30,7 +45,7 @@ fn only_design_layers(layers: &[Layer]) -> bool {
     layers.iter().all(|l| KINDS.contains(&l.kind.as_str()) && only_design_layers(&l.children))
 }
 
-fn check(theme: Theme) -> Result<Theme, String> {
+pub fn check(theme: Theme) -> Result<Theme, String> {
     let theme = theme.validate()?;
     if !only_design_layers(&theme.layers) {
         return Err("A designed slide can have text, pictures, shapes, groups, a clock and a timer.".into());
@@ -119,6 +134,25 @@ mod tests {
         assert!(!exists(&c, id) && list(&c).unwrap().is_empty());
         assert!(update(&c, id, "Gone", starting_design()).is_err());
         assert!(create(&c, "   ", None).is_err());
+    }
+
+    #[test]
+    fn the_id_of_a_deleted_design_is_not_used_again() {
+        let c = db();
+        let a = create(&c, "A", None).unwrap();
+        delete(&c, a).unwrap();
+        assert_ne!(create(&c, "B", None).unwrap(), a);
+    }
+
+    #[test]
+    fn a_table_from_before_is_rebuilt_with_its_rows() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch("CREATE TABLE designs (id INTEGER PRIMARY KEY, name TEXT NOT NULL, json TEXT NOT NULL); INSERT INTO designs VALUES (7, 'Old', '{}');").unwrap();
+        init(&c).unwrap();
+        init(&c).unwrap(); // and nothing more happens the second time
+        assert_eq!(list(&c).unwrap().iter().map(|d| (d.id, d.name.as_str())).collect::<Vec<_>>(), vec![(7, "Old")]);
+        delete(&c, 7).unwrap();
+        assert!(create(&c, "New", None).unwrap() > 7);
     }
 
     #[test]

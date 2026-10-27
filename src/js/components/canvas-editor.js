@@ -392,7 +392,14 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
     field.setAttribute('aria-multiline', 'true');
     field.setAttribute('aria-label', 'Edit the text');
     field.textContent = value;
-    for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'color', 'textAlign', 'lineHeight', 'textTransform', 'letterSpacing', 'textShadow']) if (style[k] != null) field.style[k] = style[k];
+    for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'color', 'textAlign', 'lineHeight', 'textShadow']) if (style[k] != null) field.style[k] = style[k];
+    // As on the screen: spacing goes only to text without joined scripts (every script when the layer says so), and upper
+    // or lower case only to text that has cased letters.
+    const looks = (text) => {
+      field.style.letterSpacing = style.allScripts || style.canSpace(text) ? style.letterSpacing ?? '' : '';
+      field.style.textTransform = /[\p{Lu}\p{Ll}]/u.test(text) ? style.textTransform ?? '' : '';
+    };
+    looks(value);
     frame.append(field);
     node.append(frame);
     frame.addEventListener('mousedown', (e) => { if (e.target === frame) { e.preventDefault(); field.focus(); } });
@@ -400,7 +407,7 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
       e.preventDefault();
       document.execCommand('insertText', false, e.clipboardData.getData('text/plain'));
     });
-    field.addEventListener('input', () => onInput(field.innerText.replace(/\n$/, '')));
+    field.addEventListener('input', () => { const text = field.innerText.replace(/\n$/, ''); looks(text); onInput(text); });
     field.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) {
         e.preventDefault();

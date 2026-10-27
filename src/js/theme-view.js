@@ -15,7 +15,7 @@ import { loadMedia } from './media.js';
 import { openNameDialog } from './event-dialogs.js';
 import { openMediaPicker } from './media-picker.js';
 import { updateDisplay, TRANSITIONS } from './display.js';
-import { blankLayer, fontStack } from './render.js';
+import { blankLayer, fontStack, canSpace } from './render.js';
 import { showError } from './components/error-dialog.js';
 
 const SAMPLES = {
@@ -249,19 +249,22 @@ export function createThemeView({ store, mode = 'theme' }) {
       // The text is typed where it sits: the box takes the layer's own look, sized for the canvas as it is on screen.
       const H = $('theme-canvas-wrap').clientHeight;
       const px = (v) => `${Math.round(v * 100) / 100}px`;
+      const fitted = monitor.fittedSize(id); // read before the text steps aside: an automatic size depends on the text
       editingId = id;
       drawPreview(); // the layer's own text steps aside, so the two are never on top of each other
       canvas.editText(id, {
         value: l.text,
         style: {
           fontFamily: fontStack(l.font ?? draft.font),
-          fontSize: px((H * l.size) / 100),
+          fontSize: px(fitted ? H * fitted : (H * l.size) / 100), // the size the layer was drawn at, shrunk or automatic included
           fontWeight: String(l.weight ?? draft.weight),
           color: l.color ?? draft.color,
           textAlign: l.align ?? draft.align,
           lineHeight: String(l.line_height ?? draft.line_height),
           textTransform: { upper: 'uppercase', lower: 'lowercase' }[l.text_case] ?? 'none',
           letterSpacing: l.letter_spacing ? `${l.letter_spacing}em` : null,
+          allScripts: !!l.space_all_scripts,
+          canSpace,
           alignItems: { top: 'flex-start', middle: 'center', bottom: 'flex-end' }[l.valign ?? 'middle'],
           padding: l.pad ? px((H * l.pad) / 100) : '0',
         },
@@ -858,7 +861,8 @@ export function createThemeView({ store, mode = 'theme' }) {
       row('Letter case', choice('Letter case', L, 'text_case', [['none', 'As written'], ['upper', 'UPPERCASE'], ['lower', 'lowercase']])),
       row('Line spacing', num(L, 'line_height', { min: 0.5, max: 4, step: 0.05, unit: '× size', inherit: () => draft.line_height }).el),
       row('Letter spacing', num(L, 'letter_spacing', { min: -0.5, max: 2, step: 0.05, unit: 'em' }).el),
-      hint('Letter spacing applies to Latin text only; Indic scripts are never spaced out.'),
+      row('Other scripts', choice('Space out every script', L, 'space_all_scripts', [[false, 'Not spaced'], [true, 'Spaced too']])),
+      hint('Letter spacing applies to scripts written as separate letters, such as Latin, Cyrillic and Greek. Spacing scripts whose letters join (Malayalam, Tamil, Hindi, Arabic, Thai and others) can pull words apart, so they are left alone unless you choose Spaced too.'),
       row('Outline', color('Text outline color', L, 'outline_color', FG_PRESETS, 'None')),
       row('Outline size', num(L, 'outline_width', { min: 0.5, max: 20, step: 0.5, unit: 'px' }).el),
       ...(['lyrics', 'translit'].includes(L().kind) ? lineBarRows(L) : []),
@@ -957,7 +961,7 @@ export function createThemeView({ store, mode = 'theme' }) {
   function addToGroupButtons() {
     const wrap = el('div', 'layout-buttons');
     wrap.append(button('Box', () => addBackground(selected), { title: 'A rectangle behind the text' }));
-    for (const kind of ['lyrics', 'translit', 'reference', 'title', 'text']) wrap.append(button(KINDS[kind][0], () => insertLayer(kind)));
+    for (const kind of ['lyrics', 'translit', 'reference', 'title', 'text'].filter((k) => !design || DESIGN_KINDS.includes(k))) wrap.append(button(KINDS[kind][0], () => insertLayer(kind)));
     return wrap;
   }
 

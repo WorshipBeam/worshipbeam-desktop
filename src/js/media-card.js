@@ -45,7 +45,14 @@ function autoplayControl(slide) {
 export function renderMediaCard(body, slide) {
   const card = el('div', 'media-card');
   // Clicking a setting is not picking the slide (that could send it live): the card keeps its clicks.
-  for (const type of ['click', 'dblclick']) card.addEventListener(type, (e) => { if (e.target.closest('.media-options, .audio-player')) e.stopPropagation(); });
+  for (const type of ['click', 'dblclick']) {
+    card.addEventListener(type, (e) => {
+      if (!e.target.closest('.media-options, .audio-player')) return;
+      e.stopPropagation();
+      // After a mouse click the list gets the keyboard back, so the arrow keys keep working (a key press does not move it).
+      if (type === 'click' && e.detail > 0 && !e.target.closest('input')) card.closest('.listbox')?.focus();
+    });
+  }
 
   if (slide.audio) {
     const name = el('div', 'media-name');
