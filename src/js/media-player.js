@@ -39,7 +39,7 @@ export function playingMediaIds() {
 }
 let playingKey = '';
 let audioOrigin = null; // { eventId, itemId } of the run-sheet item the audio was started from
-let videoOrigin = null;
+let videoOrigin = null; // { eventId, itemId, mediaId }
 export const setPlaybackOrigin = (kind, origin) => { if (kind === 'video') videoOrigin = origin; else audioOrigin = origin; };
 const tickListeners = new Set(); // told after every change of any player (the clip in the top bar follows them)
 export const onMediaTick = (fn) => { tickListeners.add(fn); };
@@ -51,7 +51,7 @@ export function nowPlaying() {
     return { kind: 'audio', mediaId: nowPlaying_.id, name: nowPlaying_.name, playing: !audio.paused, pos: audio.currentTime, dur: Number.isFinite(audio.duration) ? audio.duration : 0, origin: audioOrigin };
   }
   if (video && !video.ended && (video.playing || video.time > 0)) {
-    return { kind: 'video', mediaId: video.mediaId, playing: !!video.playing, pos: video.time, dur: video.duration || 0, origin: videoOrigin };
+    return { kind: 'video', mediaId: video.mediaId, playing: !!video.playing, pos: video.time, dur: video.duration || 0, origin: videoOrigin?.mediaId === video.mediaId ? videoOrigin : null }; // the origin of another video is not this one's
   }
   return null;
 }

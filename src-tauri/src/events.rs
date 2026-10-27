@@ -5,7 +5,7 @@ use crate::db::nfc;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-const SCHEMA_VERSION: i64 = 15;
+const SCHEMA_VERSION: i64 = 14;
 
 fn items_ddl(table: &str) -> String {
     format!(
@@ -159,14 +159,24 @@ pub fn open(conn: &Connection) -> rusqlite::Result<()> {
         conn.execute_batch("ALTER TABLE events ADD COLUMN notes TEXT NOT NULL DEFAULT '';")?;
     }
     if version < 14 {
-        // Pictures and videos can fill the screen, fit inside it or stretch to it.
-        conn.execute_batch("ALTER TABLE event_items ADD COLUMN media_fit TEXT;")?;
-    }
-    if version < 15 {
-        // Designed slides: the table is rebuilt to allow the new kind, which points at a design.
-        let cols = "id, event_id, position, kind, title, song_id, lang, translations, book, chapter, verse_start, verse_end, body,
-                    timer_mode, duration_secs, target_time, clock_format, show_seconds,
-                    bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit, transition, theme_id, media_id, autoplay, repeat, media_fit";
+        // This update: pictures and videos can fill the screen, fit inside it or stretch to it (`media_fit`), and a run-sheet
+        // item can be a designed slide (`design_id`, and the new kind, which needs the table rebuilt because SQLite cannot
+        // change a CHECK constraint in place). The released app shares this data folder and sets the version back to 13
+        // whenever it starts, so either column may already be there: it is copied when it is.
+        let has = |name: &str| -> rusqlite::Result<bool> {
+            Ok(conn.query_row("SELECT count(*) FROM pragma_table_info('event_items') WHERE name=?", [name], |r| r.get::<_, i64>(0))? > 0)
+        };
+        let mut cols = String::from(
+            "id, event_id, position, kind, title, song_id, lang, translations, book, chapter, verse_start, verse_end, body,
+             timer_mode, duration_secs, target_time, clock_format, show_seconds,
+             bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit, transition, theme_id, media_id, autoplay, repeat",
+        );
+        for extra in ["media_fit", "design_id"] {
+            if has(extra)? {
+                cols.push_str(", ");
+                cols.push_str(extra);
+            }
+        }
         let tx = conn.unchecked_transaction()?;
         tx.execute_batch(&format!(
             "CREATE TABLE event_items_new (
@@ -1316,6 +1326,61 @@ mod tests {
         crate::designs::delete(&c, design).unwrap();
         let v = view(&c);
         assert!(v.missing && v.title == "(slide was deleted)");
+    }
+
+    #[test]
+    fn a_database_from_the_released_app_upgrades_with_its_items() {
+        // What 0.1.4 left behind: version 13, an items table without media_fit and design_id (and without the design kind),
+        // and no designs table.
+        let c = db();
+        let ev = event(&c, "Sunday");
+        let ids: Vec<i64> = ["one", "two"].iter().map(|t| add_item(&c, ev, slide(t)).unwrap()).collect();
+        let cols = "id, event_id, position, kind, title, song_id, lang, translations, book, chapter, verse_start, verse_end, body,
+                    timer_mode, duration_secs, target_time, clock_format, show_seconds,
+                    bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit, transition, theme_id, media_id, autoplay, repeat";
+        c.execute_batch(&format!(
+            "PRAGMA foreign_keys = OFF;
+             CREATE TABLE old_items (
+               id INTEGER PRIMARY KEY,
+               event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+               position INTEGER NOT NULL,
+               kind TEXT NOT NULL CHECK (kind IN ('song', 'bible', 'slide', 'clock', 'timer', 'image', 'video', 'audio', 'camera')),
+               title TEXT, song_id INTEGER, lang TEXT,
+               translations TEXT, book TEXT, chapter INTEGER, verse_start INTEGER, verse_end INTEGER,
+               body TEXT,
+               timer_mode TEXT, duration_secs INTEGER, target_time TEXT,
+               clock_format TEXT, show_seconds INTEGER,
+               bg_mode TEXT NOT NULL DEFAULT 'inherit', bg_color TEXT, bg_media INTEGER, bg_dim INTEGER NOT NULL DEFAULT 0,
+               bg_text TEXT, bg_fit TEXT, transition TEXT, theme_id INTEGER,
+               media_id INTEGER, autoplay INTEGER, repeat INTEGER);
+             INSERT INTO old_items ({cols}) SELECT {cols} FROM event_items;
+             DROP TABLE event_items;
+             ALTER TABLE old_items RENAME TO event_items;
+             CREATE INDEX event_items_event ON event_items(event_id, position);
+             DROP TABLE designs;
+             PRAGMA foreign_keys = ON;
+             PRAGMA user_version = 13;"
+        ))
+        .unwrap();
+        open(&c).unwrap();
+        let v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(v, SCHEMA_VERSION);
+        assert_eq!(titles(&c, ev), vec!["one", "two"]); // nothing was lost
+        // And the new things work: a designed slide in the same event, and a picture's fit.
+        let design = crate::designs::create(&c, "Welcome", None).unwrap();
+        add_item(&c, ev, ItemInput { kind: "design".into(), design_id: Some(design), ..Default::default() }).unwrap();
+        assert_eq!(list_items(&c, &songs_db(), &|_: &str, _: &str| None, ev).unwrap().len(), 3);
+        assert!(ids.len() == 2);
+    }
+
+    #[test]
+    fn an_older_version_number_over_a_newer_schema_starts_fine() {
+        // The released app writes version 13 whenever it opens the shared database, whatever the tables hold.
+        let c = db();
+        c.execute_batch("PRAGMA user_version = 13;").unwrap();
+        open(&c).unwrap();
+        let v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(v, SCHEMA_VERSION);
     }
 
     #[test]

@@ -17,10 +17,14 @@ export async function loadDesigns(store) {
 
 // The theme to draw with. `id` is the one chosen for the event or item (null: the default theme from the
 // right pane, else the first theme in the list).
+// The designed slide a theme reference points at, or undefined. A designed slide is written "d" and its id (see
+// events.js); one that was deleted gives undefined.
+export const designOf = (ref, store) => (typeof ref === 'string' && ref.startsWith('d') ? store.get().designs[Number(ref.slice(1))] : undefined);
+
 export function resolveTheme(id, store) {
-  const { themes, themeList, display, designs } = store.get();
-  // A designed slide is written "d" and its id (see events.js): its own background and layers are the theme.
-  if (typeof id === 'string' && id.startsWith('d') && designs[Number(id.slice(1))]) return enrichTheme(designs[Number(id.slice(1))].theme, store);
+  const { themes, themeList, display } = store.get();
+  const design = designOf(id, store);
+  if (design) return enrichTheme(design.theme, store); // its own background and layers are the theme
   return enrichTheme((themes[id] ?? themes[display.themeId] ?? themeList[0])?.theme ?? FALLBACK_THEME, store);
 }
 

@@ -26,7 +26,7 @@ import { songOptions } from './transpose.js';
 import { createMediaView } from './media-view.js';
 import { createScreens } from './screens.js';
 import { loadServiceTimer, timerWidget, createServiceTimerSection } from './service-timer.js';
-import { loadThemes, loadDesigns, resolveTheme, enrichTheme } from './theme.js';
+import { loadThemes, loadDesigns, resolveTheme, enrichTheme, designOf } from './theme.js';
 import { loadMedia, initFileDrop } from './media.js';
 import { resolveBackground } from './background.js';
 import { renderSlideRow, fromSongSlide, slidesHaveChords } from './slide-view.js';
@@ -208,9 +208,9 @@ function infoState() {
   return { title: live?.title ?? '', eventName: live?.eventName ?? '', eventDate: live?.eventDate ?? '', key: live?.songKey ?? null, next: live?.next ?? null, timer: timerWidget(serviceTimer) };
 }
 
-// The state for one screen: the live content, with that screen's own theme, background and content settings.
-const isDesign = (ref) => typeof ref === 'string' && !!store.get().designs[Number(ref.slice(1))]; // a designed slide that still exists
+const isDesign = (ref) => !!designOf(ref, store); // a designed slide that still exists
 
+// The state for one screen: the live content, with that screen's own theme, background and content settings.
 function outputStateFor(config) {
   const state = outputState();
   const { themes } = store.get();

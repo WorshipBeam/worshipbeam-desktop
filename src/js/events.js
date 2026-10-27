@@ -392,7 +392,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     if (shown < 0 || slideIndex < 0 || slideIndex >= slides.length) return;
     slidesList.select(slideIndex, { notify: false });
     const slide = slides[slideIndex];
-    if (slide.item?.kind === 'video') setPlaybackOrigin('video', { eventId: event.id, itemId: slide.item.id }); // the top bar leads back here
+    if (slide.item?.kind === 'video') setPlaybackOrigin('video', { eventId: event.id, itemId: slide.item.id, mediaId: slide.item.media_id }); // the top bar leads back here
     if (slide.audio) { toggleAudio(slide.audio, !!slide.item?.repeat, { eventId: event.id, itemId: slide.item.id }); return; } // audio plays here only, the output screens are not touched
     const key = liveKey(shown, slideIndex);
     const upNext = nextAfter(slideIndex);
@@ -804,7 +804,10 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     activate() {
       const w = wanted;
       wanted = null;
-      if (w) return loadEvents(w.eventId).then(() => loadItems(w.itemId)).then(() => runList.focus());
+      if (w) {
+        showList(false); // the event is in the events list, not the templates
+        return loadEvents(w.eventId, { itemId: w.itemId, slide: 0 }).then(() => runList.focus());
+      }
       return loadEvents(event?.id, { itemId: selectedItem()?.id ?? null, slide: slidesList.selectedIndex }).then(() => (items.length ? runList.focus() : eventsList.focus()));
     },
     step,

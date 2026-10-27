@@ -304,14 +304,14 @@ export function createMediaView({ store }) {
     want: (id) => { wanted = id; },
     activate: () => {
       if (wanted != null) {
-        const m = store.get().mediaList.find((x) => x.id === wanted);
+        const id = wanted;
+        wanted = null; // first, so a failure below cannot leave it for the next visit
+        const m = store.get().mediaList.find((x) => x.id === id);
         if (m && tab !== 'all' && tab !== m.kind) { // the type that is showing does not hold it
-          tab = 'all';
+          tab = 'all'; // for now only: the type you chose to keep stays the saved one
           tabs.select('all', { notify: false });
-          setPref('mediaTab', 'all');
         }
-        render(wanted);
-        wanted = null;
+        render(id);
       } else {
         render();
       }

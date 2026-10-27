@@ -28,6 +28,7 @@ export function createNowPlaying({ store, host, onOpen }) {
   const open = el('button', 'now-open');
   open.type = 'button';
   open.append(mark, name, time);
+  open.setAttribute('aria-label', 'Show what is playing'); // the visible text changes with the time, the name stays steady
   open.addEventListener('click', () => onOpen(nowPlaying()?.origin ?? null));
   const toggle = iconButton('Pause', 'pause', () => pauseNowPlaying());
   const stop = iconButton('Stop', 'square', () => stopNowPlaying());
@@ -42,11 +43,13 @@ export function createNowPlaying({ store, host, onOpen }) {
     host.hidden = !n;
     if (!n) { shown.key = ''; return; }
     const label = n.name ?? store.get().media[n.mediaId]?.name ?? (n.kind === 'video' ? 'Video' : 'Audio');
-    if (shown.key !== `${n.kind}:${n.mediaId}:${label}`) {
-      shown.key = `${n.kind}:${n.mediaId}:${label}`;
+    const key = `${n.kind}:${n.mediaId}:${label}:${n.origin ? 'to' : 'no'}`;
+    if (shown.key !== key) {
+      shown.key = key;
       name.textContent = label;
       mark.replaceChildren(icon(n.kind === 'video' ? 'play' : 'volume-2', 14));
-      open.title = `${n.kind === 'video' ? 'Playing on the output' : 'Playing'}: ${label}. Click to show it in the run sheet.`;
+      const where = n.origin ? (n.origin.tab === 'media' ? ' Click to show it in the Media tab.' : ' Click to show it in the run sheet.') : '';
+      open.title = `${n.kind === 'video' ? 'Playing on the output' : 'Playing'}: ${label}.${where}`;
     }
     const t = n.dur ? `${fmt(n.pos)} / ${fmt(n.dur)}` : fmt(n.pos);
     if (t !== shown.time) { shown.time = t; time.textContent = t; }

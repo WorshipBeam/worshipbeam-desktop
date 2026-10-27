@@ -20,7 +20,7 @@ const JOINED = new RegExp('[' + [
   'Devanagari', 'Bengali', 'Gurmukhi', 'Gujarati', 'Oriya', 'Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Sinhala', 'Kaithi', 'Sharada', 'Brahmi', 'Saurashtra',
   'Thai', 'Lao', 'Tai_Tham', 'Tai_Viet', 'Tai_Le', 'New_Tai_Lue', 'Khmer', 'Myanmar', 'Tibetan', 'Limbu', 'Lepcha', 'Meetei_Mayek',
   'Javanese', 'Balinese', 'Sundanese', 'Batak', 'Buginese', 'Cham',
-].map((s) => `\\p{scx=${s}}`).join('') + ']', 'u'); // scx: the danda and other marks shared with these scripts count too
+].map((s) => `\\p{Script=${s}}`).join('') + '\\u0964\\u0965]', 'u'); // plus the danda marks, which belong to no one script
 export const canSpace = (text) => !JOINED.test(text);
 
 // Per-language text styles from the Fonts page: { ml: { font, weight, line_height, scale } }. A line in that
