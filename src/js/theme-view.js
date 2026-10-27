@@ -3,7 +3,7 @@ import { on } from './shortcuts.js';
 import { createListbox } from './components/listbox.js';
 import { createSelect } from './components/select.js';
 import { colorControl, BG_PRESETS, FG_PRESETS } from './components/color-control.js';
-import { createCanvasEditor, KEEP } from './components/canvas-editor.js';
+import { createCanvasEditor } from './components/canvas-editor.js';
 import { openModal } from './components/modal.js';
 import { el, input, textarea, confirmDialog } from './components/form.js';
 import { icon } from './icons.js';
@@ -12,6 +12,7 @@ import { createMonitor } from './monitor.js';
 import { resolveBackground } from './background.js';
 import { loadThemes, loadDesigns, enrichTheme } from './theme.js';
 import { loadMedia } from './media.js';
+import { getJson, setJson } from './prefs.js';
 import { openNameDialog } from './event-dialogs.js';
 import { openMediaPicker } from './media-picker.js';
 import { updateDisplay, TRANSITIONS } from './display.js';
@@ -21,7 +22,7 @@ import { showError } from './components/error-dialog.js';
 const SAMPLES = {
   song: {
     label: 'Song lyrics',
-    columns: [{ ref: '', lines: [{ text: 'Amazing grace, how sweet the sound', lang: 'en' }, { text: 'That saved a wretch like me', lang: 'en' }, { text: 'I once was lost, but now am found', lang: 'en' }] }],
+    columns: [{ ref: '', lines: [{ text: 'Amazing grace, how sweet the sound', lang: 'en' }, { text: 'That saved a wretch like me', lang: 'en' }, { text: 'I once was lost, but now am found', lang: 'en' }, { text: 'Was blind, but now I see', lang: 'en' }, { text: "'Twas grace that taught my heart to fear", lang: 'en' }, { text: 'And grace my fears relieved', lang: 'en' }] }],
   },
   verse: {
     label: 'Bible verse',
@@ -69,11 +70,12 @@ const KINDS = {
   clock: ['Clock', 'clock'],
   timer: ['Service timer', 'timer'],
   text: ['Text', 'type'],
+  marquee: ['Scrolling text', 'move-horizontal'],
   image: ['Image', 'image'],
   shape: ['Shape', 'square'],
 };
 const SHAPES = { rectangle: ['Rectangle', 'square'], ellipse: ['Ellipse', 'circle'], triangle: ['Triangle', 'triangle'], line: ['Line', 'minus'], arrow: ['Arrow', 'arrow-right'] };
-const TEXT_KINDS = ['lyrics', 'translit', 'reference', 'title', 'next', 'key', 'clock', 'timer', 'text'];
+const TEXT_KINDS = ['lyrics', 'translit', 'reference', 'title', 'next', 'key', 'clock', 'timer', 'text', 'marquee'];
 // The layers a designed slide can have: the others show a song or a verse.
 const DESIGN_KINDS = ['group', 'clock', 'timer', 'text', 'image', 'shape'];
 const MAX_LAYERS = 60;
@@ -81,7 +83,7 @@ const MAX_CHILDREN = 8;
 
 const ADD_OPTIONS = [
   ['group', 'Group'], ['lyrics', 'Lyrics / verses'], ['translit', 'Transliteration'], ['reference', 'Reference'],
-  ['title', 'Title'], ['next', 'Next slide'], ['key', 'Song key'], ['clock', 'Clock'], ['timer', 'Service timer'], ['text', 'Text'], ['image', 'Image…'],
+  ['title', 'Title'], ['next', 'Next slide'], ['key', 'Song key'], ['clock', 'Clock'], ['timer', 'Service timer'], ['text', 'Text'], ['marquee', 'Scrolling text'], ['image', 'Image…'],
   ['shape:rectangle', 'Rectangle'], ['shape:ellipse', 'Ellipse'], ['shape:triangle', 'Triangle'], ['shape:line', 'Line'], ['shape:arrow', 'Arrow'],
 ];
 
@@ -97,6 +99,7 @@ const START = {
   clock: { x: 78, y: 3, w: 19, h: 8, fill_mode: 'none', size: 5, weight: 700, align: 'right' },
   timer: { x: 3, y: 3, w: 20, h: 8, fill_mode: 'none', size: 5, weight: 700, align: 'left' },
   text: { x: 30, y: 4, w: 40, h: 10, fill_mode: 'none', text: 'Your text', size: 5, weight: 700, align: 'center' },
+  marquee: { x: 0, y: 88, w: 100, h: 10, fill_mode: 'none', text: 'Your text', size: 5, weight: 700, opacity: 60 },
   image: { x: 3, y: 3, w: 16, h: 16, fill_mode: 'none' },
   shape: {},
 };
@@ -145,7 +148,7 @@ export function createThemeView({ store, mode = 'theme' }) {
   let sample = 'song';
   let posInputs = {};
   const collapsed = new Set(); // groups folded shut in the layers list
-  const monitor = createMonitor($('theme-preview'));
+  const monitor = createMonitor($('theme-preview'), { scroll: true }); // the editor's preview shows scrolling text moving
 
   const defaultId = () => (design ? null : store.get().display.themeId ?? rows()[0]?.id);
 
@@ -209,6 +212,7 @@ export function createThemeView({ store, mode = 'theme' }) {
   const nameOf = (l) => {
     if (l.name) return l.name;
     if (l.kind === 'text') return `Text: ${l.text.split('\n')[0] || '(empty)'}`;
+    if (l.kind === 'marquee' && l.marquee_from === 'text') return `Scrolling: ${l.text.split('\n')[0] || '(empty)'}`;
     if (l.kind === 'image') return `Image: ${store.get().media[l.media_id]?.name ?? '(none chosen)'}`;
     if (l.kind === 'shape') return SHAPES[l.shape][0];
     return KINDS[l.kind][0];
@@ -302,8 +306,11 @@ export function createThemeView({ store, mode = 'theme' }) {
       return;
     }
     const { display, media } = store.get();
+    // A song is shown a slide at a time: with a line limit, the preview shows the first slide.
+    const limit = draft.max_lines || display.maxLines;
+    const columns = design ? [] : clone(SAMPLES[sample].columns).map((c) => (sample === 'song' && limit ? { ...c, lines: c.lines.slice(0, limit) } : c));
     monitor.render({
-      columns: design ? [] : clone(SAMPLES[sample].columns),
+      columns,
       widget: null,
       background: resolveBackground(null, display, media),
       theme: withoutEditedText(enrichTheme(draft, store)),
@@ -464,9 +471,8 @@ export function createThemeView({ store, mode = 'theme' }) {
 
   const position = (getRect) => ['x', 'y', 'w', 'h'].map((k, i) => {
     const label = ['Left', 'Top', 'Width', 'Height'][i];
-    // A layer may stick out past the screen, but a sliver of it stays on (the same rule as dragging, and the saved theme's).
-    const [pos, size] = i < 2 ? [k, i ? 'h' : 'w'] : [i === 2 ? 'x' : 'y', k];
-    const range = i < 2 ? (r) => [KEEP - r[size], 100 - KEEP] : (r) => [Math.max(0.5, KEEP - r[pos]), 100];
+    // A layer may be placed anywhere within these limits, even entirely off the screen (the same as dragging, and the saved theme's).
+    const range = i < 2 ? () => [-100, 100] : () => [0.5, 100];
     const n = num(getRect, k, { min: -100, max: 100, step: 0.5, unit: '%', range });
     posInputs[k] = { field: n.field, getRect };
     return row(label, n.el);
@@ -494,8 +500,8 @@ export function createThemeView({ store, mode = 'theme' }) {
 
   const yesNo = (label, getObj, key, rebuild = false) => choice(label, getObj, key, [[false, 'No'], [true, 'Yes']], { rebuild });
 
-  function color(label, getObj, key, presets, optional = null) {
-    const cc = colorControl(presets, label, () => getObj()[key], (hex) => { getObj()[key] = hex; cc.sync(); changed(); });
+  function color(label, getObj, key, presets, optional = null, { alpha = false } = {}) {
+    const cc = colorControl(presets, label, () => getObj()[key], (hex) => { getObj()[key] = hex; cc.sync(); changed(); }, { alpha });
     const wrap = el('div', 'color-optional');
     if (optional) {
       const none = el('button', 'btn small', optional);
@@ -840,7 +846,15 @@ export function createThemeView({ store, mode = 'theme' }) {
   function lineBarRows(L) {
     return [
       section('Line bars'),
-      row('Bar color', color('Line bar color', L, 'line_bg', BG_PRESETS, 'None')),
+      row('Bar fill', choice('Bar fill', L, 'line_fill', [['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true })),
+      row(L().line_fill === 'gradient' ? 'Color 1' : 'Bar color', color('Line bar color', L, 'line_bg', BG_PRESETS, 'None', { alpha: true })),
+      ...(L().line_fill === 'gradient'
+        ? [
+            row('Color 2', color('Second line bar color', L, 'line_bg2', BG_PRESETS, null, { alpha: true })),
+            row('Direction', num(L, 'line_angle', { min: 0, max: 360, step: 5, unit: '°' }).el),
+            row('', angleButtons(L, 'line_angle')),
+          ]
+        : []),
       row('Width', choice('Bar width', L, 'line_fit', [['full', 'Full width'], ['text', 'Fit the text']])),
       row('Padding', num(L, 'line_pad', { min: 0, max: 10, step: 0.25, unit: '%' }).el),
       row('Gap', num(L, 'line_gap', { min: 0, max: 10, step: 0.25, unit: '%' }).el),
@@ -855,7 +869,7 @@ export function createThemeView({ store, mode = 'theme' }) {
       hint('Text in a language that has its own font under Settings → Fonts uses that font instead.'),
       row('Weight', choice('Weight', L, 'weight', [[400, 'Regular'], [500, 'Medium'], [700, 'Bold']], { numeric: true, nullable: true })),
       row('Color', color('Text color', L, 'color', FG_PRESETS, 'Same as theme')),
-      row('Align', choice('Alignment', L, 'align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right']], { nullable: true })),
+      row('Align', choice('Alignment', L, 'align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right'], ['justify', 'Justify']], { nullable: true })),
       row('Vertical', choice('Vertical position', L, 'valign', [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']], { nullable: true })),
       row('Shadow', choice('Text shadow', L, 'shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']], { nullable: true })),
       ...(['clock', 'timer'].includes(L().kind) ? [] : [row('Letter case', choice('Letter case', L, 'text_case', [['none', 'As written'], ['upper', 'UPPERCASE'], ['lower', 'lowercase']]))]), // a clock or timer redraws its own text
@@ -872,6 +886,7 @@ export function createThemeView({ store, mode = 'theme' }) {
   // The size of a group or a layer on the screen, or of a layer inside a group.
   function sizeRows(L, parent) {
     if (parent) return [row('Size', num(L, 'scale', { min: 20, max: 200, step: 2, unit: '% of the group' }).el)];
+    if (L().kind === 'marquee') return [row('Size', num(L, 'size', { min: 1, max: 40, step: 0.5, unit: '% of height' }).el)]; // one line that always keeps its size
     const fixed = L().size_mode === 'fixed';
     return [
       row('Size', choice('Text size', L, 'size_mode', [['auto', 'Auto: as large as fits'], ['fixed', 'Fixed size']], { rebuild: true })),
@@ -886,10 +901,10 @@ export function createThemeView({ store, mode = 'theme' }) {
   }
 
   // Quick gradient directions for whatever object has an `angle`.
-  function angleButtons(getObj) {
+  function angleButtons(getObj, key = 'angle') {
     const quick = el('div', 'layout-buttons');
     for (const [label, angle] of [['↓', 180], ['↑', 0], ['→', 90], ['←', 270], ['↘', 135], ['↗', 45]]) {
-      quick.append(button(label, () => { getObj().angle = angle; changed(); renderPanel(); }, { title: `${angle}°` }));
+      quick.append(button(label, () => { getObj()[key] = angle; changed(); renderPanel(); }, { title: `${angle}°` }));
     }
     return quick;
   }
@@ -901,11 +916,11 @@ export function createThemeView({ store, mode = 'theme' }) {
       row('Fill', choice('Fill', L, 'fill_mode', [['none', 'None'], ['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true })),
     ];
     if (mode !== 'none') {
-      rows.push(row(mode === 'gradient' ? 'Color 1' : 'Color', color('Fill color', L, 'fill', BG_PRESETS)));
+      rows.push(row(mode === 'gradient' ? 'Color 1' : 'Color', color('Fill color', L, 'fill', BG_PRESETS, null, { alpha: true })));
       if (mode === 'gradient') {
-        rows.push(row('Color 2', color('Second fill color', L, 'fill2', BG_PRESETS)));
+        rows.push(row('Color 2', color('Second fill color', L, 'fill2', BG_PRESETS, null, { alpha: true })));
         rows.push(row('Direction', num(L, 'angle', { min: 0, max: 360, step: 5, unit: '°' }).el));
-        rows.push(row('', angleButtons(L)));
+        rows.push(row('', angleButtons(L, 'angle')));
       }
       rows.push(row('Fill opacity', num(L, 'fill_opacity', { min: 0, max: 100, step: 5, unit: '%' }).el));
     }
@@ -1007,6 +1022,23 @@ export function createThemeView({ store, mode = 'theme' }) {
       rows.push(hint('Shows the current time on this screen.'), row('Format', choice('Clock format', L, 'clock_format', [['24h', '24-hour (13:30)'], ['12h', '12-hour (1:30 PM)']])), row('Seconds', yesNo('Show seconds', L, 'show_seconds')));
     } else if (kind === 'timer') {
       rows.push(hint('Shows the service timer. Start, pause and reset it in the right pane.'));
+    } else if (kind === 'marquee') {
+      const custom = L().marquee_from === 'text';
+      rows.push(
+        hint('Text that scrolls across the layer over and over. Put it behind the lyrics and lower its opacity for a background effect.'),
+        row('Shows', choice('Scrolling text source', L, 'marquee_from', [['text', 'Your own text'], ['lyrics', 'The lyrics on screen']], { rebuild: true })),
+      );
+      if (custom) {
+        const box = textarea('item-text', L().text);
+        box.setAttribute('aria-label', 'Scrolling text');
+        box.addEventListener('input', () => { L().text = box.value; drawPreview(); renderLayers(); });
+        box.addEventListener('change', () => changed());
+        rows.push(row('Text', box), emptyRow());
+      }
+      rows.push(
+        row('Direction', choice('Scroll direction', L, 'marquee_dir', [['left', 'Right to left'], ['right', 'Left to right']])),
+        row('Speed', num(L, 'marquee_speed', { min: 1, max: 60, step: 1, unit: '% of width per second' }).el),
+      );
     } else if (kind === 'text') {
       const box = textarea('item-text', L().text);
       box.setAttribute('aria-label', 'Text');
@@ -1129,9 +1161,14 @@ export function createThemeView({ store, mode = 'theme' }) {
       row('Font', fontControl('Font', T, 'font')),
       row('Weight', choice('Weight', T, 'weight', [[400, 'Regular'], [500, 'Medium'], [700, 'Bold']], { numeric: true })),
       row('Color', color('Text color', T, 'color', FG_PRESETS)),
-      row('Align', choice('Alignment', T, 'align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right']])),
+      row('Align', choice('Alignment', T, 'align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right'], ['justify', 'Justify']])),
       row('Shadow', choice('Shadow', T, 'shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']])),
       row('Line spacing', num(T, 'line_height', { min: 0.5, max: 4, step: 0.05, unit: '× text size' }).el),
+      ...(design ? [] : [
+        section('Songs'),
+        row('Lines per slide', choice('Lines per slide', T, 'max_lines', [[0, 'Follow the setting'], [1, '1 line'], [2, '2 lines'], [3, '3 lines'], [4, '4 lines'], [6, '6 lines']], { numeric: true })),
+        hint('Longer song stanzas are split into slides of at most this many lines. "Follow the setting" uses Settings → Display. The preview shows the first slide of the song lyrics sample.'),
+      ]),
       section('Slide change'),
       row('Transition', choice('Slide transition', T, 'transition', TRANSITIONS)),
       row('Speed', choice('Transition speed', T, 'transition_ms', [[150, 'Fast'], [250, 'Normal'], [500, 'Slow'], [800, 'Very slow']], { numeric: true })),
@@ -1238,7 +1275,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     const layer = blankLayer(nextId(), kind, { ...START[kind], ...extra });
     const sel = find(selected);
     const group = sel ? (sel.layer.kind === 'group' ? sel.layer : sel.parent) : null;
-    if (group && TEXT_KINDS.includes(kind)) {
+    if (group && TEXT_KINDS.includes(kind) && kind !== 'marquee') { // scrolling text runs across the screen, so it is never inside a group
       if (group.children.length >= MAX_CHILDREN) { note(`A group can hold at most ${MAX_CHILDREN} layers.`, true); return; }
       layer.scale = kind === 'translit' ? 62 : kind === 'reference' ? 50 : 100;
       group.children.splice(sel.parent ? group.children.indexOf(sel.layer) + 1 : group.children.length, 0, layer);
@@ -1559,12 +1596,73 @@ export function createThemeView({ store, mode = 'theme' }) {
     $('theme-sample-slot').append(sampleSel.el);
   }
 
+  // ----- the screen shape of the preview -----
+  // Only how the editor draws the preview: nothing is saved in the theme, whose positions are percentages of any screen.
+  // It lets a theme be checked against a different screen (a portrait pillar, an LED wall, a long strip).
+  const SHAPES_KEY = 'preview-shape';
+  const SHAPE_PRESETS = [
+    ['output', 'Same as the output'], ['1.7778', '16:9 widescreen'], ['1.6', '16:10'], ['1.3333', '4:3'], ['2.3333', '21:9 ultrawide'],
+    ['0.5625', '9:16 portrait'], ['3', '3:1 wide wall'], ['6', '6:1 long strip'], ['custom', 'Custom size…'],
+  ];
+  const shape = { preset: 'output', w: 3840, h: 1080, ...getJson(SHAPES_KEY, {}) };
+  const wrap = $('theme-canvas-wrap');
+  const sizeW = input('', String(shape.w));
+  const sizeH = input('', String(shape.h));
+  const customSize = el('span', 'pane-actions');
+  for (const [box, label] of [[sizeW, 'Preview width in pixels'], [sizeH, 'Preview height in pixels']]) {
+    box.classList.add('shape-size');
+    box.inputMode = 'numeric';
+    box.setAttribute('aria-label', label);
+  }
+  customSize.append(sizeW, el('span', 'hint', '×'), sizeH);
+  const aspectOf = () => {
+    if (shape.preset === 'output') return store.get().outputAspect || 16 / 9;
+    if (shape.preset === 'custom') return Math.min(12, Math.max(1 / 12, shape.w / shape.h));
+    return Number(shape.preset);
+  };
+  function applyShape() {
+    const a = aspectOf();
+    // A tall shape is limited by the height of the window, so the whole screen stays in view.
+    wrap.style.width = a >= 1.2 ? '100%' : `min(100%, max(160px, calc(60vh * ${a})))`;
+    wrap.style.margin = a >= 1.2 ? '' : '0 auto';
+    monitor.setAspect(a);
+    canvas.refresh();
+    drawPreview();
+  }
+  const shapeSel = createSelect({
+    label: 'Screen shape of the preview',
+    onChange: (v) => {
+      shape.preset = v;
+      customSize.hidden = v !== 'custom';
+      setJson(SHAPES_KEY, shape);
+      applyShape();
+    },
+  });
+  shapeSel.setOptions(SHAPE_PRESETS.map(([value, label]) => ({ value, label })));
+  shapeSel.setValue(shape.preset);
+  customSize.hidden = shape.preset !== 'custom';
+  const readSize = () => {
+    const w = Math.round(Number(sizeW.value)), h = Math.round(Number(sizeH.value));
+    const ok = w >= 1 && h >= 1 && w <= 20000 && h <= 20000;
+    sizeW.classList.toggle('invalid', !(w >= 1 && w <= 20000));
+    sizeH.classList.toggle('invalid', !(h >= 1 && h <= 20000));
+    if (!ok) return;
+    Object.assign(shape, { w, h });
+    setJson(SHAPES_KEY, shape);
+    applyShape();
+  };
+  sizeW.addEventListener('input', readSize);
+  sizeH.addEventListener('input', readSize);
+  $('theme-sample-slot').prepend(shapeSel.el, customSize);
+  applyShape();
+
   store.subscribe((_, changed2) => {
     if (changed2.includes(listKey)) {
       themeList.setItems(rows());
       const i = rows().findIndex((t) => t.id === currentId);
       if (i >= 0) themeList.select(i, { notify: false });
     }
+    if (changed2.includes('outputAspect') && shape.preset === 'output') applyShape();
     if (changed2.includes('display') || changed2.includes('media')) {
       drawPreview();
       renderLayers();

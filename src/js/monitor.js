@@ -7,14 +7,15 @@ const VIRTUAL_WIDTH = 1920;
 // aspect: width / height of the output display.
 // options.playsVideoItems(): true while this preview should play a video item itself (when there is no output).
 // options.onVideo(state): reports that video's state, like an output window does.
-export function createMonitor(box, { playsVideoItems = () => false, onVideo = null } = {}) {
+// options.scroll: true to let scrolling text move (only the theme editor's preview does; other previews show it at rest).
+export function createMonitor(box, { playsVideoItems = () => false, onVideo = null, scroll = false } = {}) {
   const stageEl = document.createElement('div');
   stageEl.className = 'stage';
   const content = document.createElement('div');
   content.className = 'content';
   stageEl.append(content);
   box.append(stageEl);
-  const stage = createStage(stageEl, content, box, { video: false, playItems: playsVideoItems, onVideo });
+  const stage = createStage(stageEl, content, box, { video: false, playItems: playsVideoItems, onVideo, scroll });
   let aspect = 16 / 9;
 
   function layout() {

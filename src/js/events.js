@@ -281,7 +281,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     }
     if (item.kind === 'song') {
       if (item.missing) return [];
-      const song = await api.getSong(item.song_id, songOptions(store, item.song_id));
+      const song = await api.getSong(item.song_id, songOptions(store, item.song_id, item.theme_eff ?? null));
       songMeta.set(item.id, { id: song.id, key: song.key, original_key: song.original_key });
       const list = song.slides.map((s) => fromSongSlide(s, song.lang));
       return store.get().display.blankBeforeSong === 'yes' ? [blankSlide(song.lang), ...list] : list;

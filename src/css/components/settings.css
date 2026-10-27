@@ -50,7 +50,11 @@
 .cp-hue .cp-thumb { top: 50%; }
 .cp-area:focus-visible, .cp-hue:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .cp-row { display: flex; align-items: center; gap: 8px; }
-.cp-preview { width: 28px; height: 22px; border: 1px solid var(--border); border-radius: 3px; }
+.cp-preview { width: 28px; height: 22px; border: 1px solid var(--border); border-radius: 3px; background: linear-gradient(var(--color), var(--color)), repeating-conic-gradient(#999 0 25%, #ddd 0 50%) 0 0 / 10px 10px; }
+.cp-alpha { position: relative; height: 14px; border-radius: 3px; touch-action: none; background: repeating-conic-gradient(#999 0 25%, #ddd 0 50%) 0 0 / 10px 10px; }
+.cp-alpha-bar { position: absolute; inset: 0; border-radius: 3px; }
+.cp-alpha .cp-thumb { top: 50%; }
+.cp-alpha:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .input.hex { width: 76px; height: 22px; font-family: var(--font-ui); }
 
 /* Settings dialog: sections as tabs, with a page height that does not jump between them. */

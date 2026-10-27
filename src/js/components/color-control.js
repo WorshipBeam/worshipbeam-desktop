@@ -4,7 +4,7 @@ export const BG_PRESETS = [['#000000', 'Black'], ['#0b1d3a', 'Navy'], ['#0f2a1a'
 import { openColorPicker } from './color-picker.js';
 
 // Color picker made of preset swatches and a button that opens the full picker, which has the hex field (no native color input).
-export function colorControl(presets, label, get, set) {
+export function colorControl(presets, label, get, set, { alpha = false } = {}) {
   const wrap = document.createElement('div');
   wrap.className = 'color-control';
   const swatches = presets.map(([hex, name]) => {
@@ -23,7 +23,7 @@ export function colorControl(presets, label, get, set) {
   custom.title = 'Pick any color';
   custom.setAttribute('aria-label', `${label}: pick any color`);
   custom.setAttribute('aria-haspopup', 'dialog');
-  custom.addEventListener('click', () => openColorPicker(custom, get(), label, (hex) => set(hex)));
+  custom.addEventListener('click', () => openColorPicker(custom, get(), label, (hex) => set(hex), { alpha }));
   wrap.append(...swatches.map(([, b]) => b), custom);
   return {
     el: wrap,
@@ -31,7 +31,7 @@ export function colorControl(presets, label, get, set) {
       const v = get();
       for (const [hex, b] of swatches) b.setAttribute('aria-pressed', String(hex === v));
       // A color that is not a preset shows on the picker button itself, so the current color is always visible.
-      const own = /^#[0-9a-f]{6}$/i.test(v ?? '') && !swatches.some(([hex]) => hex === v);
+      const own = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(v ?? '') && !swatches.some(([hex]) => hex === v);
       // The picker button keeps its rainbow ring, so it never looks like a preset; its middle shows the chosen color.
       custom.classList.toggle('has-color', own);
       if (own) custom.style.setProperty('--own', v); else custom.style.removeProperty('--own');

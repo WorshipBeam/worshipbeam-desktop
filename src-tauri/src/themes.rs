@@ -12,6 +12,13 @@ fn hex(c: &str) -> Option<String> {
     (c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit())).then_some(c)
 }
 
+/// Like `hex`, and also `#rrggbbaa` with an opacity. Only for the colors the color picker offers an opacity for
+/// (fills, gradients and line bars); a text color or outline stays opaque.
+fn hex_alpha(c: &str) -> Option<String> {
+    let c = c.trim().to_lowercase();
+    if c.len() == 9 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit()) { Some(c) } else { hex(&c) }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Area {
@@ -28,7 +35,7 @@ impl Default for Area {
 }
 
 
-const KINDS: &[&str] = &["group", "lyrics", "translit", "reference", "title", "next", "key", "clock", "timer", "text", "image", "shape"];
+const KINDS: &[&str] = &["group", "lyrics", "translit", "reference", "title", "next", "key", "clock", "timer", "text", "image", "shape", "marquee"];
 /// What may sit inside a group. Text flows inside it; a shape or picture fills the whole group, like a box. Layers
 /// are stacked like the screen's: the first in the list is in front, so a box last in the list is behind the text.
 const GROUPABLE: &[&str] = &["lyrics", "translit", "reference", "title", "next", "key", "clock", "timer", "text", "shape", "image"];
@@ -83,6 +90,11 @@ pub struct Layer {
     pub line_radius: i64,
     /// "full": as wide as the layer. "text": as wide as the line.
     pub line_fit: String,
+    /// "solid" (just `line_bg`) or "gradient" (from `line_bg` to `line_bg2`).
+    pub line_fill: String,
+    pub line_bg2: String,
+    /// Bar gradient direction in degrees (0 is upward, 90 to the right, 180 downward).
+    pub line_angle: i64,
     /// "auto": as large as fits the layer. "fixed": the size below. (Groups and layers outside groups.)
     pub size_mode: String,
     /// Fixed text size, as a percentage of the screen height (8 is about 86 px on a 1080-pixel screen).
@@ -136,6 +148,13 @@ pub struct Layer {
     pub gap: f64,
     /// In a row group, the share of the width this layer gets relative to the others.
     pub grow: i64,
+    // Marquee: text that scrolls across the layer.
+    /// "left" or "right": the way the text moves.
+    pub marquee_dir: String,
+    /// How far the text moves each second, as a percentage of the layer's width.
+    pub marquee_speed: i64,
+    /// "text" (the layer's own words) or "lyrics" (the current slide's lines).
+    pub marquee_from: String,
     pub children: Vec<Layer>,
 }
 
@@ -170,6 +189,9 @@ impl Default for Layer {
             line_gap: 0.8,
             line_radius: 0,
             line_fit: "full".into(),
+            line_fill: "solid".into(),
+            line_bg2: "#000000".into(),
+            line_angle: 90,
             size_mode: "fixed".into(),
             size: 6.0,
             shrink: true,
@@ -198,6 +220,9 @@ impl Default for Layer {
             direction: "column".into(),
             gap: 1.0,
             grow: 1,
+            marquee_dir: "left".into(),
+            marquee_speed: 8,
+            marquee_from: "text".into(),
             children: Vec::new(),
         }
     }
@@ -250,12 +275,14 @@ pub struct Theme {
     pub font: String,
     pub weight: i64,
     pub color: String,
-    /// "left", "center" or "right".
+    /// "left", "center", "right" or "justify".
     pub align: String,
     /// "none", "soft" or "strong".
     pub shadow: String,
     /// Space between lines, as a multiple of the text size.
     pub line_height: f64,
+    /// Song stanzas longer than this are split into slides of at most this many lines. 0 follows the Lines per slide setting.
+    pub max_lines: i64,
     /// How a new slide appears: "none", "fade", "slide", "slideleft", "slideright" or "zoom".
     pub transition: String,
     /// How long the slide transition takes, in milliseconds.
@@ -275,6 +302,7 @@ impl Default for Theme {
             align: "center".into(),
             shadow: "soft".into(),
             line_height: 1.5,
+            max_lines: 0,
             transition: "fade".into(),
             transition_ms: 250,
             background: Background::default(),
@@ -295,24 +323,24 @@ fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 32 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
-/// How much of a layer (percent of the screen) must stay on the screen.
-const OFF_SCREEN_KEEP: f64 = 2.0;
-
 fn check_area(a: &Area, what: &str) -> Result<(), String> {
     within(a.x, -100.0, 100.0, &format!("{what}: left"))?;
     within(a.y, -100.0, 100.0, &format!("{what}: top"))?;
     within(a.w, 0.5, 100.0, &format!("{what}: width"))?;
     within(a.h, 0.5, 100.0, &format!("{what}: height"))?;
-    // A layer may stick out past the screen's edge, but part of it stays on the screen so it can still be reached.
-    if a.x + a.w < OFF_SCREEN_KEEP || a.y + a.h < OFF_SCREEN_KEEP || a.x > 100.0 - OFF_SCREEN_KEEP || a.y > 100.0 - OFF_SCREEN_KEEP {
-        return Err(format!("{what} must keep a little of itself on the screen."));
-    }
     Ok(())
 }
 
 fn optional_hex(c: Option<String>, what: &str) -> Result<Option<String>, String> {
     match c.filter(|c| !c.trim().is_empty()) {
         Some(c) => hex(&c).map(Some).ok_or_else(|| format!("Choose a valid {what} color.")),
+        None => Ok(None),
+    }
+}
+
+fn optional_hex_alpha(c: Option<String>, what: &str) -> Result<Option<String>, String> {
+    match c.filter(|c| !c.trim().is_empty()) {
+        Some(c) => hex_alpha(&c).map(Some).ok_or_else(|| format!("Choose a valid {what} color.")),
         None => Ok(None),
     }
 }
@@ -334,7 +362,7 @@ fn check_style(font: Option<&str>, weight: Option<i64>, align: Option<&str>, val
         }
     }
     if let Some(a) = align {
-        one_of(a, &["left", "center", "right"], "alignment")?;
+        one_of(a, &["left", "center", "right", "justify"], "alignment")?;
     }
     if let Some(v) = valign {
         one_of(v, &["top", "middle", "bottom"], "vertical position")?;
@@ -372,17 +400,20 @@ impl Layer {
         within(self.letter_spacing, -0.5, 2.0, "Letter spacing")?;
         self.outline_color = optional_hex(self.outline_color.take(), "outline")?;
         within(self.outline_width, 0.0, 20.0, "Outline thickness")?;
-        self.line_bg = optional_hex(self.line_bg.take(), "line background")?;
+        self.line_bg = optional_hex_alpha(self.line_bg.take(), "line background")?;
         within(self.line_pad, 0.0, 10.0, "Line padding")?;
         within(self.line_gap, 0.0, 10.0, "Line gap")?;
         within(self.line_radius as f64, 0.0, 200.0, "Line corner radius")?;
         one_of(&self.line_fit, &["full", "text"], "line width")?;
+        one_of(&self.line_fill, &["solid", "gradient"], "bar fill")?;
+        self.line_bg2 = hex_alpha(&self.line_bg2).ok_or("Choose a valid line background color.")?;
+        within(self.line_angle as f64, 0.0, 360.0, "Bar gradient angle")?;
         one_of(&self.size_mode, &["auto", "fixed"], "size option")?;
         within(self.size, 1.0, 40.0, "Text size")?;
         within(self.scale as f64, 20.0, 200.0, "Text size")?;
         one_of(&self.fill_mode, &["none", "solid", "gradient"], "fill")?;
-        self.fill = hex(&self.fill).ok_or("Choose a valid fill color.")?;
-        self.fill2 = hex(&self.fill2).ok_or("Choose a valid fill color.")?;
+        self.fill = hex_alpha(&self.fill).ok_or("Choose a valid fill color.")?;
+        self.fill2 = hex_alpha(&self.fill2).ok_or("Choose a valid fill color.")?;
         within(self.angle as f64, 0.0, 360.0, "Gradient angle")?;
         within(self.fill_opacity as f64, 0.0, 100.0, "Fill opacity")?;
         within(self.radius as f64, 0.0, 200.0, "Corner radius")?;
@@ -404,6 +435,9 @@ impl Layer {
         one_of(&self.direction, &["column", "row"], "direction")?;
         within(self.gap, 0.0, 10.0, "Gap")?;
         within(self.grow as f64, 1.0, 10.0, "Width share")?;
+        one_of(&self.marquee_dir, &["left", "right"], "scroll direction")?;
+        within(self.marquee_speed as f64, 1.0, 60.0, "Scroll speed")?;
+        one_of(&self.marquee_from, &["text", "lyrics"], "scroll text source")?;
         if !self.children.is_empty() {
             if self.kind != "group" || in_group {
                 return Err("Only a group can hold layers.".into());
@@ -436,6 +470,7 @@ impl Theme {
         check_style(Some(&self.font), Some(self.weight), Some(&self.align), None, Some(&self.shadow))?;
         self.color = hex(&self.color).ok_or("Choose a valid text color.")?;
         within(self.line_height, 0.5, 4.0, "Line spacing")?;
+        within(self.max_lines as f64, 0.0, 12.0, "Lines per slide")?;
         one_of(&self.transition, &["none", "fade", "slide", "slideleft", "slideright", "zoom"], "transition")?;
         within(self.transition_ms as f64, 0.0, 3000.0, "Transition speed")?;
         self.background.validate()?;
@@ -743,7 +778,7 @@ mod tests {
         let ok = Theme { color: "#FFE066".into(), ..Theme::default() }.validate().unwrap();
         assert_eq!(ok.color, "#ffe066");
         assert_eq!(err(Theme { color: "white".into(), ..Theme::default() }), "Choose a valid text color.");
-        assert_eq!(err(Theme { align: "justify".into(), ..Theme::default() }), "Unknown alignment.");
+        assert_eq!(err(Theme { align: "diagonal".into(), ..Theme::default() }), "Unknown alignment.");
         assert_eq!(err(Theme { weight: 600, ..Theme::default() }), "Unknown font weight.");
         // A font is "sans" or the name of an installed font.
         assert!(Theme { font: "Chilanka".into(), ..Theme::default() }.validate().is_ok());
@@ -782,10 +817,14 @@ mod tests {
         assert_eq!(one(layer("", "shape")), "Invalid layer id.");
         assert_eq!(one(layer("a b", "shape")), "Invalid layer id.");
         assert_eq!(one(layer("a", "video")), "Unknown layer type.");
-        assert_eq!(one(Layer { x: 99.0, w: 30.0, ..layer("a", "shape") }), "A layer must keep a little of itself on the screen.");
-        assert_eq!(one(Layer { x: -30.0, w: 20.0, ..layer("a", "shape") }), "A layer must keep a little of itself on the screen.");
+        assert!(theme_with(vec![Layer { x: 99.0, w: 30.0, ..layer("a", "shape") }]).validate().is_ok(), "a layer may stick out past the edge");
+        assert!(theme_with(vec![Layer { x: -60.0, w: 20.0, ..layer("a", "shape") }]).validate().is_ok(), "a layer may be fully off the screen");
+        assert!(theme_with(vec![Layer { fill: "#FF000080".into(), line_bg: Some("#00000000".into()), ..layer("a", "shape") }]).validate().is_ok(), "colors may carry an opacity");
+        assert_eq!(one(Layer { color: Some("#ffffff00".into()), ..layer("a", "text") }), "Choose a valid text color.");
+        assert_eq!(one(Layer { outline_color: Some("#ffffff80".into()), ..layer("a", "text") }), "Choose a valid outline color.");
+        assert_eq!(one(Layer { marquee_speed: 0, ..layer("a", "marquee") }), "Scroll speed must be between 1 and 60.");
         assert_eq!(one(Layer { y: 120.0, ..layer("a", "shape") }), "A layer: top must be between -100 and 100.");
-        // Sticking out past an edge is fine while part of the layer stays on the screen.
+        // A layer may stick out past an edge.
         assert!(theme_with(vec![Layer { x: 90.0, w: 30.0, y: -10.0, ..layer("a", "shape") }]).validate().is_ok());
         assert_eq!(one(Layer { opacity: 150, ..layer("a", "shape") }), "Opacity must be between 0 and 100.");
         assert_eq!(one(Layer { shape: "star".into(), ..layer("a", "shape") }), "Unknown shape.");

@@ -33,10 +33,10 @@ export const languageStylesKey = () => JSON.stringify(languageStyles);
 
 // Used when no theme is given (matches the "Default" theme).
 // A complete layer with the same defaults as the backend's.
-export const blankLayer = (id, kind, extra = {}) => ({ id, name: '', kind, visible: true, locked: false, x: 10, y: 10, w: 20, h: 20, opacity: 100, rotation: 0, font: null, weight: null, color: null, align: null, valign: null, shadow: null, line_height: null, text_case: 'none', letter_spacing: 0, space_all_scripts: false, outline_color: null, outline_width: 2, line_bg: null, line_pad: 1, line_gap: 0.8, line_radius: 0, line_fit: 'full', size_mode: 'fixed', size: 6, shrink: true, scale: 100, fill_mode: 'solid', fill: '#1c6dd0', fill2: '#0b1d3a', angle: 180, fill_opacity: 100, radius: 0, border_color: null, border_width: 0, border_style: 'solid', box_shadow: 'none', pad: 0, text: '', layout: 'row', hide_when_empty: true, shape: 'rectangle', media_id: null, fit: 'contain', clock_format: '24h', show_seconds: false, source: 'item', next_lines: 'full', direction: 'column', gap: 1, grow: 1, children: [], ...extra });
+export const blankLayer = (id, kind, extra = {}) => ({ id, name: '', kind, visible: true, locked: false, x: 10, y: 10, w: 20, h: 20, opacity: 100, rotation: 0, font: null, weight: null, color: null, align: null, valign: null, shadow: null, line_height: null, text_case: 'none', letter_spacing: 0, space_all_scripts: false, outline_color: null, outline_width: 2, line_bg: null, line_pad: 1, line_gap: 0.8, line_radius: 0, line_fit: 'full', line_fill: 'solid', line_bg2: '#000000', line_angle: 90, size_mode: 'fixed', size: 6, shrink: true, scale: 100, fill_mode: 'solid', fill: '#1c6dd0', fill2: '#0b1d3a', angle: 180, fill_opacity: 100, radius: 0, border_color: null, border_width: 0, border_style: 'solid', box_shadow: 'none', pad: 0, text: '', layout: 'row', hide_when_empty: true, shape: 'rectangle', media_id: null, fit: 'contain', clock_format: '24h', show_seconds: false, source: 'item', next_lines: 'full', direction: 'column', gap: 1, grow: 1, marquee_dir: 'left', marquee_speed: 8, marquee_from: 'text', children: [], ...extra });
 const plain = (id, kind, extra) => blankLayer(id, kind, { fill_mode: 'none', size_mode: 'auto', ...extra });
 export const FALLBACK_THEME = {
-  font: 'sans', weight: 500, color: '#ffffff', align: 'center', shadow: 'soft', line_height: 1.5,
+  font: 'sans', weight: 500, color: '#ffffff', align: 'center', shadow: 'soft', line_height: 1.5, max_lines: 0,
   transition: 'fade', transition_ms: 250,
   background: { mode: 'inherit', color: '#000000', color2: '#16427a', angle: 180, media_id: null, fit: 'cover', dim: 0 },
   layers: [plain('g1', 'group', { name: 'Text', x: 5, y: 4, w: 90, h: 92, children: [plain('t1', 'lyrics'), plain('t2', 'translit', { scale: 62, opacity: 80 }), plain('t3', 'reference', { scale: 50, opacity: 85 })] })],
@@ -56,9 +56,15 @@ const SHADOWS = {
   strong: '0 0.05em 0.1em rgba(0, 0, 0, 0.9), 0 0 0.3em rgba(0, 0, 0, 0.7)',
 };
 
+// Colors are '#rrggbb' or '#rrggbbaa' (the last two digits are the color's own opacity).
+function colorParts(hex) {
+  const n = parseInt(hex.slice(1, 7), 16);
+  return { r: n >> 16, g: (n >> 8) & 255, b: n & 255, a: hex.length === 9 ? parseInt(hex.slice(7), 16) / 255 : 1 };
+}
+
 function rgba(hex, opacity) {
-  const n = parseInt(hex.slice(1), 16);
-  return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${opacity / 100})`;
+  const { r, g, b, a } = colorParts(hex);
+  return `rgba(${r}, ${g}, ${b}, ${Math.round(a * opacity * 10) / 1000})`;
 }
 
 function applyThemeStyle(el, t) {
@@ -97,7 +103,10 @@ const FRAMES = {
 
 function playTransition(el, name, ms = 250) {
   const frames = FRAMES[name];
-  if (frames) el.animate(frames, { duration: ms, easing: 'ease-out' });
+  if (!frames) return;
+  // The layer's own opacity is where the fade ends, so a half-see-through layer does not flash to full first.
+  const own = el.style.opacity === '' ? 1 : Number(el.style.opacity);
+  el.animate(frames.map((f) => (f.opacity === undefined ? f : { ...f, opacity: f.opacity * own })), { duration: ms, easing: 'ease-out' });
 }
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -143,8 +152,9 @@ const ticks = (w) => w.type === 'clock' || w.mode === 'until' || w.running;
 //   backdrop: element behind the stage (shows pure black for "black screen")
 // state: { columns: [{ lines, ref }], black, display }
 // options.video: false for small previews, which show a video's still frame instead of playing it.
+// options.scroll: false for previews, which show scrolling text at rest instead of moving.
 // options.playItems(): lets such a preview play a video item (not a looping background) while it returns true.
-export function createStage(stage, content, backdrop, { video = true, camera = false, onVideo = null, playItems = () => false } = {}) {
+export function createStage(stage, content, backdrop, { video = true, camera = false, onVideo = null, playItems = () => false, scroll = true } = {}) {
   let current = null;
   let lastSignature = '';
   const visible = (s) => !s.black && (!!s.widget || s.columns.length > 0);
@@ -295,7 +305,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
   let liveTicks = [];
   let liveTicker = null;
   let gradientCount = 0;
-  const TEXT_KINDS = ['lyrics', 'translit', 'reference', 'title', 'next', 'key', 'clock', 'timer', 'text'];
+  const TEXT_KINDS = ['lyrics', 'translit', 'reference', 'title', 'next', 'key', 'clock', 'timer', 'text', 'marquee'];
   const ANIMATED = ['lyrics', 'translit', 'reference']; // only the text moves on a slide change, never its box
   const VALIGN = { top: '0 0 auto 0', middle: 'auto 0', bottom: 'auto 0 0 0' };
   const px = (v) => `${v}px`;
@@ -368,20 +378,102 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     }
   }
 
-  // A bar behind each line of lyrics or transliteration, with space between the bars.
+  // A bar behind each line of lyrics or transliteration, with space between the bars. A bar belongs to a line as it
+  // is drawn on the screen: a lyric line that wraps gets one bar for each part, so the bars always follow the text.
+  // Here the lines only get their bar settings; `resplit` cuts them into bars once the width and text size are known.
   function applyBars(text, l, k, H) {
-    const edge = { left: 'flex-start', center: 'center', right: 'flex-end' }[l.align ?? current?.theme?.align ?? 'center'];
+    const edge = { left: 'flex-start', center: 'center', right: 'flex-end', justify: 'flex-start' }[l.align ?? current?.theme?.align ?? 'center'];
+    const bars = {
+      paint: l.line_fill === 'gradient' ? `linear-gradient(${l.line_angle}deg, ${l.line_bg}, ${l.line_bg2})` : l.line_bg,
+      pad: px((H * l.line_pad) / 100),
+      gap: px((H * l.line_gap) / 100),
+      radius: l.line_radius ? px(l.line_radius * k) : '0',
+      fit: l.line_fit,
+      edge,
+      justify: (l.align ?? current?.theme?.align) === 'justify',
+    };
     for (const box of text.classList.contains('layer-text') && text.querySelector('.layer-col') ? text.querySelectorAll('.layer-col') : [text]) {
       box.style.display = 'flex';
       box.style.flexDirection = 'column';
-      box.style.gap = px((H * l.line_gap) / 100);
+      box.style.gap = bars.gap;
       for (const line of box.children) {
-        line.style.background = l.line_bg;
-        line.style.padding = px((H * l.line_pad) / 100);
-        line.style.borderRadius = l.line_radius ? px(l.line_radius * k) : '0';
-        if (l.line_fit === 'text') { line.style.width = 'fit-content'; line.style.alignSelf = edge; }
+        line.classList.add('bar-line');
+        line._bars = bars;
+        line.dataset.full = line.textContent;
+        line.style.display = 'flex';
+        line.style.flexDirection = 'column';
+        line.style.gap = bars.gap;
       }
     }
+  }
+
+  // Cuts each bar line under `root` into the lines the text wraps into, and gives each its own bar. The words are
+  // measured in place (a word is whatever Intl.Segmenter says, so a conjunct is never split), and the measuring is
+  // done again whenever the text size changes, because the line breaks move with it.
+  const wordCutters = new Map();
+  const cutter = (lang, granularity) => {
+    const key = `${lang}|${granularity}`;
+    if (!wordCutters.has(key)) {
+      let seg;
+      try { seg = new Intl.Segmenter(lang, { granularity }); } catch { seg = new Intl.Segmenter(undefined, { granularity }); } // an unknown language tag
+      wordCutters.set(key, seg);
+    }
+    return wordCutters.get(key);
+  };
+  const spanOf = (text) => {
+    const w = document.createElement('span');
+    w.textContent = text;
+    return w;
+  };
+  function resplit(root) {
+    const lines = [...root.querySelectorAll('.bar-line')].filter((line) => line.dataset.full.trim());
+    if (!lines.length) return;
+    // Two passes, so the page is laid out once for all the lines rather than once for each: first every line gets
+    // its words, then the words are measured.
+    const probes = lines.map((line) => {
+      const b = line._bars;
+      const lang = line.lang || undefined;
+      const probe = document.createElement('div');
+      probe.style.paddingInline = b.pad; // the same width the bars will have, so the breaks match
+      probe.style.overflowWrap = 'anywhere'; // a word wider than the layer still breaks (see below)
+      const words = [...cutter(lang, 'word').segment(line.dataset.full)].map((seg) => spanOf(seg.segment));
+      probe.append(...words);
+      line.replaceChildren(probe);
+      return { line, b, lang, probe, words };
+    });
+    for (const p of probes) {
+      // A word wider than the layer is cut between its letters (whole grapheme clusters, so a conjunct stays whole).
+      const room = p.probe.clientWidth - 2 * parseFloat(p.b.pad);
+      p.words = p.words.flatMap((w) => {
+        if (w.offsetWidth <= room) return [w];
+        const pieces = [...cutter(p.lang, 'grapheme').segment(w.textContent)].map((seg) => spanOf(seg.segment));
+        w.replaceWith(...pieces);
+        return pieces;
+      });
+    }
+    const cut = probes.map((p) => {
+      const rows = [''];
+      let top = null;
+      for (const w of p.words) {
+        if (w.textContent.trim() && (top === null || Math.abs(w.offsetTop - top) > 1)) {
+          if (top !== null) rows.push('');
+          top = w.offsetTop;
+        }
+        rows[rows.length - 1] += w.textContent;
+      }
+      return rows;
+    });
+    probes.forEach(({ line, b }, n) => {
+      const rows = cut[n];
+      line.replaceChildren(...rows.map((t, i) => {
+        const part = document.createElement('div');
+        part.textContent = t.trim();
+        part.style.cssText = `white-space: nowrap; background: ${b.paint}; padding: ${b.pad}; border-radius: ${b.radius};`;
+        if (b.fit === 'text') { part.style.width = 'fit-content'; part.style.alignSelf = b.edge; }
+        else if (b.justify && i < rows.length - 1) part.style.textAlignLast = 'justify';
+        return part;
+      }));
+    });
   }
 
   // {event} and {date} in a text layer become the event's name and date (an event's date as a long date, such as
@@ -430,6 +522,23 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     if (l.kind === 'text') {
       text.textContent = fillPlaceholders(l.text);
       return l.text !== '';
+    }
+    if (l.kind === 'marquee') {
+      const words = l.marquee_from === 'lyrics'
+        ? cols.slice(0, 3).flatMap((c) => c.lines.filter((x) => !x.tl).map((x) => x.text)).join('   •   ')
+        : fillPlaceholders(l.text);
+      if (!words) return false;
+      // One copy of the words; drawLayers repeats it to fill the layer once the size is known.
+      const track = document.createElement('div');
+      track.className = 'marquee-track';
+      const unit = document.createElement('span');
+      unit.className = 'marquee-unit';
+      unit.textContent = words;
+      const lang = cols.flatMap((c) => c.lines).find((x) => !x.tl)?.lang;
+      if (l.marquee_from === 'lyrics' && lang) unit.lang = lang;
+      track.append(unit);
+      text.append(track);
+      return true;
     }
     if (l.kind === 'title') {
       text.textContent = (l.source === 'event' ? info.eventName : info.title) ?? '';
@@ -564,13 +673,14 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       node.style.overflow = 'visible';
       node.style.display = 'block';
       const defs = svgEl('defs', {});
-      let paint = l.fill_mode === 'none' ? 'none' : l.fill;
-      let paintOpacity = l.fill_opacity / 100;
+      let paint = l.fill_mode === 'none' ? 'none' : l.fill.slice(0, 7);
+      let paintOpacity = (l.fill_opacity / 100) * (l.fill_mode === 'solid' ? colorParts(l.fill).a : 1);
       if (l.fill_mode === 'gradient') {
         const dx = Math.sin((l.angle * Math.PI) / 180);
         const dy = -Math.cos((l.angle * Math.PI) / 180);
         const grad = svgEl('linearGradient', { id: gid, gradientUnits: 'userSpaceOnUse', x1: 50 - 50 * dx, y1: 50 - 50 * dy, x2: 50 + 50 * dx, y2: 50 + 50 * dy });
-        grad.append(svgEl('stop', { offset: '0', 'stop-color': l.fill, 'stop-opacity': paintOpacity }), svgEl('stop', { offset: '1', 'stop-color': l.fill2, 'stop-opacity': paintOpacity }));
+        const stop = (offset, c) => svgEl('stop', { offset, 'stop-color': c.slice(0, 7), 'stop-opacity': colorParts(c).a * paintOpacity });
+        grad.append(stop('0', l.fill), stop('1', l.fill2));
         defs.append(grad);
         paint = `url(#${gid})`;
         paintOpacity = 1;
@@ -649,14 +759,15 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
   function fitLayer(node, l, H) {
     const fixed = l.size_mode === 'fixed';
     const cap = fixed ? (H * l.size) / 100 : Infinity;
-    node.style.fontSize = px(cap === Infinity ? 16 : cap);
+    const setSize = (size) => { node.style.fontSize = px(size); resplit(node); }; // the bars follow the line breaks
+    setSize(cap === Infinity ? 16 : cap);
     if (fixed && !l.shrink) return;
     const over = () => node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth
       || [...node.children].some((c) => c.scrollHeight > c.clientHeight || c.scrollWidth > c.clientWidth);
     if (fixed && !over()) return; // the usual case: the text fits at its size, so one measurement is enough
     const cs = getComputedStyle(node);
     const availH = node.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-    fitHints.set(l.id, bisect((size) => { node.style.fontSize = px(size); }, over, availH, cap, fixed ? 8 : 16, fitHints.get(l.id) ?? 0));
+    fitHints.set(l.id, bisect(setSize, over, availH, cap, fixed ? 8 : 16, fitHints.get(l.id) ?? 0));
   }
 
   // Draws every layer of the theme for the current content. Pictures are reused; text is rebuilt (cheap).
@@ -697,8 +808,30 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     layerHost.replaceChildren(...nodes);
     fitted.clear();
     for (const { node, l } of fits) {
-      fitLayer(node, l, H);
+      fitLayer(node, l.kind === 'marquee' ? { ...l, size_mode: 'fixed', shrink: false } : l, H); // one line that scrolls, so it never shrinks
       fitted.set(l.id, parseFloat(node.style.fontSize) / H);
+    }
+    startMarquees(fits.filter(({ l }) => l.kind === 'marquee'), W);
+  }
+
+  // Scrolling text: the words are repeated until they cover the layer, then the whole row slides by one repeat,
+  // forever, so the end joins the start. Only a transform moves. The phase comes from one clock, so a redraw
+  // (a new slide) does not make the text jump back to the start.
+  const marqueeStart = performance.now();
+  function startMarquees(list, W) {
+    if (!scroll) return; // the control window's previews show scrolling text at rest: a moving preview costs memory and CPU
+    for (const { node, l } of list) {
+      const track = node.querySelector('.marquee-track');
+      const unit = track?.firstElementChild;
+      const one = unit?.offsetWidth; // layout pixels: a preview's stage is scaled down, which would change a measured box
+      if (!one) continue;
+      const copies = Math.max(1, Math.ceil(node.clientWidth / one));
+      for (let i = 1; i < copies * 2; i++) track.append(unit.cloneNode(true));
+      const period = one * copies;
+      const ms = (period / ((W * l.marquee_speed) / 100)) * 1000;
+      const left = l.marquee_dir !== 'right';
+      const anim = track.animate([{ transform: left ? 'translateX(0)' : `translateX(${-period}px)` }, { transform: left ? `translateX(${-period}px)` : 'translateX(0)' }], { duration: ms, iterations: Infinity, easing: 'linear' });
+      anim.currentTime = (performance.now() - marqueeStart) % ms;
     }
   }
 
@@ -757,7 +890,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     update();
   }
 
-  return {
+  const stageApi = {
     render(state, { animate = false } = {}) {
       current = state;
       stopTicking();
@@ -838,4 +971,11 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       scheduleLive(current.black);
     },
   };
+  // A font that finishes loading changes the width of the words, so scrolling text (whose loop is measured) is drawn again.
+  if (scroll) {
+    document.fonts?.addEventListener('loadingdone', () => {
+      if (current && (theme.layers ?? []).some((l) => l.kind === 'marquee')) { lastLayerKey = null; stageApi.render(current, { animate: false }); }
+    });
+  }
+  return stageApi;
 }

@@ -240,7 +240,8 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .canvas-bleed + .form-hint { margin: 0 22px; }
 .canvas-overlay { position: absolute; inset: 0; z-index: 5; touch-action: none; user-select: none; -webkit-user-select: none; }
 .canvas-overlay:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 3px; }
-.canvas-item { position: absolute; box-sizing: border-box; outline: 1px dashed rgba(255, 255, 255, 0.35); }
+.canvas-item { position: absolute; box-sizing: border-box; }
+.canvas-overlay.has-selection .canvas-item { outline: 1px dashed rgba(255, 255, 255, 0.35); }
 .canvas-text-edit { position: absolute; inset: 0; z-index: 3; box-sizing: border-box; display: flex; overflow: visible; cursor: text; }
 .canvas-text-input { flex: 1; min-width: 0; outline: 0; white-space: pre-wrap; overflow-wrap: anywhere; caret-color: currentColor; user-select: text; cursor: text; }
 .canvas-marquee { position: absolute; pointer-events: none; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
@@ -391,3 +392,4 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .card-label .key { margin-left: auto; padding: 0 5px; color: var(--text-dim); font-size: 10px; border: 1px solid var(--border); border-radius: 3px; }
 .listbox:focus .row.slide-card[aria-selected="true"] .card-label .num { color: inherit; }
 .listbox:focus .row.slide-card[aria-selected="true"] .card-label .key { color: inherit; border-color: rgba(255, 255, 255, 0.4); }
+.shape-size { width: 58px; text-align: right; }

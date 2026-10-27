@@ -318,7 +318,11 @@ function refreshLiveMarks() {
   }
 }
 
-let shownMaxLines = store.get().display.maxLines;
+// What decides how songs are split into slides: the setting, and each theme's own lines per slide.
+function linesSignature(s) {
+  return JSON.stringify([s.display.maxLines, s.display.themeId, (s.themeList ?? []).map((t) => [t.id, t.theme.max_lines])]);
+}
+let shownMaxLines = linesSignature(store.get());
 let shownTranslit = store.get().display.translit;
 let shownFonts = JSON.stringify(store.get().display.langFonts);
 setLanguageStyles(store.get().display.langFonts);
@@ -358,8 +362,11 @@ store.subscribe((s, changed) => {
       window.dispatchEvent(new Event('language-fonts'));
     }
     if (s.display.translit !== shownTranslit) rerenderSlides();
-    if (s.display.maxLines !== shownMaxLines) {
-      shownMaxLines = s.display.maxLines;
+  }
+  if (changed.includes('display') || changed.includes('themeList')) {
+    const lines = linesSignature(s);
+    if (lines !== shownMaxLines) {
+      shownMaxLines = lines;
       if (s.song) loadSong(s.song.id); // long stanzas are split (or joined) differently now
       eventsView.refreshSlides();
     }

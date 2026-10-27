@@ -1,3 +1,4 @@
+import { designOf } from './theme.js';
 import { getJson, setJson } from './prefs.js';
 
 // The key change chosen for each song (semitones, -5 to +6), kept with the other preferences.
@@ -17,5 +18,13 @@ export function setTranspose(songId, semitones) {
   return value;
 }
 
-// How a song is loaded for showing: lines per slide from the display settings, and its key change.
-export const songOptions = (store, songId) => ({ maxLines: store.get().display.maxLines, transpose: getTranspose(songId) });
+// How a song is loaded for showing: lines per slide (the theme's choice, else the display setting), and its key change.
+// `themeId` is the theme the song is shown with (null: the default theme).
+export const songOptions = (store, songId, themeId = null) => ({ maxLines: linesPerSlide(store, themeId), transpose: getTranspose(songId) });
+
+// A designed slide has no line limit. Only the number is read, so the theme is not copied.
+export function linesPerSlide(store, themeId = null) {
+  const { themes, themeList, display } = store.get();
+  const theme = designOf(themeId, store) ? null : (themes[themeId] ?? themes[display.themeId] ?? themeList?.[0])?.theme;
+  return theme?.max_lines || display.maxLines;
+}

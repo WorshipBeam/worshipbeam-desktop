@@ -27,10 +27,10 @@ export function watchSlideView(store) {
 // Songs, Bible verses and text slides have a card; pictures, videos, audio and clocks keep their own row.
 export const cardable = (slide) => slide.blank || slide.design || !slide.audio && !slide.media && !slide.summary && !slide.widget && slide.columns?.length > 0;
 
-// The theme without clocks and timers (they tick, a preview should not), and without its own background unless asked.
+// The theme without clocks, timers and scrolling text (they move, a preview should not), and without its own background unless asked.
 function previewTheme(theme, withBackground) {
   const keep = (layers) => layers
-    .filter((l) => l.kind !== 'clock' && l.kind !== 'timer')
+    .filter((l) => l.kind !== 'clock' && l.kind !== 'timer' && l.kind !== 'marquee')
     .map((l) => (l.children?.length ? { ...l, children: keep(l.children) } : l));
   const background = withBackground || !theme.background ? theme.background : { ...theme.background, mode: 'inherit' };
   return { ...theme, background, layers: keep(theme.layers ?? []) };
