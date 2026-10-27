@@ -3,6 +3,7 @@ import { buildColumn, modeFor, hiddenMarks } from './columns.js';
 import { resolveTheme } from './theme.js';
 import { resolveBackground } from './background.js';
 import { thumbUrl } from './media.js';
+import { markStanza, partLabel, stanzaNumber } from './slide-view.js';
 
 // Slides as a grid of small previews. A card is a real stage (the same drawing code as the output) scaled down,
 // with the theme's layers, so it shows how the words will sit on the screen. The first card also has the background,
@@ -95,15 +96,19 @@ function sweepSoon() {
   });
 }
 
-// Fills a list row with a card for `slide`. ctx: { store, themeId, bg, first, title, eventName, eventDate, songKey }.
+// Fills a list row with a card for `slide`. ctx: { store, themeId, bg, first, title, eventName, eventDate, songKey, mark }
+// (mark: which stanza the slide belongs to, see stanzaMarks).
 export function renderSlideCard(row, slide, index, ctx) {
   row.classList.add('slide-card');
+  markStanza(row, ctx.mark, slide.tag);
   const box = document.createElement('div');
   box.className = 'card-preview';
   box.style.aspectRatio = String(ctx.store.get().outputAspect || 16 / 9);
   const label = document.createElement('div');
   label.className = 'card-label';
-  if (slide.tag) {
+  if (ctx.mark && !ctx.mark.start) {
+    label.append(partLabel(ctx.mark, slide.tag?.text));
+  } else if (slide.tag) {
     const tag = document.createElement('span');
     tag.className = `tag tag-${slide.tag.kind}`;
     tag.textContent = slide.tag.text;
@@ -111,7 +116,7 @@ export function renderSlideCard(row, slide, index, ctx) {
   } else {
     const num = document.createElement('span');
     num.className = 'num';
-    num.textContent = String(slide.verse ?? index + 1);
+    num.textContent = ctx.mark ? stanzaNumber(ctx.mark) : String(slide.verse ?? index + 1);
     label.append(num);
   }
   if (slide.key) {

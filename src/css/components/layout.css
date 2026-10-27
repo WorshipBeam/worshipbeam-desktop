@@ -57,6 +57,33 @@
 .slide .text { white-space: pre-wrap; font-size: 15px; }
 .listbox:focus .row[aria-selected="true"] .num { color: inherit; opacity: 0.8; }
 .row.slide.is-live { box-shadow: inset 2px 0 0 var(--live); }
+/* Slides of one stanza share a color: a bar down the side of a list row, a strip along the top of a card. A slide with a tag
+   takes its tag's color; the others cycle through six. The first slide of a stanza is set apart, the later parts are quiet. */
+.row.stanza { position: relative; --stanza: var(--stanza-0); }
+.row.stanza[data-hue="1"] { --stanza: var(--stanza-1); }
+.row.stanza[data-hue="2"] { --stanza: var(--stanza-2); }
+.row.stanza[data-hue="3"] { --stanza: var(--stanza-3); }
+.row.stanza[data-hue="4"] { --stanza: var(--stanza-4); }
+.row.stanza[data-hue="5"] { --stanza: var(--stanza-5); }
+.row.stanza[data-kind="verse"] { --stanza: var(--tag-verse); }
+.row.stanza[data-kind="chorus"] { --stanza: var(--tag-chorus); }
+.row.stanza[data-kind="prechorus"] { --stanza: var(--tag-prechorus); }
+.row.stanza[data-kind="bridge"] { --stanza: var(--tag-bridge); }
+.row.stanza[data-kind="tag"] { --stanza: var(--tag-tag); }
+.row.stanza[data-kind="ends"] { --stanza: var(--tag-ends); }
+.row.stanza[data-kind="custom"] { --stanza: var(--tag-custom); }
+.row.slide.stanza::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; background: var(--stanza); z-index: 1; }
+.row.slide.stanza::after { content: ''; position: absolute; inset: 0; background: var(--stanza); opacity: 0.07; pointer-events: none; }
+.row.slide.stanza.stanza-start { margin-top: 14px; }
+.row.slide.stanza.stanza-start:first-child { margin-top: 0; }
+.row.slide.stanza.stanza-start::before { border-radius: 3px 3px 0 0; top: 0; }
+.row.slide.stanza.stanza-end::before { border-radius: 0 0 3px 3px; bottom: 0; }
+.row.slide.stanza.stanza-start.stanza-end::before { border-radius: 3px; }
+.row.slide-card.stanza { border-top: 5px solid var(--stanza); }
+.row.slide-card.stanza-start { border-top-width: 7px; }
+.listbox.as-grid .row.stanza-newrow { grid-column-start: 1; }
+.stanza-start .tag, .stanza-start .num { font-weight: 700; }
+.num.part { color: var(--text-dim); font-weight: 400; font-size: 11px; }
 
 .live-monitor, .theme-monitor {
   position: relative;

@@ -26,6 +26,8 @@ pub struct Line {
 pub struct Slide {
     pub label: Option<String>,
     pub key: Option<String>,
+    /// A later part of a stanza that was split by the lines-per-slide limit (the first part is false). Lets the lists group a stanza's slides.
+    pub continued: bool,
     /// The key set explicitly with `@x` (as opposed to the one derived from the label).
     pub custom_key: Option<String>,
     /// Lyric lines exactly as typed (chords included, tag and `~` lines removed): what the editor shows.
@@ -177,7 +179,7 @@ pub fn slides(body: &str) -> Vec<Slide> {
         let text = lines.iter().map(|l| l.text.as_str()).filter(|t| !t.trim().is_empty()).collect::<Vec<_>>().join("\n");
         let translit: Vec<&str> = translit_lines.iter().map(|l| l.trim_start()[1..].trim()).filter(|l| !l.is_empty()).collect();
         let translit = (!translit.is_empty()).then(|| translit.join("\n"));
-        out.push(Slide { label, key, custom_key, raw, text, lines, translit });
+        out.push(Slide { label, key, continued: false, custom_key, raw, text, lines, translit });
         block.clear();
     };
 
@@ -308,6 +310,7 @@ pub fn limit_lines(slides: Vec<Slide>, max_lines: usize) -> Vec<Slide> {
             out.push(Slide {
                 label: slide.label.as_ref().map(|l| if part == 0 { l.clone() } else { format!("{l} ({})", part + 1) }),
                 key: if part == 0 { slide.key.clone() } else { None },
+                continued: part > 0,
                 custom_key: if part == 0 { slide.custom_key.clone() } else { None },
                 raw: if raw.len() == count { raw[from..to].join("\n") } else { chunk.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n") },
                 text,
@@ -550,6 +553,7 @@ mod tests {
         assert_eq!(split[1].label.as_deref(), Some("Verse 1 (2)"));
         assert_eq!(split[0].key.as_deref(), Some("1"));
         assert_eq!(split[1].key, None);
+        assert_eq!(split.iter().map(|s| s.continued).collect::<Vec<_>>(), vec![false, true]); // the lists group the parts of one stanza
         assert_eq!(split[1].text, "line 4\nline 5");
         assert_eq!(split[1].raw, "[C]line 4\n[C]line 5"); // chords stay in the editor text
         assert_eq!(limit_lines(song(8), 2).len(), 4);

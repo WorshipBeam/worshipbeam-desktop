@@ -29,7 +29,7 @@ import { loadServiceTimer, timerWidget, createServiceTimerSection } from './serv
 import { loadThemes, loadDesigns, resolveTheme, enrichTheme, designOf } from './theme.js';
 import { loadMedia, initFileDrop } from './media.js';
 import { resolveBackground } from './background.js';
-import { renderSlideRow, fromSongSlide, slidesHaveChords } from './slide-view.js';
+import { renderSlideRow, fromSongSlide, slidesHaveChords, stanzaMarks } from './slide-view.js';
 import { renderSlideCard, cardable, slidesAsGrid, onSlideView, watchSlideView, redrawCards } from './slide-cards.js';
 import { setLanguageStyles } from './render.js';
 import { createHistoryPanel } from './bible-history.js';
@@ -94,8 +94,9 @@ const slides = createListbox({
   renderRow(row, slide, i) {
     const { display, showChords, song } = store.get();
     const shown = fromSongSlide(slide, song?.lang ?? '');
-    if (slidesAsGrid() && cardable(shown)) renderSlideCard(row, shown, i, { store, first: i === 0, title: song?.title, songKey: song?.key });
-    else renderSlideRow(row, shown, i, display, showChords);
+    const mark = song ? stanzaMarks(song.slides)[i] : null;
+    if (slidesAsGrid() && cardable(shown)) renderSlideCard(row, shown, i, { store, first: i === 0, title: song?.title, songKey: song?.key, mark });
+    else renderSlideRow(row, shown, i, display, showChords, mark);
   },
   onPick: (_, i) => { if (store.get().autoLive) goLive(i); },
   onActivate: (_, i) => goLive(i),

@@ -32,6 +32,13 @@
   --tag-tag: #d6457a;
   --tag-ends: #0e8f9d;
   --tag-custom: #6b7280;
+  /* The colors that tell one stanza from the next in the slide lists. */
+  --stanza-0: #4f8ef7;
+  --stanza-1: #e0903a;
+  --stanza-2: #4fb286;
+  --stanza-3: #b06fd8;
+  --stanza-4: #d9667a;
+  --stanza-5: #3fb0c4;
   --scroll-thumb: rgba(60, 70, 90, 0.28);
   --scroll-thumb-hover: rgba(60, 70, 90, 0.5);
 }
