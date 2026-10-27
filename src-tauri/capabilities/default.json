@@ -25,6 +25,8 @@
     "allow-create-song",
     "allow-create-theme",
     "allow-create-design",
+    "allow-export-design",
+    "allow-import-design",
     "allow-check-for-updates",
     "allow-search-online-songs",
     "allow-online-song",

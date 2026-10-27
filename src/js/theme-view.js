@@ -1382,10 +1382,8 @@ export function createThemeView({ store, mode = 'theme' }) {
     const several = themePicks.size > 1;
     $('btn-theme-delete').disabled = !currentId;
     $('btn-theme-delete').textContent = several ? `Delete ${themePicks.size}` : 'Delete';
-    if (!design) {
-      $('btn-theme-default').disabled = !currentId || several || currentId === defaultId();
-      $('btn-theme-export').disabled = !currentId || several;
-    }
+    if (!design) $('btn-theme-default').disabled = !currentId || several || currentId === defaultId();
+    $('btn-theme-export').disabled = !currentId || several;
     $('btn-theme-duplicate').disabled = !currentId || several;
   }
 
@@ -1479,16 +1477,17 @@ export function createThemeView({ store, mode = 'theme' }) {
   }
 
   // A theme goes out as a .wbtheme file (with the pictures it uses) and comes in the same way.
-  const THEME_FILES = [{ name: 'WorshipBeam theme', extensions: ['wbtheme'] }];
+  const ext = design ? 'wbslide' : 'wbtheme';
+  const THEME_FILES = [{ name: `WorshipBeam ${noun}`, extensions: [ext] }];
 
   async function exportTheme() {
     if (!currentId) return;
     try {
-      if (dirty) { note('Save the theme first, then export it.', true); return; }
-      const picked = await api.chooseSavePath({ defaultPath: `${name}.wbtheme`, filters: THEME_FILES });
+      if (dirty) { note(`Save the ${noun} first, then export it.`, true); return; }
+      const picked = await api.chooseSavePath({ defaultPath: `${name}.${ext}`, filters: THEME_FILES });
       if (!picked) return;
-      await api.exportTheme(currentId, picked.toLowerCase().endsWith('.wbtheme') ? picked : `${picked}.wbtheme`);
-      note(`Saved "${name}" as a theme file.`);
+      await (design ? api.exportDesign : api.exportTheme)(currentId, picked.toLowerCase().endsWith(`.${ext}`) ? picked : `${picked}.${ext}`);
+      note(`Saved "${name}" as a ${noun} file.`);
     } catch (e) {
       note(String(e), true);
     }
@@ -1509,13 +1508,13 @@ export function createThemeView({ store, mode = 'theme' }) {
     if (!path) return;
     if (!leaveChecked && !(await confirmLeave())) return;
     try {
-      const id = await api.importTheme(path);
+      const id = await (design ? api.importDesign : api.importTheme)(path);
       await Promise.all([loadMedia(store), load(store)]); // the theme's pictures are new library items
       renderThemes(id);
       choose(id);
-      note(`Added "${byId()[id]?.name ?? 'the theme'}".`);
+      note(`Added "${byId()[id]?.name ?? `the ${noun}`}".`);
     } catch (e) {
-      showError(e, String(e) === 'This theme is already in your list.' ? 'Theme already added' : 'Could not add theme');
+      showError(e, String(e) === `This ${noun} is already in your list.` ? `${design ? 'Slide' : 'Theme'} already added` : `Could not add ${noun}`);
     }
   }
 
@@ -1527,6 +1526,8 @@ export function createThemeView({ store, mode = 'theme' }) {
   });
   $('btn-theme-duplicate').addEventListener('click', duplicateTheme);
   $('btn-theme-delete').addEventListener('click', removeTheme);
+  $('btn-theme-export').addEventListener('click', exportTheme);
+  $('btn-theme-import').addEventListener('click', importTheme);
   if (design) {
     $('btn-theme-new').addEventListener('click', async () => {
       if (!(await confirmLeave())) return;
@@ -1543,8 +1544,6 @@ export function createThemeView({ store, mode = 'theme' }) {
       });
     });
   } else {
-    $('btn-theme-export').addEventListener('click', exportTheme);
-    $('btn-theme-import').addEventListener('click', importTheme);
     $('btn-theme-default').addEventListener('click', () => {
       updateDisplay(store, { themeId: currentId });
       renderThemes();

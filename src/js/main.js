@@ -854,23 +854,31 @@ function openDesignView() {
   designViewLoading ??= import('./theme-view.js').then((m) => { designView = m.createThemeView({ store, mode: 'design' }); return designView; });
   designViewLoading.then((view) => { if (store.get().tab === 'designs') view.activate(); });
 }
-// A .wbtheme file opened from the system (double-click) is added and shown in the Themes tab. Song files cannot be
+// A .wbtheme or .wbslide file opened from the system (double-click) is added and shown in its tab (Themes or Designs). Song files cannot be
 // imported yet, and the message says so.
 async function openOpenedFiles() {
   const paths = await api.takeOpenedFiles();
   const themes = paths.filter((p) => p.toLowerCase().endsWith('.wbtheme'));
-  if (paths.length > themes.length) {
+  const slides = paths.filter((p) => p.toLowerCase().endsWith('.wbslide'));
+  if (paths.length > themes.length + slides.length) {
     openModal({
       title: 'Songs file',
       build: (body) => body.append(el('div', 'confirm-text', 'Adding songs from a file is not available in this version.')),
       actions: [{ label: 'OK', primary: true, onClick: (close) => close() }],
     });
   }
-  if (!themes.length) return;
-  switchTab('themes');
-  openThemeView();
-  const view = await themeViewLoading;
-  for (const path of themes) await view.importPath(path);
+  if (themes.length) {
+    switchTab('themes');
+    openThemeView();
+    const view = await themeViewLoading;
+    for (const path of themes) await view.importPath(path);
+  }
+  if (slides.length) {
+    switchTab('designs');
+    openDesignView();
+    const view = await designViewLoading;
+    for (const path of slides) await view.importPath(path);
+  }
 }
 const eventsView = createEventsView({ store, setLive, versions, defaultTranslations: bibleVersionIds ? [bibleVersionIds] : [], editSong: editSongById });
 

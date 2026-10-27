@@ -527,21 +527,21 @@ async fn delete_theme(s: State<'_, Dbs>, id: i64) -> Result<(), String> {
     themes::delete(&c, id)
 }
 
-/// A path the user chose in a file dialog, which must be a full path to a `.wbtheme` file.
-fn theme_file_path(path: &str) -> Result<&std::path::Path, String> {
+/// A path the user chose in a file dialog, which must be a full path to a `.wbtheme` or `.wbslide` file (by `kind`).
+fn theme_file_path(path: &str, kind: theme_file::Kind) -> Result<&std::path::Path, String> {
     let p = std::path::Path::new(path);
-    if !p.is_absolute() || p.extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref() != Some("wbtheme") {
-        return Err("Choose a .wbtheme file.".into());
+    if !p.is_absolute() || p.extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref() != Some(kind.extension()) {
+        return Err(format!("Choose a .{} file.", kind.extension()));
     }
     Ok(p)
 }
 
-/// Files the system asked the app to open (a double-clicked `.wbtheme` or `.wbsongs`), until the page picks them up.
+/// Files the system asked the app to open (a double-clicked `.wbtheme`, `.wbslide` or `.wbsongs`), until the page picks them up.
 struct OpenedFiles(Mutex<Vec<String>>);
 
 fn is_openable_file(path: &str) -> bool {
     let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).map(str::to_lowercase);
-    matches!(ext.as_deref(), Some("wbtheme" | "wbsongs"))
+    matches!(ext.as_deref(), Some("wbtheme" | "wbslide" | "wbsongs"))
 }
 
 #[tauri::command]
@@ -591,86 +591,108 @@ async fn import_songs(app: tauri::AppHandle, path: String) -> Result<song_file::
     .map_err(err)?
 }
 
-/// Saves a theme and its pictures as one `.wbtheme` file at a place the user chose.
-#[tauri::command]
-async fn export_theme(app: tauri::AppHandle, id: i64, path: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let target = theme_file_path(&path)?;
-        let s = app.state::<Dbs>();
-        // Only the quick database reads are done under the lock; the picture files are read after it is released.
-        let (name, mut theme, found) = {
-            let c = s.events.lock().map_err(err)?;
-            let row = themes::list(&c).map_err(err)?.into_iter().find(|t| t.id == id).ok_or("Theme not found")?;
-            // A picture that was deleted from the library is simply left out.
-            let found: Vec<(i64, media::MediaItem)> =
-                row.theme.media_ids().into_iter().filter_map(|mid| media::get(&c, &s.media_dir, mid).ok().map(|item| (mid, item))).filter(|(_, item)| item.kind == "image").collect();
-            (row.name, row.theme, found)
-        };
-        let mut pictures: Vec<(String, Vec<u8>)> = Vec::new();
-        let mut ids = Vec::new();
-        for (mid, item) in found {
-            let bytes = std::fs::read(&item.path).map_err(|_| format!("Could not read the picture \"{}\".", item.name))?;
-            pictures.push((item.name, bytes));
-            ids.push(mid);
+/// Saves a theme or a designed slide, with its pictures, as one `.wbtheme` or `.wbslide` file at a place the user chose.
+fn export_theme_file(app: &tauri::AppHandle, kind: theme_file::Kind, id: i64, path: &str) -> Result<(), String> {
+    let target = theme_file_path(path, kind)?;
+    let s = app.state::<Dbs>();
+    // Only the quick database reads are done under the lock; the picture files are read after it is released.
+    let (name, mut theme, found) = {
+        let c = s.events.lock().map_err(err)?;
+        let (name, theme) = match kind {
+            theme_file::Kind::Theme => themes::list(&c).map_err(err)?.into_iter().find(|t| t.id == id).map(|t| (t.name, t.theme)),
+            theme_file::Kind::Slide => designs::list(&c).map_err(err)?.into_iter().find(|t| t.id == id).map(|t| (t.name, t.theme)),
         }
-        theme.remap_media(|m| ids.iter().position(|x| *x == m).map(|i| i as i64));
-        let data = theme_file::pack(&name, &theme, &pictures)?;
-        std::fs::write(target, data).map_err(err)
-    })
-    .await
-    .map_err(err)?
+        .ok_or_else(|| format!("{} not found", kind.noun()))?;
+        // A picture that was deleted from the library is simply left out.
+        let found: Vec<(i64, media::MediaItem)> =
+            theme.media_ids().into_iter().filter_map(|mid| media::get(&c, &s.media_dir, mid).ok().map(|item| (mid, item))).filter(|(_, item)| item.kind == "image").collect();
+        (name, theme, found)
+    };
+    let mut pictures: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut ids = Vec::new();
+    for (mid, item) in found {
+        let bytes = std::fs::read(&item.path).map_err(|_| format!("Could not read the picture \"{}\".", item.name))?;
+        pictures.push((item.name, bytes));
+        ids.push(mid);
+    }
+    theme.remap_media(|m| ids.iter().position(|x| *x == m).map(|i| i as i64));
+    let data = theme_file::pack(kind, &name, &theme, &pictures)?;
+    std::fs::write(target, data).map_err(err)
 }
 
-/// Adds the theme in a `.wbtheme` file (and the pictures it brings) and returns the new theme's id.
+/// Adds the theme or slide in a file (and the pictures it brings) and returns its new id.
+fn import_theme_file(app: &tauri::AppHandle, kind: theme_file::Kind, path: &str) -> Result<i64, String> {
+    let source = theme_file_path(path, kind)?;
+    let noun = kind.noun();
+    let size = std::fs::metadata(source).map_err(|_| "Could not read that file.".to_string())?.len();
+    if size > theme_file::MAX_FILE {
+        return Err(format!("That file is too large to be a {noun}."));
+    }
+    let data = std::fs::read(source).map_err(|_| "Could not read that file.".to_string())?;
+    let mut file = theme_file::unpack(kind, &data)?;
+    let s = app.state::<Dbs>();
+    // Pictures the library already has are reused, not added again.
+    let found: Vec<Option<i64>> = file.pictures.iter().map(|(_, bytes)| media::find_same_bytes(&s.events, &s.media_dir, bytes).map(|m| m.id)).collect();
+    // When every picture is already there, the file can match one in the list: refuse it before adding anything.
+    if found.iter().all(Option::is_some) {
+        let mut same = file.theme.clone();
+        same.remap_media(|i| usize::try_from(i).ok().and_then(|i| found.get(i).copied().flatten()));
+        let c = s.events.lock().map_err(err)?;
+        let already = match kind {
+            theme_file::Kind::Theme => themes::list(&c).map_err(err)?.iter().any(|t| t.name == file.name && t.theme == same),
+            theme_file::Kind::Slide => designs::list(&c).map_err(err)?.iter().any(|t| t.name == file.name && t.theme == same),
+        };
+        if already {
+            return Err(format!("This {noun} is already in your list."));
+        }
+    }
+    // The other pictures go into the media library like any other image.
+    let mut new_ids: Vec<Option<i64>> = Vec::new();
+    for (n, (name, bytes)) in file.pictures.iter().enumerate() {
+        if found[n].is_some() {
+            new_ids.push(found[n]);
+            continue;
+        }
+        std::fs::create_dir_all(&s.media_dir).map_err(err)?;
+        let temp = s.media_dir.join(format!(".{}-{}-{n}.tmp", kind.extension(), std::process::id()));
+        std::fs::write(&temp, bytes).map_err(err)?;
+        let staged = media::stage_file(&s.media_dir, &temp);
+        let _ = std::fs::remove_file(&temp);
+        let staged = staged?;
+        if !staged.is_image() {
+            return Err(format!("The picture \"{name}\" is not an image."));
+        }
+        let c = s.events.lock().map_err(err)?;
+        let item = media::commit_staged(&c, &s.media_dir, staged)?;
+        let _ = media::rename(&c, item.id, name);
+        new_ids.push(Some(item.id));
+    }
+    file.theme.remap_media(|i| usize::try_from(i).ok().and_then(|i| new_ids.get(i).copied().flatten()));
+    let c = s.events.lock().map_err(err)?;
+    match kind {
+        theme_file::Kind::Theme => themes::create(&c, &file.name, file.theme),
+        theme_file::Kind::Slide => designs::create(&c, &file.name, Some(file.theme)),
+    }
+}
+
+#[tauri::command]
+async fn export_theme(app: tauri::AppHandle, id: i64, path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || export_theme_file(&app, theme_file::Kind::Theme, id, &path)).await.map_err(err)?
+}
+
 #[tauri::command]
 async fn import_theme(app: tauri::AppHandle, path: String) -> Result<i64, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let source = theme_file_path(&path)?;
-        let size = std::fs::metadata(source).map_err(|_| "Could not read that file.".to_string())?.len();
-        if size > theme_file::MAX_FILE {
-            return Err("That file is too large to be a theme.".to_string());
-        }
-        let data = std::fs::read(source).map_err(|_| "Could not read that file.".to_string())?;
-        let mut file = theme_file::unpack(&data)?;
-        let s = app.state::<Dbs>();
-        // Pictures the library already has are reused, not added again.
-        let found: Vec<Option<i64>> = file.pictures.iter().map(|(_, bytes)| media::find_same_bytes(&s.events, &s.media_dir, bytes).map(|m| m.id)).collect();
-        // When every picture is already there, the theme can match one in the list: refuse it before adding anything.
-        if found.iter().all(Option::is_some) {
-            let mut same = file.theme.clone();
-            same.remap_media(|i| usize::try_from(i).ok().and_then(|i| found.get(i).copied().flatten()));
-            let c = s.events.lock().map_err(err)?;
-            if themes::list(&c).map_err(err)?.iter().any(|t| t.name == file.name && t.theme == same) {
-                return Err("This theme is already in your list.".to_string());
-            }
-        }
-        // The other pictures go into the media library like any other image.
-        let mut new_ids: Vec<Option<i64>> = Vec::new();
-        for (n, (name, bytes)) in file.pictures.iter().enumerate() {
-            if found[n].is_some() {
-                new_ids.push(found[n]);
-                continue;
-            }
-            std::fs::create_dir_all(&s.media_dir).map_err(err)?;
-            let temp = s.media_dir.join(format!(".wbtheme-{}-{n}.tmp", std::process::id()));
-            std::fs::write(&temp, bytes).map_err(err)?;
-            let staged = media::stage_file(&s.media_dir, &temp);
-            let _ = std::fs::remove_file(&temp);
-            let staged = staged?;
-            if !staged.is_image() {
-                return Err(format!("The picture \"{name}\" is not an image."));
-            }
-            let c = s.events.lock().map_err(err)?;
-            let item = media::commit_staged(&c, &s.media_dir, staged)?;
-            let _ = media::rename(&c, item.id, name);
-            new_ids.push(Some(item.id));
-        }
-        file.theme.remap_media(|i| usize::try_from(i).ok().and_then(|i| new_ids.get(i).copied().flatten()));
-        let c = s.events.lock().map_err(err)?;
-        themes::create(&c, &file.name, file.theme)
-    })
-    .await
-    .map_err(err)?
+    tauri::async_runtime::spawn_blocking(move || import_theme_file(&app, theme_file::Kind::Theme, &path)).await.map_err(err)?
+}
+
+#[tauri::command]
+async fn export_design(app: tauri::AppHandle, id: i64, path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || export_theme_file(&app, theme_file::Kind::Slide, id, &path)).await.map_err(err)?
+}
+
+#[tauri::command]
+async fn import_design(app: tauri::AppHandle, path: String) -> Result<i64, String> {
+    tauri::async_runtime::spawn_blocking(move || import_theme_file(&app, theme_file::Kind::Slide, &path)).await.map_err(err)?
 }
 
 #[tauri::command]
@@ -934,6 +956,8 @@ pub fn run() {
             delete_theme,
             list_designs,
             create_design,
+            export_design,
+            import_design,
             update_design,
             delete_design,
             reset_themes,

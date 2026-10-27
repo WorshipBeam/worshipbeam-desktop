@@ -17,6 +17,8 @@ const COMMANDS: &[&str] = &[
     "create_song",
     "create_theme",
     "create_design",
+    "export_design",
+    "import_design",
     "check_for_updates",
     "search_online_songs",
     "online_song",
