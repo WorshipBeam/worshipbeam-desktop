@@ -49,7 +49,7 @@ export function createBibleSearch({ input, getTranslation, onPick }) {
     offEscape = on('escape', () => { close(); input.focus(); return true; });
   }
 
-  document.addEventListener('mousedown', (e) => {
+  document.addEventListener('pointerdown', (e) => {
     if (!popup.hidden && !popup.contains(e.target) && e.target !== input) close();
   }, true);
   list.el.addEventListener('keydown', (e) => { if (e.key === 'Tab') close(); });

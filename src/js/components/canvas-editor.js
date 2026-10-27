@@ -15,11 +15,11 @@
 const MIN = 1.5;            // smallest width or height, in percent
 export const KEEP = 2;             // an item can be moved off the screen, but this much of it (percent) stays on it, so it can be grabbed
 const SNAP_PX = 6;          // how close (in screen pixels) an edge must be to snap
-const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w', 'rot']; // 'rot' turns the item
 const round = (n) => Math.round(n * 100) / 100;
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
-export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect, onDelete, onDuplicate, onUndo, onRedo }) {
+export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect, onDelete, onDuplicate, onUndo, onRedo, onEditText = null }) {
   const overlay = document.createElement('div');
   overlay.className = 'canvas-overlay';
   overlay.tabIndex = 0;
@@ -72,6 +72,7 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
       node.style.top = `${item.y}%`;
       node.style.width = `${item.w}%`;
       node.style.height = `${item.h}%`;
+      node.style.transform = item.r ? `rotate(${item.r}deg)` : ''; // the box turns with the layer
       const isSel = picked.has(item.id);
       node.classList.toggle('selected', isSel);
       // Only a single selected item can be resized.
@@ -141,7 +142,7 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
 
   // ----- pointer interaction -----
   overlay.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || e.target.closest('.canvas-text-edit')) return; // the text editor takes its own clicks
     overlay.focus({ preventScroll: true });
     const handle = e.target.closest('.canvas-handle');
     const node = e.target.closest('.canvas-item');
@@ -165,11 +166,11 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
     if (!picked.has(id)) select(id);
     else if (selected !== id) setSelection([...picked], id);
     const ids = [...picked];
-    const starts = new Map(ids.map((i) => [i, byId(i)]).filter(([, it]) => it).map(([i, it]) => [i, { x: it.x, y: it.y, w: it.w, h: it.h }]));
+    const starts = new Map(ids.map((i) => [i, byId(i)]).filter(([, it]) => it).map(([i, it]) => [i, { x: it.x, y: it.y, w: it.w, h: it.h, r: it.r ?? 0 }]));
     if (!starts.size) return;
     overlay.setPointerCapture(e.pointerId);
     drag = {
-      mode: handle && starts.size === 1 ? 'resize' : 'move',
+      mode: handle && starts.size === 1 ? (handle.dataset.dir === 'rot' ? 'rotate' : 'resize') : 'move',
       dir: handle?.dataset.dir,
       id,
       starts,
@@ -178,6 +179,10 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
       rect: starts.get(id) ?? [...starts.values()][0],
       moved: false,
     };
+    if (drag.mode === 'rotate') {
+      const box = node.getBoundingClientRect(); // a turned box is as large as its corners, and has the same center
+      drag.center = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    }
     e.preventDefault();
   });
 
@@ -190,6 +195,17 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
     if (!drag.moved && Math.abs(e.clientX - drag.startX) + Math.abs(e.clientY - drag.startY) < 3) return; // a click, not a drag
     drag.moved = true;
     const r = drag.rect;
+    if (drag.mode === 'rotate') {
+      // The handle is above the box, so straight up is 0 degrees. Shift turns in steps of 15.
+      let deg = (Math.atan2(e.clientY - drag.center.y, e.clientX - drag.center.x) * 180) / Math.PI + 90;
+      if (e.shiftKey) deg = Math.round(deg / 15) * 15;
+      deg = Math.round(deg);
+      if (deg > 180) deg -= 360; // the angle from straight up runs from -90 to 270
+      onChange(drag.id, { rotation: deg });
+      refresh();
+      return;
+    }
+    if (drag.mode === 'resize' && r.r) { resizeTurned(e, bounds); return; }
     const { xs, ys } = lines(new Set(drag.starts.keys()));
     const thX = (SNAP_PX / bounds.width) * 100;
     const thY = (SNAP_PX / bounds.height) * 100;
@@ -259,6 +275,43 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
     refresh();
   });
 
+  // Resizing a turned item: the pointer's movement is taken along the item's own sides, and the side opposite the
+  // handle stays where it is on the screen (the center moves half as far).
+  function resizeTurned(e, bounds) {
+    const r = drag.rect;
+    const W = bounds.width;
+    const H = bounds.height;
+    const turn = (r.r * Math.PI) / 180;
+    const cos = Math.cos(turn);
+    const sin = Math.sin(turn);
+    const mx = e.clientX - drag.startX;
+    const my = e.clientY - drag.startY;
+    const lx = mx * cos + my * sin;
+    const ly = -mx * sin + my * cos;
+    const dir = drag.dir;
+    let w = (r.w * W) / 100;
+    let h = (r.h * H) / 100;
+    const w0 = w;
+    const h0 = h;
+    if (dir.includes('e')) w += lx;
+    if (dir.includes('w')) w -= lx;
+    if (dir.includes('s')) h += ly;
+    if (dir.includes('n')) h -= ly;
+    w = Math.max(w, (MIN * W) / 100);
+    h = Math.max(h, (MIN * H) / 100);
+    const sx = dir.includes('e') ? (w - w0) / 2 : dir.includes('w') ? -(w - w0) / 2 : 0;
+    const sy = dir.includes('s') ? (h - h0) / 2 : dir.includes('n') ? -(h - h0) / 2 : 0;
+    const cx = ((r.x + r.w / 2) * W) / 100 + sx * cos - sy * sin;
+    const cy = ((r.y + r.h / 2) * H) / 100 + sx * sin + sy * cos;
+    const wp = (w / W) * 100;
+    const hp = (h / H) * 100;
+    // Part of it stays on the screen, as for any layer.
+    const x = clamp((cx / W) * 100 - wp / 2, KEEP - wp, 100 - KEEP);
+    const y = clamp((cy / H) * 100 - hp / 2, KEEP - hp, 100 - KEEP);
+    onChange(drag.id, { x: round(x), y: round(y), w: round(wp), h: round(hp) });
+    refresh();
+  }
+
   // Rubber band: selects every item the dragged area touches.
   function dragArea(e, bounds) {
     if (!drag.moved && Math.abs(e.clientX - drag.startX) + Math.abs(e.clientY - drag.startY) < 3) return;
@@ -289,6 +342,7 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
 
   // ----- keyboard -----
   overlay.addEventListener('keydown', (e) => {
+    if (e.target.closest('.canvas-text-edit')) return; // typing in the text: Delete and the arrows are the text's
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); (e.shiftKey ? onRedo : onUndo)(); return; }
     if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); onRedo(); return; }
@@ -315,9 +369,62 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
     if (nudged && e.key.startsWith('Arrow')) { nudged = false; onCommit(); }
   });
 
+  // Double-click a layer to type its text right on the canvas (the caller says which layers have text).
+  overlay.addEventListener('dblclick', (e) => {
+    const node = e.target.closest('.canvas-item');
+    if (node && !e.target.closest('.canvas-handle, .canvas-text-edit')) onEditText?.(node.dataset.id);
+  });
+
+  // Edits a layer's text where it sits, like a slide editor: the text is typed straight into the layer, in the layer's
+  // own font, size, color and alignment (`style`, CSS properties from the caller), with no box of its own. Plain text
+  // only. onInput(value) follows every key; onDone() runs when it ends (Escape, Cmd/Ctrl+Enter or a click elsewhere).
+  function editText(id, { value, style, onInput, onDone }) {
+    const node = nodes.get(id);
+    if (!node || node.querySelector('.canvas-text-edit')) return;
+    const frame = document.createElement('div'); // fills the layer and places the text the way the layer does
+    frame.className = 'canvas-text-edit';
+    Object.assign(frame.style, { alignItems: style.alignItems, padding: style.padding });
+    const field = document.createElement('div');
+    field.className = 'canvas-text-input';
+    field.contentEditable = 'true';
+    field.spellcheck = false;
+    field.setAttribute('role', 'textbox');
+    field.setAttribute('aria-multiline', 'true');
+    field.setAttribute('aria-label', 'Edit the text');
+    field.textContent = value;
+    for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'color', 'textAlign', 'lineHeight', 'textTransform', 'letterSpacing', 'textShadow']) if (style[k] != null) field.style[k] = style[k];
+    frame.append(field);
+    node.append(frame);
+    frame.addEventListener('mousedown', (e) => { if (e.target === frame) { e.preventDefault(); field.focus(); } });
+    field.addEventListener('paste', (e) => { // plain text, whatever was copied
+      e.preventDefault();
+      document.execCommand('insertText', false, e.clipboardData.getData('text/plain'));
+    });
+    field.addEventListener('input', () => onInput(field.innerText.replace(/\n$/, '')));
+    field.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) {
+        e.preventDefault();
+        e.stopPropagation();
+        overlay.focus({ preventScroll: true }); // leaving the text ends the edit
+      }
+    });
+    field.addEventListener('blur', () => {
+      if (!frame.isConnected) return;
+      frame.remove();
+      onDone();
+    });
+    field.focus();
+    const end = document.createRange(); // the caret goes to the end of the text
+    end.selectNodeContents(field);
+    end.collapse(false);
+    getSelection().removeAllRanges();
+    getSelection().addRange(end);
+  }
+
   refresh();
   return {
     refresh,
+    editText,
     select,
     setSelection,
     focus: () => overlay.focus({ preventScroll: true }),

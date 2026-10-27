@@ -25,6 +25,7 @@ fn kind_label(kind: &str) -> &'static str {
         "video" => "Video",
         "audio" => "Audio",
         "camera" => "Live video",
+        "design" => "Designed slide",
         _ => "Item",
     }
 }

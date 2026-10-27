@@ -16,13 +16,14 @@ import { toggleAudio, stopAudio, audioPlayingId, onPlayback, playingMediaIds } f
 import { openCameraItemDialog, cameraOf } from './camera-item-dialog.js';
 import { openMediaItemDialog } from './media-item-dialog.js';
 import { resolveTheme } from './theme.js';
+import { openDesignPicker } from './design-picker.js';
 import { fromSongSlide, renderSlideRow, slidesHaveChords } from './slide-view.js';
 import { renderSlideCard, cardable, slidesAsGrid, onSlideView } from './slide-cards.js';
 import { openEventDialog, openNameDialog, today, confirmDeleteEvent, openSongPicker, openBibleDialog, openTextDialog, openClockDialog, openTimerDialog } from './event-dialogs.js';
 import { createTabs } from './components/tabs.js';
 import { openRunSheetExport } from './run-sheet-export.js';
 
-const KIND_TAG = { song: ['Song', 'verse'], bible: ['Bible', 'bridge'], slide: ['Text', 'chorus'], clock: ['Clock', 'ends'], timer: ['Timer', 'ends'], image: ['Image', 'verse'], video: ['Video', 'bridge'], audio: ['Audio', 'ends'], camera: ['Live', 'bridge'] };
+const KIND_TAG = { song: ['Song', 'verse'], bible: ['Bible', 'bridge'], slide: ['Text', 'chorus'], clock: ['Clock', 'ends'], timer: ['Timer', 'ends'], image: ['Image', 'verse'], video: ['Video', 'bridge'], audio: ['Audio', 'ends'], camera: ['Live', 'bridge'], design: ['Slide', 'chorus'] };
 
 // Events tab: events list, the selected event's run sheet, and the slides of the selected run-sheet item.
 // Presenting steps through the slides of an item and then on to the next item.
@@ -96,7 +97,8 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       slide.setAutoplay = (value) => saveMedia(slide.item, { autoplay: value });
       const item = items[shown];
       const n = slides[0]?.blank ? i - 1 : i; // the blank slide is not counted, so the first lyric slide is still 1
-      if (slidesAsGrid() && cardable(slide)) renderSlideCard(row, slide, n, { store, themeId: item?.theme_eff ?? null, bg: item?.eff ?? null, first: i === 0, title: item?.title, eventName: event?.name, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.key : null });
+      if (slide.design) row.classList.add('single-card'); // one preview, not stretched across the row
+      if ((slide.design || slidesAsGrid()) && cardable(slide)) renderSlideCard(row, slide, n, { store, themeId: themeOf(item), bg: item?.eff ?? null, first: i === 0, title: item?.title, eventName: event?.name, eventDate: event?.date, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.key : null });
       else renderSlideRow(row, slide, n, display, showChords);
     },
     onPick: (_, i) => { if (store.get().autoLive && !slides[i]?.audio) goLive(i); }, // audio never starts by itself
@@ -282,6 +284,10 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       const list = song.slides.map((s) => fromSongSlide(s, song.lang));
       return store.get().display.blankBeforeSong === 'yes' ? [blankSlide(song.lang), ...list] : list;
     }
+    if (item.kind === 'design') {
+      const base = { tag: { text: 'Slide', kind: 'chorus' }, key: null, lang: 'en', song: null, columns: [], item };
+      return [item.missing ? { ...base, summary: 'This slide was deleted from the Designs tab.' } : { ...base, design: true }];
+    }
     if (item.kind === 'slide') {
       const parsed = await api.previewSlides(item.body);
       return parsed.map((s) => fromSongSlide(s, item.lang || 'en'));
@@ -315,6 +321,9 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     songKey.show(items[i].kind === 'song' ? songMeta.get(items[i].id) ?? null : null, slidesHaveChords(slides));
   }
 
+  // The theme an item is drawn with: a designed slide is its own theme, written "d" and its id.
+  const themeOf = (item) => (item?.kind === 'design' ? `d${item.design_id}` : item?.theme_eff ?? null);
+
   // What an item puts behind (or instead of) its text: an image or video item fills the screen with its file.
   const bgOf = (item) => item.kind === 'camera'
     ? { mode: 'camera', color: item.body, dim: 0, text: null, fit: 'contain', own: true }
@@ -329,8 +338,8 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     const it = items.find((x) => live.key.startsWith(`${x.id}:`));
     const changed = JSON.stringify(live.bg ?? null) !== JSON.stringify(it ? bgOf(it) : null)
       || (live.transition ?? null) !== (it?.transition ?? null)
-      || (live.theme ?? null) !== (it?.theme_eff ?? null);
-    if (it && changed) setLive({ ...live, bg: bgOf(it), transition: it.transition ?? null, theme: it.theme_eff ?? null });
+      || (live.theme ?? null) !== (it ? themeOf(it) : null);
+    if (it && changed) setLive({ ...live, bg: bgOf(it), transition: it.transition ?? null, theme: themeOf(it) });
   }
 
   // The text of the next slide, for stage screens: in this item, else the first slide of the next item.
@@ -391,10 +400,11 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       columns: slide.columns,
       title: items[shown].title,
       eventName: event?.name ?? '',
+      eventDate: event?.date ?? '',
       next: upNext === undefined ? null : upNext,
       bg: bgOf(items[shown]),
       transition: items[shown].transition ?? null,
-      theme: items[shown].theme_eff ?? null,
+      theme: themeOf(items[shown]),
       songKey: items[shown].kind === 'song' ? songMeta.get(items[shown].id)?.key ?? null : null,
       ...(slide.item && (slide.item.kind === 'clock' || slide.item.kind === 'timer') ? { widget: widgetOf(slide.item) } : {}),
     });
@@ -583,6 +593,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     { value: 'song', label: 'Song' },
     { value: 'bible', label: 'Bible passage' },
     { value: 'slide', label: 'Text slide' },
+    { value: 'design', label: 'Designed slide' },
     { value: 'clock', label: 'Clock' },
     { value: 'timer', label: 'Timer' },
     { value: 'image', label: 'Image' },
@@ -618,6 +629,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     else if (kind === 'clock') openClockDialog({ onSave: add });
     else if (kind === 'timer') openTimerDialog({ onSave: add });
     else if (kind === 'camera') openCameraItemDialog({ onSave: add });
+    else if (kind === 'design') openDesignPicker({ store, onPick: (d) => add({ kind: 'design', design_id: d.id }) });
     else if (kind === 'image' || kind === 'video' || kind === 'audio') openMediaItemDialog({ store, kind, onSave: add });
     else openTextDialog({ onSave: add });
   }
@@ -645,6 +657,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     else if (it.kind === 'clock') openClockDialog({ item: it, onSave: save });
     else if (it.kind === 'timer') openTimerDialog({ item: it, onSave: save });
     else if (it.kind === 'camera') openCameraItemDialog({ item: it, onSave: save });
+    else if (it.kind === 'design') openDesignPicker({ store, selectedId: it.design_id, title: 'Change slide', confirmLabel: 'Use this slide', onPick: (d) => save({ kind: 'design', design_id: d.id, title: it.custom_title }) });
     else openMediaItemDialog({ store, kind: it.kind, item: it, onSave: save });
   }
 
@@ -797,7 +810,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       onChange: (cb) => bgListeners.push(cb),
       // Text color of the selected item. It is stored with the background (and so inherited with it): changing
       // it on an item that only inherits copies the background it shows into the item first.
-      getText: () => selectedItem()?.eff?.text ?? resolveTheme(selectedItem()?.theme_eff ?? null, store).color,
+      getText: () => selectedItem()?.eff?.text ?? resolveTheme(themeOf(selectedItem()), store).color,
       textDisabled: () => !selectedItem(),
       canResetText: () => !!selectedItem() && selectedItem().bg.mode !== 'inherit' && !!selectedItem().bg.text,
       async setText(text) {
@@ -813,7 +826,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
         await loadItems(it.id);
       },
       getTheme: () => selectedItem()?.theme_id ?? null,
-      themeDisabled: () => !selectedItem(),
+      themeDisabled: () => !selectedItem() || selectedItem().kind === 'design', // a designed slide is its own theme
       async setTheme(themeId) {
         const it = selectedItem();
         if (!it) return;

@@ -56,7 +56,7 @@ function openChordPicker(anchor, ta) {
   let off = () => {};
   const close = () => {
     off();
-    document.removeEventListener('mousedown', outside, true);
+    document.removeEventListener('pointerdown', outside, true);
     pop.remove();
     ta.focus();
   };
@@ -79,7 +79,7 @@ function openChordPicker(anchor, ta) {
   );
   document.body.append(pop);
   placePopup(pop, anchor);
-  document.addEventListener('mousedown', outside, true);
+  document.addEventListener('pointerdown', outside, true);
   off = on('escape', () => { close(); return true; });
   pop.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.target.closest('.select-btn')) { e.preventDefault(); insert(); }

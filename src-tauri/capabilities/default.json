@@ -24,6 +24,7 @@
     "allow-create-event",
     "allow-create-song",
     "allow-create-theme",
+    "allow-create-design",
     "allow-check-for-updates",
     "allow-search-online-songs",
     "allow-online-song",
@@ -35,6 +36,7 @@
     "allow-library-update-available",
     "allow-apply-library-update",
     "allow-delete-theme",
+    "allow-delete-design",
     "allow-download-bible",
     "allow-export-run-sheet-text",
     "allow-export-songs",
@@ -46,6 +48,7 @@
     "allow-import-songs",
     "allow-import-theme",
     "allow-list-event-items",
+    "allow-list-designs",
     "allow-list-events",
     "allow-list-media",
     "allow-list-monitors",
@@ -84,6 +87,7 @@
     "allow-update-event",
     "allow-update-event-item",
     "allow-update-song",
-    "allow-update-theme"
+    "allow-update-theme",
+    "allow-update-design"
   ]
 }

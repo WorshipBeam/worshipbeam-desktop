@@ -10,12 +10,12 @@ import { icon } from './icons.js';
 import { createFontSelect } from './components/font-select.js';
 import { createMonitor } from './monitor.js';
 import { resolveBackground } from './background.js';
-import { loadThemes, enrichTheme } from './theme.js';
+import { loadThemes, loadDesigns, enrichTheme } from './theme.js';
 import { loadMedia } from './media.js';
 import { openNameDialog } from './event-dialogs.js';
 import { openMediaPicker } from './media-picker.js';
 import { updateDisplay, TRANSITIONS } from './display.js';
-import { blankLayer } from './render.js';
+import { blankLayer, fontStack } from './render.js';
 import { showError } from './components/error-dialog.js';
 
 const SAMPLES = {
@@ -51,6 +51,7 @@ const SAMPLES = {
 const SAMPLE_INFO = {
   title: 'Amazing Grace',
   eventName: 'Sunday service',
+  eventDate: new Date().toISOString().slice(0, 10),
   key: 'G',
   next: { lines: [{ text: 'How sweet the sound', lang: 'en' }, { text: 'That saved a wretch like me', lang: 'en' }] },
   timer: { type: 'timer', mode: 'down', target: null, running: false, endsAt: null, remainingMs: 272000, startedAt: null, elapsedMs: 0 },
@@ -73,6 +74,8 @@ const KINDS = {
 };
 const SHAPES = { rectangle: ['Rectangle', 'square'], ellipse: ['Ellipse', 'circle'], triangle: ['Triangle', 'triangle'], line: ['Line', 'minus'], arrow: ['Arrow', 'arrow-right'] };
 const TEXT_KINDS = ['lyrics', 'translit', 'reference', 'title', 'next', 'key', 'clock', 'timer', 'text'];
+// The layers a designed slide can have: the others show a song or a verse.
+const DESIGN_KINDS = ['group', 'clock', 'timer', 'text', 'image', 'shape'];
 const MAX_LAYERS = 60;
 const MAX_CHILDREN = 8;
 
@@ -118,8 +121,17 @@ const hint = (text) => el('div', 'form-hint', text);
 // Theme editor: the themes and the selected theme's layers on the left, a slide-style canvas in the middle, and
 // the properties of the selected layer on the right. The canvas draws with the same stage code as the projector.
 // Every change is saved straight away.
-export function createThemeView({ store }) {
-  const $ = (id) => document.getElementById(id);
+// With mode 'design' the same editor works on designed slides (a background and layers for one slide of an event): its
+// own list, its own pane ids (prefixed dz-) and only the layers that need no song or verse.
+export function createThemeView({ store, mode = 'theme' }) {
+  const design = mode === 'design';
+  const $ = (id) => document.getElementById((design ? 'dz-' : '') + id);
+  const listKey = design ? 'designList' : 'themeList';
+  const mapKey = design ? 'designs' : 'themes';
+  const rows = () => store.get()[listKey];
+  const byId = () => store.get()[mapKey];
+  const load = design ? loadDesigns : loadThemes;
+  const noun = design ? 'slide' : 'theme';
   let currentId = null;
   let draft = null;           // the theme being edited
   let name = '';
@@ -135,23 +147,23 @@ export function createThemeView({ store }) {
   const collapsed = new Set(); // groups folded shut in the layers list
   const monitor = createMonitor($('theme-preview'));
 
-  const defaultId = () => store.get().display.themeId ?? store.get().themeList[0]?.id;
+  const defaultId = () => (design ? null : store.get().display.themeId ?? rows()[0]?.id);
 
   // ----- theme list -----
   let themePicks = new Set(); // several themes selected (Shift or Ctrl/Cmd+click), for deleting them together
   const themeList = createListbox({
-    label: 'Themes',
+    label: design ? 'Slides' : 'Themes',
     getLabel: (t) => t.name,
     renderRow(r, t) {
       r.classList.toggle('multi', themePicks.size > 1 && themePicks.has(t.id));
       r.append(el('span', 'grow', t.name));
-      if (t.id === defaultId()) r.append(el('span', 'dim', 'default'));
+      if (!design && t.id === defaultId()) r.append(el('span', 'dim', 'default'));
     },
     onSelect: async (t) => {
       if (themePicks.size) { themePicks.clear(); markThemes(); }
       if (t.id === currentId) return;
       if (await confirmLeave()) { choose(t.id); return; }
-      const i = store.get().themeList.findIndex((x) => x.id === currentId);
+      const i = rows().findIndex((x) => x.id === currentId);
       if (i >= 0) themeList.select(i, { notify: false }); // stay on the theme being edited
     },
   });
@@ -214,7 +226,7 @@ export function createThemeView({ store }) {
   // ----- canvas -----
   function canvasItems() {
     if (!draft) return [];
-    return draft.layers.filter((l) => l.visible && !l.locked).map((l) => ({ id: l.id, label: nameOf(l), x: l.x, y: l.y, w: l.w, h: l.h }));
+    return draft.layers.filter((l) => l.visible && !l.locked).map((l) => ({ id: l.id, label: nameOf(l), x: l.x, y: l.y, w: l.w, h: l.h, r: l.rotation }));
   }
 
   const canvas = createCanvasEditor({
@@ -231,16 +243,67 @@ export function createThemeView({ store }) {
     onDuplicate: (id) => duplicateLayer(id),
     onUndo: () => undo(),
     onRedo: () => redo(),
+    onEditText(id) {
+      const l = layerOf(id);
+      if (!l || l.kind !== 'text' || l.locked) return;
+      // The text is typed where it sits: the box takes the layer's own look, sized for the canvas as it is on screen.
+      const H = $('theme-canvas-wrap').clientHeight;
+      const px = (v) => `${Math.round(v * 100) / 100}px`;
+      editingId = id;
+      drawPreview(); // the layer's own text steps aside, so the two are never on top of each other
+      canvas.editText(id, {
+        value: l.text,
+        style: {
+          fontFamily: fontStack(l.font ?? draft.font),
+          fontSize: px((H * l.size) / 100),
+          fontWeight: String(l.weight ?? draft.weight),
+          color: l.color ?? draft.color,
+          textAlign: l.align ?? draft.align,
+          lineHeight: String(l.line_height ?? draft.line_height),
+          textTransform: { upper: 'uppercase', lower: 'lowercase' }[l.text_case] ?? 'none',
+          letterSpacing: l.letter_spacing ? `${l.letter_spacing}em` : null,
+          alignItems: { top: 'flex-start', middle: 'center', bottom: 'flex-end' }[l.valign ?? 'middle'],
+          padding: l.pad ? px((H * l.pad) / 100) : '0',
+        },
+        onInput(v) { l.text = v; renderLayers(); },
+        onDone() { editingId = null; changed(); renderPanel(); },
+      });
+    },
   });
 
+  // While a layer's text is typed on the canvas, the preview keeps its box but not its text.
+  function withoutEditedText(theme) {
+    const l = editingId && theme.layers.find((x) => x.id === editingId);
+    if (l) l.text = '\u200b';
+    return theme;
+  }
+
+  // Nothing to edit (the last slide was deleted): the canvas and the panels are emptied.
+  function showNone() {
+    selected = null;
+    picks = new Set();
+    history = [];
+    hIndex = -1;
+    renderLayers();
+    renderPanel();
+    canvas.refresh();
+    drawPreview();
+    syncTools();
+  }
+
+  let editingId = null; // the text layer being typed into on the canvas
+
   function drawPreview() {
-    if (!draft) return;
+    if (!draft) {
+      monitor.render({ columns: [], widget: null, background: { kind: 'color', color: '#000000', text: null }, theme: { font: 'sans', weight: 500, color: '#ffffff', align: 'center', shadow: 'none', line_height: 1.5, transition: 'none', transition_ms: 0, background: { mode: 'inherit' }, layers: [] }, transition: null, info: SAMPLE_INFO, black: false, display: store.get().display }, { animate: false });
+      return;
+    }
     const { display, media } = store.get();
     monitor.render({
-      columns: clone(SAMPLES[sample].columns),
+      columns: design ? [] : clone(SAMPLES[sample].columns),
       widget: null,
       background: resolveBackground(null, display, media),
-      theme: enrichTheme(draft, store),
+      theme: withoutEditedText(enrichTheme(draft, store)),
       transition: null,
       info: SAMPLE_INFO,
       black: false,
@@ -277,14 +340,14 @@ export function createThemeView({ store }) {
     const title = name;
     saving = saving.then(async () => {
       try {
-        await api.updateTheme(id, title, snapshot);
+        await (design ? api.updateDesign : api.updateTheme)(id, title, snapshot);
         note('');
         // The live output follows if this theme is on screen. Only this theme changed, so there is no need to
         // fetch every theme again.
-        const { themes, themeList } = store.get();
-        if (themes[id]) {
-          const row = { ...themes[id], name: title, theme: snapshot };
-          store.set({ themes: { ...themes, [id]: row }, themeList: themeList.map((t) => (t.id === id ? row : t)) });
+        const map = byId();
+        if (map[id]) {
+          const row = { ...map[id], name: title, theme: snapshot };
+          store.set({ [mapKey]: { ...map, [id]: row }, [listKey]: rows().map((t) => (t.id === id ? row : t)) });
         }
       } catch (e) {
         if (currentId === id) { dirty = true; syncSave(); }
@@ -363,13 +426,18 @@ export function createThemeView({ store }) {
   }
 
   // ----- form controls (each edits `getObj()[key]`; getObj is re-read each time so undo cannot leave a stale object) -----
-  function num(getObj, key, { min, max, step = 1, unit = '', range = null }) {
+  // `inherit` (a function giving the value to show when the field is empty) makes the field optional: empty means
+  // "same as the theme" and is stored as null; a "Same as theme" button empties it.
+  function num(getObj, key, { min, max, step = 1, unit = '', range = null, inherit = null }) {
     const box = el('div', 'number-field');
-    const field = input('', String(getObj()[key]));
+    const shown = () => (getObj()[key] == null ? '' : String(getObj()[key]));
+    const field = input('', shown(), inherit ? String(inherit()) : '');
     field.inputMode = 'decimal';
     field.setAttribute('aria-label', key);
+    const current = () => { const v = parseFloat(field.value); return Number.isFinite(v) ? v : inherit ? Number(inherit()) : NaN; }; // 0 is a value too
     const apply = (v) => {
-      if (!Number.isFinite(v)) { field.value = String(getObj()[key]); return; }
+      if (inherit && field.value.trim() === '' && v !== v) { getObj()[key] = null; changed(); return; } // emptied
+      if (!Number.isFinite(v)) { field.value = shown(); return; }
       const [lo, hi] = range ? range(getObj()) : [min, max];
       v = Math.round(Math.min(hi, Math.max(lo, Math.round(v / step) * step)) * 100) / 100;
       getObj()[key] = v;
@@ -380,10 +448,14 @@ export function createThemeView({ store }) {
     field.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault();
-        apply(parseFloat(field.value) + (e.key === 'ArrowUp' ? step : -step) * (e.shiftKey ? 5 : 1));
+        apply(current() + (e.key === 'ArrowUp' ? step : -step) * (e.shiftKey ? 5 : 1));
       }
     });
     box.append(field, el('span', 'hint', unit));
+    if (inherit) {
+      const reset = button('Same as theme', () => { field.value = ''; getObj()[key] = null; changed(); }, { title: 'Use the line spacing of the theme' });
+      box.append(reset);
+    }
     return { el: box, field };
   }
 
@@ -784,8 +856,8 @@ export function createThemeView({ store }) {
       row('Vertical', choice('Vertical position', L, 'valign', [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']], { nullable: true })),
       row('Shadow', choice('Text shadow', L, 'shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']], { nullable: true })),
       row('Letter case', choice('Letter case', L, 'text_case', [['none', 'As written'], ['upper', 'UPPERCASE'], ['lower', 'lowercase']])),
-      row('Line spacing', choice('Line spacing', L, 'line_height', [[1.2, 'Tight'], [1.5, 'Normal'], [1.75, 'Loose'], [2, 'Very loose']], { numeric: true, nullable: true })),
-      row('Letter spacing', num(L, 'letter_spacing', { min: 0, max: 1, step: 0.05, unit: 'em' }).el),
+      row('Line spacing', num(L, 'line_height', { min: 0.5, max: 4, step: 0.05, unit: '× size', inherit: () => draft.line_height }).el),
+      row('Letter spacing', num(L, 'letter_spacing', { min: -0.5, max: 2, step: 0.05, unit: 'em' }).el),
       hint('Letter spacing applies to Latin text only; Indic scripts are never spaced out.'),
       row('Outline', color('Text outline color', L, 'outline_color', FG_PRESETS, 'None')),
       row('Outline size', num(L, 'outline_width', { min: 0.5, max: 20, step: 0.5, unit: 'px' }).el),
@@ -843,6 +915,13 @@ export function createThemeView({ store }) {
     return rows;
   }
 
+  // The angle in degrees; the field follows the rotate handle on the canvas.
+  function rotateField(L) {
+    const n = num(L, 'rotation', { min: -180, max: 180, step: 1, unit: '°' });
+    posInputs.rotation = { field: n.field, getRect: L };
+    return n.el;
+  }
+
   // Where the layer sits on the screen, with quick alignment.
   function positionRows(L, rotatable) {
     const align = el('div', 'layout-buttons');
@@ -860,7 +939,7 @@ export function createThemeView({ store }) {
     return [
       ...position(L),
       row('Align', align),
-      ...(rotatable ? [row('Rotate', num(L, 'rotation', { min: -180, max: 180, step: 5, unit: '°' }).el)] : []),
+      ...(rotatable ? [row('Rotate', rotateField(L))] : []),
     ];
   }
 
@@ -930,6 +1009,7 @@ export function createThemeView({ store }) {
       box.addEventListener('input', () => { L().text = box.value; drawPreview(); renderLayers(); });
       box.addEventListener('change', () => changed());
       rows.push(row('Text', box), emptyRow());
+      if (design) rows.push(hint('Type {event} for the name of the event and {date} for its date. They are filled in when the slide is shown.'));
     }
     if (f.parent) rows.push(row('Width share', num(L, 'grow', { min: 1, max: 10, unit: 'parts' }).el));
     return [...rows, ...groupRow(id)];
@@ -940,7 +1020,7 @@ export function createThemeView({ store }) {
     const L = () => layerOf(id);
     const kind = L().kind;
     const isText = kind === 'group' || TEXT_KINDS.includes(kind);
-    if (tab === 'position') return positionRows(L, kind === 'image' || kind === 'shape');
+    if (tab === 'position') return positionRows(L, !f.parent); // a layer inside a group is placed by the group
     if (isText) {
       if (tab === 'content') return contentRows(id);
       return [...sizeRows(L, f.parent), row('Opacity', num(L, 'opacity', { min: 0, max: 100, step: 5, unit: '%' }).el), section('Text style'), ...styleRows(L)];
@@ -1007,13 +1087,13 @@ export function createThemeView({ store }) {
   // Settings that belong to the theme as a whole.
   function themeRows() {
     const T = () => draft;
-    const nameField = input('theme-name', name);
+    const nameField = input(`${design ? 'dz-' : ''}theme-name`, name);
     nameField.addEventListener('change', () => { name = nameField.value.trim() || name; nameField.value = name; renderThemes(currentId); commit(); });
-    const others = store.get().themeList.filter((t) => t.id !== currentId);
+    const others = rows().filter((t) => t.id !== currentId);
     const copy = createSelect({ label: 'Copy layers from', placeholder: 'Choose a theme' });
     copy.setOptions(others.map((t) => ({ value: String(t.id), label: t.name })));
     const copyBtn = button('Copy layers', async () => {
-      const t = store.get().themes[Number(copy.value)];
+      const t = byId()[Number(copy.value)];
       if (!t) return;
       const ok = await confirmDialog({
         openModal,
@@ -1039,8 +1119,7 @@ export function createThemeView({ store }) {
     copyWrap.append(copy.el, copyBtn);
     return [
       row('Name', nameField),
-      row('Start from', copyWrap),
-      hint('Starting points: copy the layers of another theme, then change them.'),
+      ...(design ? [] : [row('Start from', copyWrap), hint('Starting points: copy the layers of another theme, then change them.')]),
       section('Text style'),
       hint('Every layer starts from this style. A single layer can override it.'),
       row('Font', fontControl('Font', T, 'font')),
@@ -1048,7 +1127,7 @@ export function createThemeView({ store }) {
       row('Color', color('Text color', T, 'color', FG_PRESETS)),
       row('Align', choice('Alignment', T, 'align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right']])),
       row('Shadow', choice('Shadow', T, 'shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']])),
-      row('Line spacing', num(T, 'line_height', { min: 1, max: 2.5, step: 0.05, unit: '× text size' }).el),
+      row('Line spacing', num(T, 'line_height', { min: 0.5, max: 4, step: 0.05, unit: '× text size' }).el),
       section('Slide change'),
       row('Transition', choice('Slide transition', T, 'transition', TRANSITIONS)),
       row('Speed', choice('Transition speed', T, 'transition_ms', [[150, 'Fast'], [250, 'Normal'], [500, 'Slow'], [800, 'Very slow']], { numeric: true })),
@@ -1303,20 +1382,22 @@ export function createThemeView({ store }) {
     const several = themePicks.size > 1;
     $('btn-theme-delete').disabled = !currentId;
     $('btn-theme-delete').textContent = several ? `Delete ${themePicks.size}` : 'Delete';
-    $('btn-theme-default').disabled = !currentId || several || currentId === defaultId();
+    if (!design) {
+      $('btn-theme-default').disabled = !currentId || several || currentId === defaultId();
+      $('btn-theme-export').disabled = !currentId || several;
+    }
     $('btn-theme-duplicate').disabled = !currentId || several;
-    $('btn-theme-export').disabled = !currentId || several;
   }
 
   const add = createSelect({ label: 'Add a layer', placeholder: 'Add layer', onChange: (value) => { add.setValue(''); addLayer(value); } });
-  add.setOptions(ADD_OPTIONS.map(([value, label]) => ({ value, label })));
+  add.setOptions(ADD_OPTIONS.filter(([value]) => !design || DESIGN_KINDS.includes(value.split(':')[0])).map(([value, label]) => ({ value, label })));
   $('layer-add-slot').append(add.el);
   $('btn-undo').addEventListener('click', undo);
   $('btn-redo').addEventListener('click', redo);
 
   // ----- choosing and managing themes -----
   function choose(id) {
-    const t = store.get().themes[id];
+    const t = byId()[id];
     if (!t) return;
     dirty = false; // the theme being left was saved or discarded by the caller
     syncSave();
@@ -1337,7 +1418,7 @@ export function createThemeView({ store }) {
   }
 
   function renderThemes(selectId = currentId) {
-    const items = store.get().themeList;
+    const items = rows();
     themeList.setItems(items);
     const i = items.findIndex((t) => t.id === selectId);
     themeList.select(i >= 0 ? i : 0, { notify: false });
@@ -1352,8 +1433,8 @@ export function createThemeView({ store }) {
       value: `${name} copy`,
       confirmLabel: 'Duplicate',
       onSubmit: async (copyName) => {
-        const id = await api.createTheme(copyName.trim(), draft);
-        await loadThemes(store);
+        const id = await (design ? api.createDesign : api.createTheme)(copyName.trim(), draft);
+        await load(store);
         renderThemes(id);
         choose(id);
       },
@@ -1363,15 +1444,16 @@ export function createThemeView({ store }) {
   async function removeTheme() {
     if (!currentId) return;
     const ids = themePicks.size > 1 ? [...themePicks] : [currentId];
-    const themes = store.get().themes;
+    const themes = byId();
     const ok = await confirmDialog({
       openModal,
-      title: ids.length > 1 ? 'Delete themes' : 'Delete theme',
+      title: ids.length > 1 ? `Delete ${noun}s` : `Delete ${noun}`,
       confirmLabel: 'Delete',
       build(body) {
         const p = el('div', 'confirm-text');
-        if (ids.length > 1) p.append('Delete ', el('strong', '', `${ids.length} themes`), '? Events and items that use them go back to the default theme.');
-        else p.append('Delete ', el('strong', '', themes[ids[0]].name), '? Events and items that use it go back to the default theme.');
+        const after = design ? 'Run-sheet items that use it show as missing.' : 'Events and items that use it go back to the default theme.';
+        if (ids.length > 1) p.append('Delete ', el('strong', '', `${ids.length} ${noun}s`), `? ${design ? 'Run-sheet items that use them show as missing.' : 'Events and items that use them go back to the default theme.'}`);
+        else p.append('Delete ', el('strong', '', themes[ids[0]].name), `? ${after}`);
         body.append(p);
       },
     });
@@ -1380,19 +1462,19 @@ export function createThemeView({ store }) {
     syncSave();
     themePicks.clear();
     try {
-      const wasDefault = ids.includes(store.get().display.themeId);
-      for (const id of ids) await api.deleteTheme(id);
+      const wasDefault = !design && ids.includes(store.get().display.themeId);
+      for (const id of ids) await (design ? api.deleteDesign : api.deleteTheme)(id);
       if (wasDefault) updateDisplay(store, { themeId: null });
       currentId = null;
       draft = null;
-      await loadThemes(store);
+      await load(store);
       const next = renderThemes(null);
-      if (next) choose(next.id);
+      if (next) choose(next.id); else showNone();
     } catch (e) {
       note(String(e), true);
-      await loadThemes(store);
+      await load(store);
       const next = renderThemes(null);
-      if (next) choose(next.id);
+      if (next) choose(next.id); else showNone();
     }
   }
 
@@ -1428,10 +1510,10 @@ export function createThemeView({ store }) {
     if (!leaveChecked && !(await confirmLeave())) return;
     try {
       const id = await api.importTheme(path);
-      await Promise.all([loadMedia(store), loadThemes(store)]); // the theme's pictures are new library items
+      await Promise.all([loadMedia(store), load(store)]); // the theme's pictures are new library items
       renderThemes(id);
       choose(id);
-      note(`Added "${store.get().themes[id]?.name ?? 'the theme'}".`);
+      note(`Added "${byId()[id]?.name ?? 'the theme'}".`);
     } catch (e) {
       showError(e, String(e) === 'This theme is already in your list.' ? 'Theme already added' : 'Could not add theme');
     }
@@ -1445,23 +1527,39 @@ export function createThemeView({ store }) {
   });
   $('btn-theme-duplicate').addEventListener('click', duplicateTheme);
   $('btn-theme-delete').addEventListener('click', removeTheme);
-  $('btn-theme-export').addEventListener('click', exportTheme);
-  $('btn-theme-import').addEventListener('click', importTheme);
-  $('btn-theme-default').addEventListener('click', () => {
-    updateDisplay(store, { themeId: currentId });
-    renderThemes();
-    syncTools();
-  });
-
-  const sampleSel = createSelect({ label: 'Preview content', onChange: (v) => { sample = v; drawPreview(); } });
-  sampleSel.setOptions(Object.entries(SAMPLES).map(([value, s]) => ({ value, label: s.label })));
-  sampleSel.setValue(sample);
-  $('theme-sample-slot').append(sampleSel.el);
+  if (design) {
+    $('btn-theme-new').addEventListener('click', async () => {
+      if (!(await confirmLeave())) return;
+      openNameDialog({
+        title: 'New slide',
+        value: 'New slide',
+        confirmLabel: 'Create',
+        onSubmit: async (slideName) => {
+          const id = await api.createDesign(slideName.trim(), null);
+          await load(store);
+          renderThemes(id);
+          choose(id);
+        },
+      });
+    });
+  } else {
+    $('btn-theme-export').addEventListener('click', exportTheme);
+    $('btn-theme-import').addEventListener('click', importTheme);
+    $('btn-theme-default').addEventListener('click', () => {
+      updateDisplay(store, { themeId: currentId });
+      renderThemes();
+      syncTools();
+    });
+    const sampleSel = createSelect({ label: 'Preview content', onChange: (v) => { sample = v; drawPreview(); } });
+    sampleSel.setOptions(Object.entries(SAMPLES).map(([value, s]) => ({ value, label: s.label })));
+    sampleSel.setValue(sample);
+    $('theme-sample-slot').append(sampleSel.el);
+  }
 
   store.subscribe((_, changed2) => {
-    if (changed2.includes('themeList')) {
-      themeList.setItems(store.get().themeList);
-      const i = store.get().themeList.findIndex((t) => t.id === currentId);
+    if (changed2.includes(listKey)) {
+      themeList.setItems(rows());
+      const i = rows().findIndex((t) => t.id === currentId);
       if (i >= 0) themeList.select(i, { notify: false });
     }
     if (changed2.includes('display') || changed2.includes('media')) {
@@ -1479,7 +1577,7 @@ export function createThemeView({ store }) {
     flush: () => flushSave(), // used when the app is closing: unsaved changes are saved rather than lost
     activate() {
       const first = renderThemes(currentId);
-      if (first && !draft) choose(first.id);
+      if (first && !draft) choose(first.id); else if (!first) showNone();
       themeList.focus();
     },
   };

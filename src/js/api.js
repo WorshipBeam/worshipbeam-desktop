@@ -28,6 +28,10 @@ export const listEventItems = (eventId) => invoke('list_event_items', { eventId 
 export const addEventItem = (eventId, item) => invoke('add_event_item', { eventId, item });
 export const updateEventItem = (id, item) => invoke('update_event_item', { id, item });
 export const removeEventItem = (id) => invoke('remove_event_item', { id });
+export const listDesigns = () => invoke('list_designs');
+export const createDesign = (name, theme) => invoke('create_design', { name, theme });
+export const updateDesign = (id, name, theme) => invoke('update_design', { id, name, theme });
+export const deleteDesign = (id) => invoke('delete_design', { id });
 export const moveEventItem = (id, delta) => invoke('move_event_item', { id, delta });
 export const moveEventItemTo = (id, index) => invoke('move_event_item_to', { id, index });
 export const biblePassage = (translations, book, chapter, verseStart, verseEnd) =>

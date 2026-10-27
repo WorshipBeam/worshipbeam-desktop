@@ -148,13 +148,13 @@ export function openColorPicker(anchor, color, label, onPick) {
     openPicker = null;
     gone.disconnect();
     offEscape();
-    document.removeEventListener('mousedown', outside, true);
+    document.removeEventListener('pointerdown', outside, true);
     popup.remove();
     if (anchor.isConnected) anchor.focus(); // never leave focus on the removed popup
   }
   popup.addEventListener('focusout', (e) => { if (e.relatedTarget && !popup.contains(e.relatedTarget)) close(); }); // Tab leaves the popup: it closes, so focus never gets past it into the page behind
   offEscape = on('escape', () => { close(); return true; });
-  document.addEventListener('mousedown', outside, true);
+  document.addEventListener('pointerdown', outside, true);
   gone.observe(document.body, { childList: true, subtree: true });
 
   document.body.append(popup);

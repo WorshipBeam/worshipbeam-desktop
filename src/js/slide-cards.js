@@ -25,7 +25,7 @@ export function watchSlideView(store) {
 }
 
 // Songs, Bible verses and text slides have a card; pictures, videos, audio and clocks keep their own row.
-export const cardable = (slide) => slide.blank || !slide.audio && !slide.media && !slide.summary && !slide.widget && slide.columns?.length > 0;
+export const cardable = (slide) => slide.blank || slide.design || !slide.audio && !slide.media && !slide.summary && !slide.widget && slide.columns?.length > 0;
 
 // The theme without clocks and timers (they tick, a preview should not), and without its own background unless asked.
 function previewTheme(theme, withBackground) {
@@ -53,7 +53,7 @@ function stateFor(slide, ctx) {
     widget: null,
     background: ctx.first ? backgroundFor(ctx, display, media) : { kind: 'color', color: '#000000', text: null },
     theme: previewTheme(resolveTheme(ctx.themeId ?? null, ctx.store), ctx.first),
-    info: { title: ctx.title ?? '', eventName: ctx.eventName ?? '', key: ctx.songKey ?? null, next: null, timer: null },
+    info: { title: ctx.title ?? '', eventName: ctx.eventName ?? '', eventDate: ctx.eventDate ?? '', key: ctx.songKey ?? null, next: null, timer: null },
     black: false,
     display,
   };
@@ -95,7 +95,7 @@ function sweepSoon() {
   });
 }
 
-// Fills a list row with a card for `slide`. ctx: { store, themeId, bg, first, title, eventName, songKey }.
+// Fills a list row with a card for `slide`. ctx: { store, themeId, bg, first, title, eventName, eventDate, songKey }.
 export function renderSlideCard(row, slide, index, ctx) {
   row.classList.add('slide-card');
   const box = document.createElement('div');
@@ -149,7 +149,7 @@ export function renderSlideCard(row, slide, index, ctx) {
 // shows counts, and several changes in a row draw once.
 const looks = (s) => {
   const d = s.display;
-  return [s.media, s.themeList, d.themeId, d.bgMode, d.bg, d.bgMedia, d.bgDim, d.bgFit, d.translit, d.translitBible, d.showVersion, d.hideNumbers, d.hideRepeats, JSON.stringify(d.langFonts)];
+  return [s.media, s.themeList, s.designs, d.themeId, d.bgMode, d.bg, d.bgMedia, d.bgDim, d.bgFit, d.translit, d.translitBible, d.showVersion, d.hideNumbers, d.hideRepeats, JSON.stringify(d.langFonts)];
 };
 let seen = [];
 let queued = false;

@@ -4,6 +4,7 @@ mod bible_search;
 mod bible_store;
 mod browser_output;
 mod db;
+mod designs;
 mod events;
 mod fonts;
 mod legacy_data;
@@ -497,6 +498,30 @@ async fn update_theme(s: State<'_, Dbs>, id: i64, name: String, theme: themes::T
 }
 
 #[tauri::command]
+async fn list_designs(s: State<'_, Dbs>) -> Result<Vec<designs::DesignRow>, String> {
+    let c = s.events.lock().map_err(err)?;
+    designs::list(&c).map_err(err)
+}
+
+#[tauri::command]
+async fn create_design(s: State<'_, Dbs>, name: String, theme: Option<themes::Theme>) -> Result<i64, String> {
+    let c = s.events.lock().map_err(err)?;
+    designs::create(&c, &name, theme)
+}
+
+#[tauri::command]
+async fn update_design(s: State<'_, Dbs>, id: i64, name: String, theme: themes::Theme) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    designs::update(&c, id, &name, theme)
+}
+
+#[tauri::command]
+async fn delete_design(s: State<'_, Dbs>, id: i64) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    designs::delete(&c, id)
+}
+
+#[tauri::command]
 async fn delete_theme(s: State<'_, Dbs>, id: i64) -> Result<(), String> {
     let c = s.events.lock().map_err(err)?;
     themes::delete(&c, id)
@@ -907,6 +932,10 @@ pub fn run() {
             create_theme,
             update_theme,
             delete_theme,
+            list_designs,
+            create_design,
+            update_design,
+            delete_design,
             reset_themes,
             export_theme,
             export_songs,

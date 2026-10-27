@@ -5,7 +5,7 @@ use crate::db::nfc;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-const SCHEMA_VERSION: i64 = 14;
+const SCHEMA_VERSION: i64 = 15;
 
 fn items_ddl(table: &str) -> String {
     format!(
@@ -126,6 +126,7 @@ pub fn open(conn: &Connection) -> rusqlite::Result<()> {
     }
     crate::media::init(conn)?;
     crate::themes::init(conn)?;
+    crate::designs::init(conn)?;
     if version < 12 {
         // Live video items (a camera or capture card): the table is rebuilt to allow the new kind.
         let cols = "id, event_id, position, kind, title, song_id, lang, translations, book, chapter, verse_start, verse_end, body,
@@ -160,6 +161,33 @@ pub fn open(conn: &Connection) -> rusqlite::Result<()> {
     if version < 14 {
         // Pictures and videos can fill the screen, fit inside it or stretch to it.
         conn.execute_batch("ALTER TABLE event_items ADD COLUMN media_fit TEXT;")?;
+    }
+    if version < 15 {
+        // Designed slides: the table is rebuilt to allow the new kind, which points at a design.
+        let cols = "id, event_id, position, kind, title, song_id, lang, translations, book, chapter, verse_start, verse_end, body,
+                    timer_mode, duration_secs, target_time, clock_format, show_seconds,
+                    bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit, transition, theme_id, media_id, autoplay, repeat, media_fit";
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(&format!(
+            "CREATE TABLE event_items_new (
+               id INTEGER PRIMARY KEY,
+               event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+               position INTEGER NOT NULL,
+               kind TEXT NOT NULL CHECK (kind IN ('song', 'bible', 'slide', 'clock', 'timer', 'image', 'video', 'audio', 'camera', 'design')),
+               title TEXT, song_id INTEGER, lang TEXT,
+               translations TEXT, book TEXT, chapter INTEGER, verse_start INTEGER, verse_end INTEGER,
+               body TEXT,
+               timer_mode TEXT, duration_secs INTEGER, target_time TEXT,
+               clock_format TEXT, show_seconds INTEGER,
+               bg_mode TEXT NOT NULL DEFAULT 'inherit', bg_color TEXT, bg_media INTEGER, bg_dim INTEGER NOT NULL DEFAULT 0,
+               bg_text TEXT, bg_fit TEXT, transition TEXT, theme_id INTEGER,
+               media_id INTEGER, autoplay INTEGER, repeat INTEGER, media_fit TEXT, design_id INTEGER);
+             INSERT INTO event_items_new ({cols}) SELECT {cols} FROM event_items;
+             DROP TABLE event_items;
+             ALTER TABLE event_items_new RENAME TO event_items;
+             CREATE INDEX event_items_event ON event_items(event_id, position);"
+        ))?;
+        tx.commit()?;
     }
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
@@ -349,7 +377,7 @@ pub fn create_event(conn: &Connection, input: EventInput) -> Result<i64, String>
 /// The columns of an item that are copied with it (everything except its own id and the event it belongs to).
 const ITEM_COLUMNS: &str = "position, kind, title, song_id, lang, translations, book, chapter, verse_start, verse_end, body,
     timer_mode, duration_secs, target_time, clock_format, show_seconds, bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit,
-    transition, theme_id, media_id, autoplay, repeat, media_fit";
+    transition, theme_id, media_id, autoplay, repeat, media_fit, design_id";
 
 /// A copy of an event with all its items, background, theme and transitions: a duplicate, or (when `as_template`)
 /// a template to start new events from. Copying a template with `as_template` false starts an event from it.
@@ -426,6 +454,8 @@ pub struct ItemInput {
     pub repeat: Option<bool>,
     /// Image and video items: "fit" (all of it shows), "fill" (covers the screen, cropped) or "stretch" (default fit).
     pub media_fit: Option<String>,
+    /// Designed-slide items: the design.
+    pub design_id: Option<i64>,
 }
 
 fn valid_time(t: &str) -> bool {
@@ -506,6 +536,9 @@ fn clean_item(mut i: ItemInput) -> Result<ItemInput, String> {
                 return Err("Choose fit, fill or stretch.".into());
             }
         }
+        "design" => {
+            i.design_id.ok_or("Choose a slide.")?;
+        }
         "camera" => i.body = Some(clean_source(i.body.as_deref().unwrap_or(""))?),
         _ => return Err("Unknown item type.".into()),
     }
@@ -519,6 +552,14 @@ fn check_media(conn: &Connection, i: &ItemInput) -> Result<(), String> {
     if kind.as_deref() == Some(i.kind.as_str()) { Ok(()) } else { Err("That file is not in the library any more.".into()) }
 }
 
+/// A designed-slide item must point at a design that exists.
+fn check_design(conn: &Connection, i: &ItemInput) -> Result<(), String> {
+    match i.design_id.filter(|_| i.kind == "design") {
+        Some(d) if !crate::designs::exists(conn, d) => Err("That slide is not in the library any more.".into()),
+        _ => Ok(()),
+    }
+}
+
 /// The values of an item as named SQL parameters, so adding and editing cannot get a column and its value out of step.
 macro_rules! item_params {
     ($i:expr) => {
@@ -527,7 +568,7 @@ macro_rules! item_params {
             ":book": $i.book, ":chapter": $i.chapter, ":verse_start": $i.verse_start, ":verse_end": $i.verse_end, ":body": $i.body,
             ":lang": $i.lang, ":timer_mode": $i.timer_mode, ":duration_secs": $i.duration_secs, ":target_time": $i.target_time,
             ":clock_format": $i.clock_format, ":show_seconds": $i.show_seconds, ":media_id": $i.media_id, ":autoplay": $i.autoplay,
-            ":repeat": $i.repeat, ":media_fit": $i.media_fit,
+            ":repeat": $i.repeat, ":media_fit": $i.media_fit, ":design_id": $i.design_id,
         }
     };
 }
@@ -535,14 +576,15 @@ macro_rules! item_params {
 pub fn add_item(conn: &Connection, event_id: i64, input: ItemInput) -> Result<i64, String> {
     let i = clean_item(input)?;
     check_media(conn, &i)?;
+    check_design(conn, &i)?;
     let position: i64 = conn
         .query_row("SELECT COALESCE(MAX(position) + 1, 0) FROM event_items WHERE event_id=?", [event_id], |r| r.get(0))
         .map_err(|e| e.to_string())?;
     conn.execute(
         "INSERT INTO event_items (event_id, position, kind, title, song_id, translations, book, chapter, verse_start, verse_end, body, lang,
-                                  timer_mode, duration_secs, target_time, clock_format, show_seconds, media_id, autoplay, repeat, media_fit)
+                                  timer_mode, duration_secs, target_time, clock_format, show_seconds, media_id, autoplay, repeat, media_fit, design_id)
          VALUES (:event_id, :position, :kind, :title, :song_id, :translations, :book, :chapter, :verse_start, :verse_end, :body, :lang,
-                 :timer_mode, :duration_secs, :target_time, :clock_format, :show_seconds, :media_id, :autoplay, :repeat, :media_fit)",
+                 :timer_mode, :duration_secs, :target_time, :clock_format, :show_seconds, :media_id, :autoplay, :repeat, :media_fit, :design_id)",
         [&[(":event_id", &event_id as &dyn rusqlite::ToSql), (":position", &position)][..], item_params!(i)].concat().as_slice(),
     )
     .map_err(|e| e.to_string())?;
@@ -556,12 +598,13 @@ pub fn add_item(conn: &Connection, event_id: i64, input: ItemInput) -> Result<i6
 pub fn update_item(conn: &Connection, id: i64, input: ItemInput) -> Result<(), String> {
     let i = clean_item(input)?;
     check_media(conn, &i)?;
+    check_design(conn, &i)?;
     let n = conn
         .execute(
             "UPDATE event_items SET kind=:kind, title=:title, song_id=:song_id, translations=:translations, book=:book, chapter=:chapter,
                     verse_start=:verse_start, verse_end=:verse_end, body=:body, lang=:lang, timer_mode=:timer_mode, duration_secs=:duration_secs,
                     target_time=:target_time, clock_format=:clock_format, show_seconds=:show_seconds, media_id=:media_id, autoplay=:autoplay,
-                    repeat=:repeat, media_fit=:media_fit WHERE id=:id",
+                    repeat=:repeat, media_fit=:media_fit, design_id=:design_id WHERE id=:id",
             [&[(":id", &id as &dyn rusqlite::ToSql)][..], item_params!(i)].concat().as_slice(),
         )
         .map_err(|e| e.to_string())?;
@@ -674,6 +717,8 @@ pub struct ItemView {
     pub repeat: bool,
     /// Image and video items: "fit", "fill" or "stretch".
     pub media_fit: String,
+    /// Designed-slide items: the design (`missing` when it was deleted).
+    pub design_id: Option<i64>,
     pub bg: Bg,
     /// The background that applies here (None: the app's default).
     pub eff: Option<EffBg>,
@@ -720,7 +765,7 @@ pub fn list_items(
 
     let mut st = conn.prepare(
         "SELECT id, kind, title, song_id, translations, book, chapter, verse_start, verse_end, body, lang,
-                timer_mode, duration_secs, target_time, clock_format, show_seconds, media_id, autoplay, repeat, media_fit,
+                timer_mode, duration_secs, target_time, clock_format, show_seconds, media_id, autoplay, repeat, media_fit, design_id,
                 bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit, transition, theme_id
          FROM event_items WHERE event_id=? ORDER BY position",
     )?;
@@ -743,6 +788,7 @@ pub fn list_items(
         let media_id: Option<i64> = r.get("media_id")?;
         let autoplay: bool = r.get::<_, Option<bool>>("autoplay")?.unwrap_or(true);
         let repeat: bool = r.get::<_, Option<bool>>("repeat")?.unwrap_or(false);
+        let design_id: Option<i64> = r.get("design_id")?;
         let media_fit: String = r.get::<_, Option<String>>("media_fit")?.unwrap_or_else(|| "fit".into());
         let bg = bg_from_row(r)?;
         let transition: Option<String> = r.get("transition")?;
@@ -783,6 +829,10 @@ pub fn list_items(
                 let label = source.as_ref().and_then(|s| s.get("label")).and_then(|l| l.as_str()).unwrap_or("Video source").to_string();
                 (custom_title.clone().unwrap_or(label), "Live video".to_string(), false)
             }
+            "design" => match design_id.and_then(|d| conn.query_row("SELECT name FROM designs WHERE id=?", [d], |q| q.get::<_, String>(0)).ok()) {
+                Some(name) => (custom_title.clone().unwrap_or(name), "Designed slide".to_string(), false),
+                None => ("(slide was deleted)".to_string(), "Designed slide".to_string(), true),
+            },
             "image" | "video" | "audio" => {
                 let label = match kind.as_str() { "image" => "Image", "video" => "Video", _ => "Audio" };
                 match media_id.and_then(|m| conn.query_row("SELECT name FROM media WHERE id=?", [m], |q| q.get::<_, String>(0)).ok()) {
@@ -798,7 +848,7 @@ pub fn list_items(
         out.push(ItemView {
             id, kind, title, subtitle, missing, song_id, translations, book, chapter, verse_start: vs, verse_end: ve, body,
             custom_title, lang, timer_mode, duration_secs, target_time, clock_format,
-            show_seconds: show_seconds.unwrap_or(false), media_id, autoplay, repeat, media_fit, bg, eff: current.clone(), transition, theme_id, theme_eff: theme_id.or(event_theme),
+            show_seconds: show_seconds.unwrap_or(false), media_id, autoplay, repeat, media_fit, design_id, bg, eff: current.clone(), transition, theme_id, theme_eff: theme_id.or(event_theme),
         });
     }
     Ok(out)
@@ -1247,6 +1297,25 @@ mod tests {
         crate::media::delete(&c, std::path::Path::new("."), audio).unwrap();
         let views = list_items(&c, &songs_db(), &|_: &str, _: &str| None, ev).unwrap();
         assert!(views[1].missing && views[1].title == "(audio was deleted)");
+    }
+
+    #[test]
+    fn a_designed_slide_is_an_item_that_goes_missing_with_its_design() {
+        let c = db();
+        let ev = event(&c, "Sunday");
+        let design = crate::designs::create(&c, "Welcome", None).unwrap();
+        let item = |design_id| ItemInput { kind: "design".into(), design_id, ..Default::default() };
+        assert_eq!(add_item(&c, ev, item(None)).unwrap_err(), "Choose a slide.");
+        assert_eq!(add_item(&c, ev, item(Some(999))).unwrap_err(), "That slide is not in the library any more.");
+        add_item(&c, ev, item(Some(design))).unwrap();
+        let view = |c: &Connection| list_items(c, &songs_db(), &|_: &str, _: &str| None, ev).unwrap().remove(0);
+        let v = view(&c);
+        assert_eq!((v.title.as_str(), v.subtitle.as_str(), v.missing, v.design_id), ("Welcome", "Designed slide", false, Some(design)));
+        crate::designs::update(&c, design, "Greeting", crate::designs::starting_design()).unwrap();
+        assert_eq!(view(&c).title, "Greeting"); // renaming the design renames the item
+        crate::designs::delete(&c, design).unwrap();
+        let v = view(&c);
+        assert!(v.missing && v.title == "(slide was deleted)");
     }
 
     #[test]

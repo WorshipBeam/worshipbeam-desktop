@@ -24,6 +24,7 @@
       <button id="tab-bible" class="tab" role="tab" aria-selected="false">Bible</button>
       <button id="tab-media" class="tab" role="tab" aria-selected="false">Media</button>
       <button id="tab-themes" class="tab" role="tab" aria-selected="false">Themes</button>
+      <button id="tab-designs" class="tab" role="tab" aria-selected="false">Designs</button>
       <button id="tab-screens" class="tab" role="tab" aria-selected="false">Screens</button>
     </div>
     <div class="spacer"></div>
@@ -163,7 +164,7 @@
   <main id="themes-panes" class="themes-panes" hidden>
     <section class="pane" aria-label="Themes">
       <div class="pane-head"><span class="title">Themes</span><span class="pane-actions"><button id="btn-theme-default" class="btn small" disabled title="Songs, Bible and anything without its own theme use this one">Use as default</button><button id="btn-theme-duplicate" class="btn small" disabled>Duplicate</button><button id="btn-theme-delete" class="btn small" disabled>Delete</button></span></div>
-      <div id="themes-list-body" class="pane-body"></div>
+      <div id="themes-list-body" class="pane-body theme-list-body"></div>
       <div class="canvas-tools theme-files">
         <button id="btn-theme-import" class="btn small" title="Add a theme from a .wbtheme file">Import…</button>
         <button id="btn-theme-export" class="btn small" disabled title="Save this theme and its pictures as a .wbtheme file">Export…</button>
@@ -178,7 +179,7 @@
         <span class="tool-sep"></span>
         <button id="btn-undo" class="btn small" disabled title="Undo (Cmd/Ctrl+Z)">Undo</button>
         <button id="btn-redo" class="btn small" disabled title="Redo (Cmd/Ctrl+Shift+Z)">Redo</button>
-        <span id="theme-status" class="hint" hidden></span>
+        <span id="theme-status" class="hint theme-status" hidden></span>
         <span class="tool-spacer"></span>
         <span id="theme-unsaved" class="hint" hidden>Unsaved changes</span>
         <button id="btn-theme-revert" class="btn small" disabled title="Throw away the changes made since the last save">Revert</button>
@@ -193,6 +194,37 @@
     <section class="pane" aria-label="Properties">
       <div class="pane-head"><span id="theme-props-title" class="title">Properties</span></div>
       <div id="theme-form" class="theme-form"></div>
+    </section>
+  </main>
+  <main id="designs-panes" class="themes-panes" hidden>
+    <section class="pane" aria-label="Slides">
+      <div class="pane-head"><span class="title">Slides</span><span class="pane-actions"><button id="dz-btn-theme-new" class="btn small" title="Make a new slide">New</button><button id="dz-btn-theme-duplicate" class="btn small" disabled>Duplicate</button><button id="dz-btn-theme-delete" class="btn small" disabled>Delete</button></span></div>
+      <div id="dz-themes-list-body" class="pane-body theme-list-body"></div>
+      <div id="dz-layers-host" class="layers-host"></div>
+    </section>
+    <div id="dz-split-t1" class="splitter" aria-label="Resize slide list"></div>
+    <section class="pane" aria-label="Canvas">
+      <div class="pane-head"><span class="title">Canvas</span></div>
+      <div class="canvas-tools">
+        <span id="dz-layer-add-slot" title="Add a layer to the slide"></span>
+        <span class="tool-sep"></span>
+        <button id="dz-btn-undo" class="btn small" disabled title="Undo (Cmd/Ctrl+Z)">Undo</button>
+        <button id="dz-btn-redo" class="btn small" disabled title="Redo (Cmd/Ctrl+Shift+Z)">Redo</button>
+        <span id="dz-theme-status" class="hint theme-status" hidden></span>
+        <span class="tool-spacer"></span>
+        <span id="dz-theme-unsaved" class="hint" hidden>Unsaved changes</span>
+        <button id="dz-btn-theme-revert" class="btn small" disabled title="Throw away the changes made since the last save">Revert</button>
+        <button id="dz-btn-theme-save" class="btn small primary" disabled title="Save the changes to this slide (Cmd/Ctrl+S)">Save</button>
+      </div>
+      <div class="canvas-stage">
+        <div class="canvas-bleed"><div id="dz-theme-canvas-wrap" class="canvas-wrap"><div id="dz-theme-preview" class="theme-monitor"></div></div></div>
+        <div class="form-hint">Click a layer to select it. Drag to move, drag the handles to resize, arrow keys to nudge (Shift for bigger steps). Hold Alt to move without snapping. Layers are listed on the left.</div>
+      </div>
+    </section>
+    <div id="dz-split-t2" class="splitter" aria-label="Resize properties"></div>
+    <section class="pane" aria-label="Properties">
+      <div class="pane-head"><span id="dz-theme-props-title" class="title">Properties</span></div>
+      <div id="dz-theme-form" class="theme-form"></div>
     </section>
   </main>
 </div>

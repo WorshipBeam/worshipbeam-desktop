@@ -34,7 +34,7 @@ export function createSelect({ label, multi = false, max = 2, placeholder = '', 
   function close() {
     if (!popup) return;
     offEscape();
-    document.removeEventListener('mousedown', outside, true);
+    document.removeEventListener('pointerdown', outside, true);
     list.destroy();
     popup.remove();
     popup = list = null;
@@ -105,7 +105,7 @@ export function createSelect({ label, multi = false, max = 2, placeholder = '', 
       if (row) choose(options[Number(row.dataset.index)]);
     });
     list.el.addEventListener('keydown', (e) => { if (e.key === 'Tab') close(); });
-    document.addEventListener('mousedown', outside, true);
+    document.addEventListener('pointerdown', outside, true);
     offEscape = on('escape', () => { close(); return true; });
   }
 

@@ -8,10 +8,19 @@ export async function loadThemes(store) {
   return list;
 }
 
+// Reloads the designed slides into the store.
+export async function loadDesigns(store) {
+  const list = await api.listDesigns();
+  store.set({ designList: list, designs: Object.fromEntries(list.map((d) => [d.id, d])) });
+  return list;
+}
+
 // The theme to draw with. `id` is the one chosen for the event or item (null: the default theme from the
 // right pane, else the first theme in the list).
 export function resolveTheme(id, store) {
-  const { themes, themeList, display } = store.get();
+  const { themes, themeList, display, designs } = store.get();
+  // A designed slide is written "d" and its id (see events.js): its own background and layers are the theme.
+  if (typeof id === 'string' && id.startsWith('d') && designs[Number(id.slice(1))]) return enrichTheme(designs[Number(id.slice(1))].theme, store);
   return enrichTheme((themes[id] ?? themes[display.themeId] ?? themeList[0])?.theme ?? FALLBACK_THEME, store);
 }
 

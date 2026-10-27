@@ -55,7 +55,7 @@ pub struct Layer {
     pub h: f64,
     /// Of the whole layer, including its box.
     pub opacity: i64,
-    /// Degrees, for pictures and shapes.
+    /// Degrees, -180 to 180, clockwise. Any layer on the screen can be turned (one inside a group is placed by the group).
     pub rotation: i64,
     // Text style. None follows the theme.
     pub font: Option<String>,
@@ -363,10 +363,10 @@ impl Layer {
         check_style(self.font.as_deref(), self.weight, self.align.as_deref(), self.valign.as_deref(), self.shadow.as_deref())?;
         self.color = optional_hex(self.color.take(), "text")?;
         if let Some(l) = self.line_height {
-            within(l, 1.0, 2.5, "Line spacing")?;
+            within(l, 0.5, 4.0, "Line spacing")?;
         }
         one_of(&self.text_case, &["none", "upper", "lower"], "text case")?;
-        within(self.letter_spacing, 0.0, 1.0, "Letter spacing")?;
+        within(self.letter_spacing, -0.5, 2.0, "Letter spacing")?;
         self.outline_color = optional_hex(self.outline_color.take(), "outline")?;
         within(self.outline_width, 0.0, 20.0, "Outline thickness")?;
         self.line_bg = optional_hex(self.line_bg.take(), "line background")?;
@@ -432,7 +432,7 @@ impl Theme {
     pub fn validate(mut self) -> Result<Theme, String> {
         check_style(Some(&self.font), Some(self.weight), Some(&self.align), None, Some(&self.shadow))?;
         self.color = hex(&self.color).ok_or("Choose a valid text color.")?;
-        within(self.line_height, 1.0, 2.5, "Line spacing")?;
+        within(self.line_height, 0.5, 4.0, "Line spacing")?;
         one_of(&self.transition, &["none", "fade", "slide", "slideleft", "slideright", "zoom"], "transition")?;
         within(self.transition_ms as f64, 0.0, 3000.0, "Transition speed")?;
         self.background.validate()?;
@@ -750,7 +750,7 @@ mod tests {
         }
         assert_eq!(err(Theme { font: "x".repeat(81), ..Theme::default() }), "Unknown font.");
         assert_eq!(Layer { font: Some("Chilanka".into()), ..layer("a", "lyrics") }.font.as_deref(), Some("Chilanka"));
-        assert_eq!(err(Theme { line_height: 3.0, ..Theme::default() }), "Line spacing must be between 1 and 2.5.");
+        assert_eq!(err(Theme { line_height: 5.0, ..Theme::default() }), "Line spacing must be between 0.5 and 4.");
         assert_eq!(err(Theme { transition: "spin".into(), ..Theme::default() }), "Unknown transition.");
         let bg = |b: Background| Theme { background: b, ..Theme::default() };
         assert_eq!(err(bg(Background { color: "green".into(), ..Background::default() })), "Choose a valid background color.");

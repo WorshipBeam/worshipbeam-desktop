@@ -368,6 +368,15 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     }
   }
 
+  // {event} and {date} in a text layer become the event's name and date (an event's date as a long date, such as
+  // "October 26, 2026"); the text is left alone when there is nothing to put in.
+  function fillPlaceholders(t) {
+    if (!t.includes('{')) return t;
+    const [y, m, d] = String(info.eventDate ?? '').split('-').map(Number);
+    const date = y ? new Date(y, m - 1, d).toLocaleDateString(undefined, { dateStyle: 'long' }) : '';
+    return t.replaceAll('{event}', info.eventName ?? '').replaceAll('{date}', date);
+  }
+
   // Fills a layer's text element. Returns false when there is nothing to show.
   function fillText(text, l, cols) {
     if (l.kind === 'lyrics') {
@@ -403,7 +412,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       return text.childElementCount > 0;
     }
     if (l.kind === 'text') {
-      text.textContent = l.text;
+      text.textContent = fillPlaceholders(l.text);
       return l.text !== '';
     }
     if (l.kind === 'title') {

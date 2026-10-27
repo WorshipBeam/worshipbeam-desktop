@@ -16,6 +16,7 @@ const COMMANDS: &[&str] = &[
     "create_event",
     "create_song",
     "create_theme",
+    "create_design",
     "check_for_updates",
     "search_online_songs",
     "online_song",
@@ -27,6 +28,7 @@ const COMMANDS: &[&str] = &[
     "library_update_available",
     "apply_library_update",
     "delete_theme",
+    "delete_design",
     "download_bible",
     "export_run_sheet_text",
     "export_songs",
@@ -38,6 +40,7 @@ const COMMANDS: &[&str] = &[
     "import_songs",
     "import_theme",
     "list_event_items",
+    "list_designs",
     "list_events",
     "list_media",
     "list_monitors",
@@ -77,6 +80,7 @@ const COMMANDS: &[&str] = &[
     "update_event_item",
     "update_song",
     "update_theme",
+    "update_design",
 ];
 
 fn main() {

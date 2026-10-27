@@ -25,7 +25,7 @@ import { songOptions } from './transpose.js';
 import { createMediaView } from './media-view.js';
 import { createScreens } from './screens.js';
 import { loadServiceTimer, timerWidget, createServiceTimerSection } from './service-timer.js';
-import { loadThemes, resolveTheme, enrichTheme } from './theme.js';
+import { loadThemes, loadDesigns, resolveTheme, enrichTheme } from './theme.js';
 import { loadMedia, initFileDrop } from './media.js';
 import { resolveBackground } from './background.js';
 import { renderSlideRow, fromSongSlide, slidesHaveChords } from './slide-view.js';
@@ -43,7 +43,7 @@ initShortcuts();
 
 const $ = (id) => document.getElementById(id);
 const store = createStore({
-  tab: 'events',     // 'events' | 'songs' | 'bible' | 'media' | 'themes'
+  tab: 'events',     // 'events' | 'songs' | 'bible' | 'media' | 'themes' | 'designs'
   lang: '',
   song: null,        // loaded song
   live: null,        // { kind: 'song'|'verse', key, index, columns: [{ text, lang, ref }] } | null
@@ -58,6 +58,8 @@ const store = createStore({
   mediaList: [],         // library images, most recently used first
   themes: {},            // themes by id
   themeList: [],
+  designs: {},           // designed slides by id
+  designList: [],
   settingsOpen: false,
   timerOpen: false,   // the service timer strip in the right pane is open
   showChords: false,     // chords above the lyrics in the slide list (control window only)
@@ -172,9 +174,16 @@ window.addEventListener('songs-changed', () => { loadSongLanguages(); runSearch(
 runSearch();
 loadMedia(store); // the library, for backgrounds and the Media tab
 loadThemes(store);
+loadDesigns(store);
 initFileDrop(); // register the file-drop listeners once
 
 // ---------- Live / output ----------
+// The theme of what is live. Blank hides a designed slide's layers too (they are the slide), so only its background stays.
+const liveTheme = (live, blank) => {
+  const theme = resolveTheme(live?.theme ?? null, store);
+  return blank && typeof live?.theme === 'string' ? { ...theme, layers: [] } : theme;
+};
+
 // What Clear leaves: no picture or video, only a plain color.
 const plainBackground = (display) => ({ kind: 'color', color: display.bgMode === 'color' ? display.bg : '#000000', text: null });
 
@@ -185,7 +194,7 @@ function outputState() {
     widget: blank ? null : live?.widget ?? null,
     background: cleared ? plainBackground(display) : resolveBackground(live?.bg, display, media),
     transition: live?.transition ?? null,
-    theme: resolveTheme(live?.theme ?? null, store),
+    theme: liveTheme(live, blank),
     info: infoState(),
     black,
     display,
@@ -195,7 +204,7 @@ function outputState() {
 // What stage items (clock, service timer, next slide, title) show.
 function infoState() {
   const { live, serviceTimer } = store.get();
-  return { title: live?.title ?? '', eventName: live?.eventName ?? '', key: live?.songKey ?? null, next: live?.next ?? null, timer: timerWidget(serviceTimer) };
+  return { title: live?.title ?? '', eventName: live?.eventName ?? '', eventDate: live?.eventDate ?? '', key: live?.songKey ?? null, next: live?.next ?? null, timer: timerWidget(serviceTimer) };
 }
 
 // The state for one screen: the live content, with that screen's own theme, background and content settings.
@@ -382,7 +391,7 @@ function renderLiveMonitor(s) {
     widget: s.blank ? null : s.live?.widget ?? null,
     background: s.cleared ? plainBackground(s.display) : resolveBackground(s.live?.bg, s.display, s.media),
     transition: s.live?.transition ?? null,
-    theme: resolveTheme(s.live?.theme ?? null, store),
+    theme: liveTheme(s.live, s.blank),
     info: infoState(),
     black: s.black,
     display: s.display,
@@ -523,7 +532,7 @@ $('btn-clear').addEventListener('click', clearOutput);
 $('btn-output').addEventListener('click', () => screens.toggle());
 $('btn-settings').addEventListener('click', () => showSettings({ store, versions }));
 // The window is closing: let the theme editor save an edit made in the last moment, then the app quits.
-window.__TAURI__.event.listen('app:closing', () => { themeView?.flush(); });
+window.__TAURI__.event.listen('app:closing', () => { themeView?.flush(); designView?.flush(); });
 // A newer version is shown as a small mark on the Settings button, never as a pop-up over a service.
 store.subscribe((s, changed) => {
   if (!changed.includes('update')) return;
@@ -645,7 +654,7 @@ on('settings.open', () => showSettings({ store, versions }));
 
 const stepActive = (d) => {
   const { tab } = store.get();
-  if (tab === 'media' || tab === 'themes' || tab === 'screens') return false;
+  if (tab === 'media' || tab === 'themes' || tab === 'designs' || tab === 'screens') return false;
   return tab === 'events' ? eventsView.step(d) : tab === 'songs' ? step(d) : bible.step(d);
 };
 // A key pressed in an output window (arrow keys, Page Up / Page Down) steps the slides like the same key here.
@@ -653,7 +662,7 @@ api.listen('output:key', (e) => { if (e.payload?.action === 'black') toggleBlack
 api.listen('output:step', (e) => { if (e.payload?.delta) stepActive(Math.sign(e.payload.delta)); });
 on('slide.next', () => stepActive(1));
 on('slide.prev', () => stepActive(-1));
-for (const t of ['events', 'songs', 'bible', 'media', 'themes', 'screens']) on(`tab.${t}`, () => switchTab(t));
+for (const t of ['events', 'songs', 'bible', 'media', 'themes', 'designs', 'screens']) on(`tab.${t}`, () => switchTab(t));
 on('timer.toggle', () => (store.get().tab === 'events' ? eventsView.toggleTimer() : false));
 on('item.up', () => (store.get().tab === 'events' ? eventsView.moveSelected(-1) : false));
 on('item.down', () => (store.get().tab === 'events' ? eventsView.moveSelected(1) : false));
@@ -671,8 +680,8 @@ on('escape', () => {
   const { tab } = store.get();
   const songsTab = tab === 'songs';
   if (tab === 'screens') return false;
-  if (tab === 'events' || tab === 'media' || tab === 'themes') {
-    const view = { events: eventsView, media: mediaView, themes: themeView }[tab];
+  if (tab === 'events' || tab === 'media' || tab === 'themes' || tab === 'designs') {
+    const view = { events: eventsView, media: mediaView, themes: themeView, designs: designView }[tab];
     if (!view || view.el.contains(document.activeElement)) return false;
     view.focus();
     return true;
@@ -711,6 +720,8 @@ initSplitter($('split-rows'), {
 });
 initSplitter($('split-t1'), { container: root, variable: '--w-list', ...widths['--w-list'] });
 initSplitter($('split-t2'), { container: root, variable: '--w-props', min: 260, max: 620, storageKey: 'w-props', invert: true });
+initSplitter($('dz-split-t1'), { container: root, variable: '--w-list', ...widths['--w-list'] });
+initSplitter($('dz-split-t2'), { container: root, variable: '--w-props', min: 260, max: 620, storageKey: 'w-props', invert: true });
 // The media library gets most of the width; the preview beside it stays small.
 initSplitter($('split-m1'), { container: root, variable: '--w-media', min: 320, max: 1200, storageKey: 'w-media' });
 initSplitter($('split-e1'), { container: root, variable: '--w-list', ...widths['--w-list'] });
@@ -823,8 +834,8 @@ const placeholders = {
   songs: 'Search title or lyrics',
   bible: 'Go to a verse (John 3:16) or search words',
 };
-const TABS = ['events', 'songs', 'bible', 'media', 'themes', 'screens'];
-const VIEWS = { events: 'events-panes', songs: 'panes', bible: 'bible-panes', media: 'media-panes', themes: 'themes-panes', screens: 'screens-panes' };
+const TABS = ['events', 'songs', 'bible', 'media', 'themes', 'designs', 'screens'];
+const VIEWS = { events: 'events-panes', songs: 'panes', bible: 'bible-panes', media: 'media-panes', themes: 'themes-panes', designs: 'designs-panes', screens: 'screens-panes' };
 
 const bibleVersionIds = pickVersion();
 const mediaView = createMediaView({ store });
@@ -835,6 +846,13 @@ let themeViewLoading = null;
 function openThemeView() {
   themeViewLoading ??= import('./theme-view.js').then((m) => { themeView = m.createThemeView({ store }); return themeView; });
   themeViewLoading.then((view) => { if (store.get().tab === 'themes') view.activate(); });
+}
+// The same editor, for designed slides, is built the first time the Designs tab is opened.
+let designView = null;
+let designViewLoading = null;
+function openDesignView() {
+  designViewLoading ??= import('./theme-view.js').then((m) => { designView = m.createThemeView({ store, mode: 'design' }); return designView; });
+  designViewLoading.then((view) => { if (store.get().tab === 'designs') view.activate(); });
 }
 // A .wbtheme file opened from the system (double-click) is added and shown in the Themes tab. Song files cannot be
 // imported yet, and the message says so.
@@ -873,6 +891,7 @@ function applyTab(tab) {
   else if (tab === 'bible') bible.activate();
   else if (tab === 'media') mediaView.activate();
   else if (tab === 'themes') openThemeView();
+  else if (tab === 'designs') openDesignView();
   else if (tab === 'screens') screens.activate();
   else eventsView.activate();
 }
