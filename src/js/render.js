@@ -15,7 +15,12 @@ export function fontStack(name) {
 
 // Scripts whose letters join, stack or reorder: Arabic and its relatives, the Indic scripts, Thai, Lao, Khmer, Myanmar,
 // Tibetan. Space added between their letters can pull a word apart, so text in them is not spaced unless asked.
-const JOINED = /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Mongolian}\p{Script=Nko}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}\p{Script=Thai}\p{Script=Lao}\p{Script=Tibetan}\p{Script=Myanmar}\p{Script=Khmer}]/u;
+const JOINED = new RegExp('[' + [
+  'Arabic', 'Syriac', 'Mongolian', 'Nko', 'Manichaean', 'Adlam', 'Phags_Pa',
+  'Devanagari', 'Bengali', 'Gurmukhi', 'Gujarati', 'Oriya', 'Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Sinhala', 'Kaithi', 'Sharada', 'Brahmi', 'Saurashtra',
+  'Thai', 'Lao', 'Tai_Tham', 'Tai_Viet', 'Tai_Le', 'New_Tai_Lue', 'Khmer', 'Myanmar', 'Tibetan', 'Limbu', 'Lepcha', 'Meetei_Mayek',
+  'Javanese', 'Balinese', 'Sundanese', 'Batak', 'Buginese', 'Cham',
+].map((s) => `\\p{scx=${s}}`).join('') + ']', 'u'); // scx: the danda and other marks shared with these scripts count too
 export const canSpace = (text) => !JOINED.test(text);
 
 // Per-language text styles from the Fonts page: { ml: { font, weight, line_height, scale } }. A line in that
@@ -380,13 +385,12 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
   }
 
   // {event} and {date} in a text layer become the event's name and date (an event's date as a long date, such as
-  // "October 26, 2026"); the text is left alone when there is nothing to put in.
+  // "October 26, 2026"); with no event or no date they become nothing, so the screen never shows the braces.
   function fillPlaceholders(t) {
     if (!t.includes('{')) return t;
     const [y, m, d] = String(info.eventDate ?? '').split('-').map(Number);
     const date = y ? new Date(y, m - 1, d).toLocaleDateString(undefined, { dateStyle: 'long' }) : '';
-    // With no event or no date, the placeholder stays as typed.
-    return t.replaceAll('{event}', info.eventName || '{event}').replaceAll('{date}', date || '{date}');
+    return t.replaceAll('{event}', info.eventName ?? '').replaceAll('{date}', date);
   }
 
   // Fills a layer's text element. Returns false when there is nothing to show.

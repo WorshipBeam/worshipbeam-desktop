@@ -150,7 +150,7 @@ export function createMediaView({ store }) {
     const box = $('media-preview');
     let shown;
     if (m.kind === 'audio') {
-      const player = createAudioPlayer(m);
+      const player = createAudioPlayer(m, { origin: { tab: 'media', mediaId: m.id } }); // the top bar leads back to this file
       previewPlayers.push(player);
       box.append(player.el, el('div', 'media-info hint', describeMedia(m)));
       return;
@@ -298,8 +298,24 @@ export function createMediaView({ store }) {
     if (changed.includes('tab') && store.get().tab !== 'media') releasePreview();
   });
 
+  let wanted = null; // a file to select on the next activate (the clip in the top bar leads here)
   return {
     focus: () => active().focus(),
-    activate: () => { render(); active().focus(); },
+    want: (id) => { wanted = id; },
+    activate: () => {
+      if (wanted != null) {
+        const m = store.get().mediaList.find((x) => x.id === wanted);
+        if (m && tab !== 'all' && tab !== m.kind) { // the type that is showing does not hold it
+          tab = 'all';
+          tabs.select('all', { notify: false });
+          setPref('mediaTab', 'all');
+        }
+        render(wanted);
+        wanted = null;
+      } else {
+        render();
+      }
+      active().focus();
+    },
   };
 }

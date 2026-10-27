@@ -182,7 +182,7 @@ initFileDrop(); // register the file-drop listeners once
 // The theme of what is live. Blank hides a designed slide's layers too (they are the slide), so only its background stays.
 const liveTheme = (live, blank) => {
   const theme = resolveTheme(live?.theme ?? null, store);
-  return blank && typeof live?.theme === 'string' ? { ...theme, layers: [] } : theme;
+  return blank && isDesign(live?.theme) ? { ...theme, layers: [] } : theme;
 };
 
 // What Clear leaves: no picture or video, only a plain color.
@@ -209,11 +209,13 @@ function infoState() {
 }
 
 // The state for one screen: the live content, with that screen's own theme, background and content settings.
+const isDesign = (ref) => typeof ref === 'string' && !!store.get().designs[Number(ref.slice(1))]; // a designed slide that still exists
+
 function outputStateFor(config) {
   const state = outputState();
   const { themes } = store.get();
   // A designed slide is its own theme, so a screen's theme does not replace it.
-  if (config.themeId != null && themes[config.themeId] && typeof store.get().live?.theme !== 'string') state.theme = enrichTheme(themes[config.themeId].theme, store);
+  if (config.themeId != null && themes[config.themeId] && !isDesign(store.get().live?.theme)) state.theme = enrichTheme(themes[config.themeId].theme, store);
   if (config.bgMode === 'color') state.background = { kind: 'color', color: config.bgColor, text: state.background.text };
   if (config.bgMode === 'transparent') state.background = { kind: 'color', color: 'transparent', text: state.background.text };
   if (config.shows === 'info') {
@@ -882,8 +884,20 @@ async function openOpenedFiles() {
     for (const path of slides) await view.importPath(path);
   }
 }
-createNowPlaying({ store, host: $('now-playing') });
 const eventsView = createEventsView({ store, setLive, versions, defaultTranslations: bibleVersionIds ? [bibleVersionIds] : [], editSong: editSongById });
+// The clip in the top bar leads to the run-sheet item that is playing (the Events tab, with that item selected).
+createNowPlaying({
+  store,
+  host: $('now-playing'),
+  onOpen: (origin) => {
+    // The tab opens with the playing item (or file) selected: what was selected there before does not win.
+    const tab = origin?.tab === 'media' ? 'media' : 'events';
+    if (tab === 'media') mediaView.want(origin.mediaId);
+    else if (origin?.eventId != null && origin.itemId != null) eventsView.wantItem(origin.eventId, origin.itemId);
+    if (store.get().tab === tab) (tab === 'media' ? mediaView : eventsView).activate();
+    else switchTab(tab);
+  },
+});
 
 function applyTab(tab) {
   bibleSearch.close();

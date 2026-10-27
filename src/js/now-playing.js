@@ -20,13 +20,18 @@ function iconButton(label, name, onClick) {
   return b;
 }
 
-export function createNowPlaying({ store, host }) {
+export function createNowPlaying({ store, host, onOpen }) {
   const mark = el('span', 'playing-mark');
   const name = el('span', 'now-name');
   const time = el('span', 'now-time');
+  // The icon, name and time are one button: it leads to the item that is playing.
+  const open = el('button', 'now-open');
+  open.type = 'button';
+  open.append(mark, name, time);
+  open.addEventListener('click', () => onOpen(nowPlaying()?.origin ?? null));
   const toggle = iconButton('Pause', 'pause', () => pauseNowPlaying());
   const stop = iconButton('Stop', 'square', () => stopNowPlaying());
-  host.append(mark, name, time, toggle, stop);
+  host.append(open, toggle, stop);
   host.setAttribute('role', 'group');
   host.setAttribute('aria-label', 'Now playing');
 
@@ -41,7 +46,7 @@ export function createNowPlaying({ store, host }) {
       shown.key = `${n.kind}:${n.mediaId}:${label}`;
       name.textContent = label;
       mark.replaceChildren(icon(n.kind === 'video' ? 'play' : 'volume-2', 14));
-      host.title = n.kind === 'video' ? `Playing on the output: ${label}` : `Playing: ${label}`;
+      open.title = `${n.kind === 'video' ? 'Playing on the output' : 'Playing'}: ${label}. Click to show it in the run sheet.`;
     }
     const t = n.dur ? `${fmt(n.pos)} / ${fmt(n.dur)}` : fmt(n.pos);
     if (t !== shown.time) { shown.time = t; time.textContent = t; }

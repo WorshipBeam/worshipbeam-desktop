@@ -12,7 +12,7 @@ import { loadMedia } from './media.js';
 import { createVersionSelect } from './bible-library.js';
 import { createTransposeControl } from './components/transpose-control.js';
 import { songOptions } from './transpose.js';
-import { toggleAudio, stopAudio, audioPlayingId, onPlayback, playingMediaIds } from './media-player.js';
+import { toggleAudio, stopAudio, audioPlayingId, onPlayback, playingMediaIds, setPlaybackOrigin } from './media-player.js';
 import { openCameraItemDialog, cameraOf } from './camera-item-dialog.js';
 import { openMediaItemDialog } from './media-item-dialog.js';
 import { resolveTheme } from './theme.js';
@@ -37,6 +37,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   let items = [];         // run sheet of the selected event
   let shown = -1;         // index of the item whose slides are in the slides list
   let slides = [];        // normalized slides of `shown`
+  let wanted = null; // { eventId, itemId } to open on the next activate (see wantItem)
   const cache = new Map(); // item id -> slides, cleared whenever the run sheet reloads
   const songMeta = new Map(); // item id -> { id, key, original_key } of the song, for the key control
   let loadToken = 0;
@@ -95,6 +96,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       slide.setRepeat = (value) => saveMedia(slide.item, { repeat: value });
       slide.setFit = (fit) => saveMedia(slide.item, { media_fit: fit });
       slide.setAutoplay = (value) => saveMedia(slide.item, { autoplay: value });
+      slide.origin = { eventId: event?.id, itemId: slide.item?.id };
       const item = items[shown];
       const n = slides[0]?.blank ? i - 1 : i; // the blank slide is not counted, so the first lyric slide is still 1
       if (slide.design) row.classList.add('single-card'); // one preview, not stretched across the row
@@ -390,7 +392,8 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     if (shown < 0 || slideIndex < 0 || slideIndex >= slides.length) return;
     slidesList.select(slideIndex, { notify: false });
     const slide = slides[slideIndex];
-    if (slide.audio) { toggleAudio(slide.audio, !!slide.item?.repeat); return; } // audio plays here only, the output screens are not touched
+    if (slide.item?.kind === 'video') setPlaybackOrigin('video', { eventId: event.id, itemId: slide.item.id }); // the top bar leads back here
+    if (slide.audio) { toggleAudio(slide.audio, !!slide.item?.repeat, { eventId: event.id, itemId: slide.item.id }); return; } // audio plays here only, the output screens are not touched
     const key = liveKey(shown, slideIndex);
     const upNext = nextAfter(slideIndex);
     setLive({
@@ -798,7 +801,12 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     el: runList.el,
     focus: () => (items.length ? runList.focus() : eventsList.focus()),
     // Reload on every visit: items may have been added from the Songs or Bible tab.
-    activate: () => loadEvents(event?.id, { itemId: selectedItem()?.id ?? null, slide: slidesList.selectedIndex }).then(() => (items.length ? runList.focus() : eventsList.focus())),
+    activate() {
+      const w = wanted;
+      wanted = null;
+      if (w) return loadEvents(w.eventId).then(() => loadItems(w.itemId)).then(() => runList.focus());
+      return loadEvents(event?.id, { itemId: selectedItem()?.id ?? null, slide: slidesList.selectedIndex }).then(() => (items.length ? runList.focus() : eventsList.focus()));
+    },
     step,
     jump,
     refreshSlides,
@@ -843,6 +851,9 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       },
     },
     newEvent,
+    // The clip in the top bar leads to an item: remembered here, and shown by the next activate (which the tab switch
+    // calls), so the item that was selected before the tab was left does not win.
+    wantItem(eventId, itemId) { wanted = { eventId, itemId }; },
     moveSelected: (delta) => (document.activeElement === runList.el ? moveItem(delta) : false),
     ready: loadEvents(null),
   };

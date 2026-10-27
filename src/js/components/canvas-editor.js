@@ -393,6 +393,7 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
     field.setAttribute('aria-label', 'Edit the text');
     field.textContent = value;
     for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'color', 'textAlign', 'lineHeight', 'textShadow']) if (style[k] != null) field.style[k] = style[k];
+    // (The screen decides line by line; one text box cannot, so a text that mixes joined and other scripts is judged as a whole.)
     // As on the screen: spacing goes only to text without joined scripts (every script when the layer says so), and upper
     // or lower case only to text that has cased letters.
     const looks = (text) => {

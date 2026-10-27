@@ -38,6 +38,9 @@ export function playingMediaIds() {
   return ids;
 }
 let playingKey = '';
+let audioOrigin = null; // { eventId, itemId } of the run-sheet item the audio was started from
+let videoOrigin = null;
+export const setPlaybackOrigin = (kind, origin) => { if (kind === 'video') videoOrigin = origin; else audioOrigin = origin; };
 const tickListeners = new Set(); // told after every change of any player (the clip in the top bar follows them)
 export const onMediaTick = (fn) => { tickListeners.add(fn); };
 
@@ -45,10 +48,10 @@ export const onMediaTick = (fn) => { tickListeners.add(fn); };
 // plays on the output; its name is looked up by the caller.
 export function nowPlaying() {
   if (audio && nowPlaying_ && !audio.ended && (!audio.paused || audio.currentTime > 0)) {
-    return { kind: 'audio', mediaId: nowPlaying_.id, name: nowPlaying_.name, playing: !audio.paused, pos: audio.currentTime, dur: Number.isFinite(audio.duration) ? audio.duration : 0 };
+    return { kind: 'audio', mediaId: nowPlaying_.id, name: nowPlaying_.name, playing: !audio.paused, pos: audio.currentTime, dur: Number.isFinite(audio.duration) ? audio.duration : 0, origin: audioOrigin };
   }
   if (video && !video.ended && (video.playing || video.time > 0)) {
-    return { kind: 'video', mediaId: video.mediaId, playing: !!video.playing, pos: video.time, dur: video.duration || 0 };
+    return { kind: 'video', mediaId: video.mediaId, playing: !!video.playing, pos: video.time, dur: video.duration || 0, origin: videoOrigin };
   }
   return null;
 }
@@ -133,9 +136,11 @@ export function stopAudio() {
 }
 
 // Starts or pauses a file (also used by Enter on an audio slide).
-export function toggleAudio(media, repeat = false) {
+export function toggleAudio(media, repeat = false, origin = null) {
   const a = engine();
+  if (origin) audioOrigin = origin;
   if (nowPlaying_?.id !== media.id) {
+    audioOrigin = origin; // a file started from somewhere else (the Media tab) has no run-sheet item to lead to
     nowPlaying_ = media;
     a.loop = repeat;
     a.src = mediaUrl(media);
@@ -241,7 +246,7 @@ function buildPlayer(media, driver) {
 }
 
 // Audio: plays here. onRepeat(bool) is told when the repeat button is used.
-export function createAudioPlayer(media, { repeat = false, onRepeat = null } = {}) {
+export function createAudioPlayer(media, { repeat = false, onRepeat = null, origin = null } = {}) {
   let loop = repeat;
   return buildPlayer(media, {
     state() {
@@ -256,7 +261,7 @@ export function createAudioPlayer(media, { repeat = false, onRepeat = null } = {
         loop: active ? audio.loop : loop,
       };
     },
-    toggle: () => toggleAudio(media, loop),
+    toggle: () => toggleAudio(media, loop, origin),
     setLoop(v) {
       loop = v;
       if (nowPlaying_?.id === media.id && audio) audio.loop = v;

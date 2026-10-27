@@ -14,6 +14,10 @@
 .now-playing[hidden] { display: none; }
 .now-playing .playing-mark { display: inline-flex; flex: none; color: var(--live); animation: playing-pulse 1.2s ease-in-out infinite; }
 .now-playing.is-paused .playing-mark { animation: none; opacity: 0.5; }
+.now-open { appearance: none; -webkit-appearance: none; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 1px 4px; background: transparent; color: inherit; border: 0; border-radius: 3px; font: inherit; }
+.now-open:hover { background: var(--hover); }
+.now-open:active { background: var(--pressed); }
+.now-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .now-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .now-time { flex: none; color: var(--text-dim); font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .now-playing .playing-mark { animation: none; } }

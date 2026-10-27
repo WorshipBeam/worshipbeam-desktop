@@ -45,19 +45,22 @@ function autoplayControl(slide) {
 export function renderMediaCard(body, slide) {
   const card = el('div', 'media-card');
   // Clicking a setting is not picking the slide (that could send it live): the card keeps its clicks.
+  // The list is found when the button is pressed: a click that redraws the card has detached it by the time it ends.
+  let list = null;
+  card.addEventListener('pointerdown', () => { list = card.closest('.listbox'); }, true);
   for (const type of ['click', 'dblclick']) {
     card.addEventListener(type, (e) => {
       if (!e.target.closest('.media-options, .audio-player')) return;
       e.stopPropagation();
       // After a mouse click the list gets the keyboard back, so the arrow keys keep working (a key press does not move it).
-      if (type === 'click' && e.detail > 0 && !e.target.closest('input')) card.closest('.listbox')?.focus();
+      if (type === 'click' && e.detail > 0 && !e.target.closest('input')) (list ?? card.closest('.listbox'))?.focus();
     });
   }
 
   if (slide.audio) {
     const name = el('div', 'media-name');
     name.append(icon('music', 14), el('span', 'grow', slide.audio.name));
-    card.append(name, createAudioPlayer(slide.audio, { repeat: !!slide.item?.repeat, onRepeat: slide.setRepeat }).el);
+    card.append(name, createAudioPlayer(slide.audio, { repeat: !!slide.item?.repeat, onRepeat: slide.setRepeat, origin: slide.origin }).el);
     body.append(card);
     return;
   }
