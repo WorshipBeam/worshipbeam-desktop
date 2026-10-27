@@ -9,7 +9,7 @@ import { getPref, setPref } from './prefs.js';
 // - A video item plays on the output screens. The output window reports its state and takes commands, so the
 //   player here is a remote control for it.
 let audio = null;
-let nowPlaying = null; // library item loaded into `audio`
+let nowPlaying_ = null; // library item loaded into `audio`
 let video = null;      // state reported by the output screen playing a video item
 let sendVideo = () => {};
 const players = new Set(); // visible players, each with a sync() that redraws it
@@ -33,13 +33,43 @@ export const onPlayback = (fn) => { playbackListeners.add(fn); };
 // Library ids of the audio and video files that are playing right now.
 export function playingMediaIds() {
   const ids = new Set();
-  if (audio && !audio.paused && nowPlaying) ids.add(nowPlaying.id);
+  if (audio && !audio.paused && nowPlaying_) ids.add(nowPlaying_.id);
   if (video?.playing) ids.add(video.mediaId);
   return ids;
 }
 let playingKey = '';
+const tickListeners = new Set(); // told after every change of any player (the clip in the top bar follows them)
+export const onMediaTick = (fn) => { tickListeners.add(fn); };
+
+// What is playing or paused right now, for the top bar: { kind, mediaId, name?, playing, pos, dur } or null. A video
+// plays on the output; its name is looked up by the caller.
+export function nowPlaying() {
+  if (audio && nowPlaying_ && !audio.ended && (!audio.paused || audio.currentTime > 0)) {
+    return { kind: 'audio', mediaId: nowPlaying_.id, name: nowPlaying_.name, playing: !audio.paused, pos: audio.currentTime, dur: Number.isFinite(audio.duration) ? audio.duration : 0 };
+  }
+  if (video && !video.ended && (video.playing || video.time > 0)) {
+    return { kind: 'video', mediaId: video.mediaId, playing: !!video.playing, pos: video.time, dur: video.duration || 0 };
+  }
+  return null;
+}
+
+export function pauseNowPlaying() {
+  const n = nowPlaying();
+  if (!n) return;
+  if (n.kind === 'audio') toggleAudio(nowPlaying_);
+  else sendVideo({ type: 'toggle' });
+}
+
+export function stopNowPlaying() {
+  const n = nowPlaying();
+  if (!n) return;
+  if (n.kind === 'audio') { stopAudio(); return; }
+  if (n.playing) sendVideo({ type: 'toggle' });
+  sendVideo({ type: 'seek', value: 0 });
+}
 
 function syncAll() {
+  for (const fn of tickListeners) fn();
   const key = [...playingMediaIds()].join(',');
   if (key !== playingKey) {
     playingKey = key;
@@ -98,15 +128,15 @@ export function stopAudio() {
   audio.pause();
   audio.removeAttribute('src');
   audio.load();
-  nowPlaying = null;
+  nowPlaying_ = null;
   syncAll();
 }
 
 // Starts or pauses a file (also used by Enter on an audio slide).
 export function toggleAudio(media, repeat = false) {
   const a = engine();
-  if (nowPlaying?.id !== media.id) {
-    nowPlaying = media;
+  if (nowPlaying_?.id !== media.id) {
+    nowPlaying_ = media;
     a.loop = repeat;
     a.src = mediaUrl(media);
   }
@@ -115,7 +145,7 @@ export function toggleAudio(media, repeat = false) {
   syncAll();
 }
 
-export const audioPlayingId = () => (audio && !audio.paused ? nowPlaying?.id ?? null : null);
+export const audioPlayingId = () => (audio && !audio.paused ? nowPlaying_?.id ?? null : null);
 
 const setFill = (input) => input.style.setProperty('--fill', `${(Number(input.value) / Number(input.max)) * 100}%`);
 
@@ -215,7 +245,7 @@ export function createAudioPlayer(media, { repeat = false, onRepeat = null } = {
   let loop = repeat;
   return buildPlayer(media, {
     state() {
-      const active = nowPlaying?.id === media.id && audio;
+      const active = nowPlaying_?.id === media.id && audio;
       return {
         active: !!active,
         playing: !!active && !audio.paused,
@@ -229,11 +259,11 @@ export function createAudioPlayer(media, { repeat = false, onRepeat = null } = {
     toggle: () => toggleAudio(media, loop),
     setLoop(v) {
       loop = v;
-      if (nowPlaying?.id === media.id && audio) audio.loop = v;
+      if (nowPlaying_?.id === media.id && audio) audio.loop = v;
       onRepeat?.(v);
     },
     seek(fraction) {
-      if (nowPlaying?.id === media.id && Number.isFinite(audio.duration)) audio.currentTime = fraction * audio.duration;
+      if (nowPlaying_?.id === media.id && Number.isFinite(audio.duration)) audio.currentTime = fraction * audio.duration;
     },
     setVolume(v) {
       engine().volume = v;

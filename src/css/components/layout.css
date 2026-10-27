@@ -9,6 +9,14 @@
   background: var(--panel-alt);
 }
 .toolbar .spacer { flex: 1; }
+/* Audio or video playing, from any tab (see now-playing.js). */
+.now-playing { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 320px; margin-left: 10px; padding: 1px 4px 1px 8px; font-size: 12px; background: var(--panel-alt); border: 1px solid var(--border); border-radius: var(--radius); }
+.now-playing[hidden] { display: none; }
+.now-playing .playing-mark { display: inline-flex; flex: none; color: var(--live); animation: playing-pulse 1.2s ease-in-out infinite; }
+.now-playing.is-paused .playing-mark { animation: none; opacity: 0.5; }
+.now-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.now-time { flex: none; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .now-playing .playing-mark { animation: none; } }
 .pane-search { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--border); background: var(--panel-alt); }
 .pane-search .input, .pane-search .select-btn { width: 100%; }
 

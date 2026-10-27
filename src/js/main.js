@@ -13,6 +13,7 @@ import { createMonitor } from './monitor.js';
 import { openSongEditor } from './song-editor.js';
 import { openOnlineSongs } from './online-songs.js';
 import { createEventsView } from './events.js';
+import { createNowPlaying } from './now-playing.js';
 import { openEventChooser } from './event-dialogs.js';
 import { languageName, el } from './components/form.js';
 import { showSettings } from './settings-dialog.js';
@@ -880,6 +881,7 @@ async function openOpenedFiles() {
     for (const path of slides) await view.importPath(path);
   }
 }
+createNowPlaying({ store, host: $('now-playing') });
 const eventsView = createEventsView({ store, setLive, versions, defaultTranslations: bibleVersionIds ? [bibleVersionIds] : [], editSong: editSongById });
 
 function applyTab(tab) {
