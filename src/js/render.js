@@ -809,8 +809,12 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     return true;
   }
 
-  // Draws every layer of the theme for the current content. Pictures are reused; text is rebuilt (cheap).
+  // Draws every layer of the theme for the current content. Pictures are reused, and so is a text layer or group that
+  // is exactly as it was drawn last time (editing one layer in the theme designer leaves the others untouched: no
+  // rebuild, no new fitting, no flicker). Anything that moves or ticks by itself is always drawn again.
   let animated = [];
+  let layerCache = new Map(); // layer id -> { key, node, size } from the last draw
+  const moving = (l) => l.kind === 'marquee' || l.kind === 'clock' || l.kind === 'timer' || (l.children ?? []).some(moving);
   function drawLayers(t, cols) {
     const W = stage.offsetWidth;
     const H = stage.offsetHeight;
@@ -822,10 +826,23 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     const fits = [];
     const nodes = [];
     const seen = new Set();
+    const kept = [];
+    const nextCache = new Map();
+    const context = JSON.stringify([{ ...t, layers: 0, background: 0 }, cols, info, languageStylesKey(), W, H]);
     for (const l of t.layers ?? []) {
       if (l.kind === 'image') seen.add(l.id);
       for (const c of l.children ?? []) if (c.kind === 'image') seen.add(c.id);
       if (!l.visible) continue;
+      const cacheable = (l.kind === 'group' || TEXT_KINDS.includes(l.kind)) && !moving(l);
+      const key = cacheable ? context + JSON.stringify(l) : null;
+      const hit = key && layerCache.get(l.id);
+      if (hit && hit.key === key) {
+        nodes.push(hit.node);
+        kept.push({ l, size: hit.size });
+        nextCache.set(l.id, hit);
+        if (ANIMATED.includes(l.kind)) animated.push(hit.node);
+        continue;
+      }
       let node = null;
       if (l.kind === 'group') node = buildGroup(l, cols, k, W, H);
       else if (TEXT_KINDS.includes(l.kind)) {
@@ -846,10 +863,14 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     for (const id of [...imageNodes.keys()]) if (!seen.has(id)) imageNodes.delete(id);
     layerHost.replaceChildren(...nodes);
     fitted.clear();
+    for (const { l, size } of kept) fitted.set(l.id, size);
     for (const { node, l } of fits) {
       fitLayer(node, l.kind === 'marquee' ? { ...l, size_mode: 'fixed', shrink: false } : l, H); // one line that scrolls, so it never shrinks
-      fitted.set(l.id, parseFloat(node.style.fontSize) / H);
+      const size = parseFloat(node.style.fontSize) / H;
+      fitted.set(l.id, size);
+      if (!moving(l)) nextCache.set(l.id, { key: context + JSON.stringify(l), node, size });
     }
+    layerCache = nextCache;
     startMarquees(fits.filter(({ l }) => l.kind === 'marquee'), W);
   }
 
@@ -1013,6 +1034,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     refit() {
       if (!current) return;
       lastLayerKey = null;
+      layerCache = new Map(); // a font or a size may have changed under the same theme: fit everything again
       layoutWidget(theme);
       if (current.widget && visible(current)) {
         fitWidget(theme);

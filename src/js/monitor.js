@@ -18,15 +18,18 @@ export function createMonitor(box, { playsVideoItems = () => false, onVideo = nu
   const stage = createStage(stageEl, content, box, { video: false, playItems: playsVideoItems, onVideo, scroll });
   let aspect = 16 / 9;
 
+  let laidOut = 0; // the width the stage was last laid out for
   function layout() {
     const w = box.clientWidth;
     if (!w) return;
+    laidOut = w;
     stageEl.style.width = `${VIRTUAL_WIDTH}px`;
     stageEl.style.height = `${VIRTUAL_WIDTH / aspect}px`;
     stageEl.style.transform = `scale(${w / VIRTUAL_WIDTH})`;
     stage.refit();
   }
-  const resize = new ResizeObserver(layout);
+  // The observer reports once when it starts watching; skip that when the width is already laid out, so the stage is not drawn twice.
+  const resize = new ResizeObserver(() => { if (box.clientWidth !== laidOut) layout(); });
   resize.observe(box);
 
   return {

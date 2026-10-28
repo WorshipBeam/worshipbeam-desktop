@@ -42,6 +42,8 @@ export const { convertFileSrc } = window.__TAURI__.core;
 export const listMedia = () => invoke('list_media');
 // Files are imported by path: Rust copies them, so even a large video never passes through the webview.
 export const importMediaPaths = (paths) => invoke('import_media_paths', { paths });
+// A picture pasted into the theme or design editor: the bytes go in the request body and are kept out of the Media tab.
+export const importPictureBytes = (bytes) => invoke('import_picture_bytes', bytes);
 export const chooseFiles = (options) => window.__TAURI__.dialog.open(options);
 export const saveMediaThumb = (id, bytes) => invoke('save_media_thumb', bytes, { headers: { 'x-id': String(id) } });
 export const renameMedia = (id, name) => invoke('rename_media', { id, name });

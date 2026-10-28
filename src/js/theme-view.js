@@ -113,6 +113,10 @@ const START_SHAPE = {
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
+// Copied layers wait here, so they can be pasted into another theme too. `child`: it was copied out of a group.
+let layerClipboard = [];
+let pasteCount = 0;
+
 const row = (label, control) => {
   const r = el('div', 'setting-row');
   r.append(el('span', 'setting-label', label), control);
@@ -245,6 +249,8 @@ export function createThemeView({ store, mode = 'theme' }) {
     onSelect: (ids, primary) => selectFromCanvas(ids, primary),
     onDelete: (id) => removeLayer(id),
     onDuplicate: (id) => duplicateLayer(id),
+    onCopy: (id) => copyLayers(id),
+    onPaste: () => pasteFromClipboard(),
     onUndo: () => undo(),
     onRedo: () => redo(),
     onEditText(id) {
@@ -684,6 +690,15 @@ export function createThemeView({ store, mode = 'theme' }) {
     } else if ((ev.key === 'Delete' || ev.key === 'Backspace') && !ev.metaKey && !ev.ctrlKey) {
       ev.preventDefault();
       removeLayer(selected);
+    } else if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'c') {
+      ev.preventDefault();
+      copyLayers(selected);
+    }
+  });
+  layerList.el.addEventListener('keydown', (ev) => {
+    if (draft && (ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'v') {
+      ev.preventDefault();
+      pasteFromClipboard();
     }
   });
 
@@ -1380,6 +1395,79 @@ export function createThemeView({ store, mode = 'theme' }) {
     renderPanel();
     commit();
     syncTools();
+  }
+
+  function copyLayers(id) {
+    const found = targetsOf(id).map(find).filter(Boolean);
+    if (!found.length) return;
+    layerClipboard = found.map((f) => ({ layer: clone(f.layer), child: !!f.parent }));
+    pasteCount = 0;
+    // So a picture copied earlier in another program does not win over these layers when pasting.
+    navigator.clipboard?.writeText('Layers copied').catch(() => {});
+  }
+
+  // Cmd/Ctrl+V: a picture on the system clipboard becomes a picture layer (kept out of the Media tab); otherwise the
+  // layers copied here are pasted.
+  async function clipboardPicture() {
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((t) => t.startsWith('image/'));
+        if (type) return await item.getType(type);
+      }
+    } catch { /* the clipboard cannot be read, or holds no picture */ }
+    return null;
+  }
+
+  async function pasteFromClipboard() {
+    if (!draft) return;
+    const picture = await clipboardPicture();
+    if (!picture) { pasteLayers(); return; }
+    try {
+      const item = await api.importPictureBytes(new Uint8Array(await picture.arrayBuffer()));
+      await loadMedia(store);
+      insertLayer('image', { media_id: item.id });
+    } catch (e) {
+      showError(e, 'Could not paste the picture');
+    }
+  }
+
+  // Pasted layers go on top of the screen, a little off from the original; layers copied out of a group go into the
+  // selected group instead (or onto the screen as they are when none is selected).
+  function pasteLayers() {
+    if (!draft || !layerClipboard.length) return;
+    // A designed slide has no song or verse to show, so layers of those kinds copied from a theme are left out.
+    const source = design
+      ? layerClipboard
+        .filter((c) => DESIGN_KINDS.includes(c.layer.kind))
+        .map((c) => ({ ...c, layer: { ...c.layer, children: c.layer.children.filter((k) => DESIGN_KINDS.includes(k.kind)) } }))
+      : layerClipboard;
+    if (!source.length) { note('Those layers show a song or a verse, so they cannot go in a slide.', true); return; }
+    const needed = source.reduce((n, c) => n + 1 + c.layer.children.length, 0);
+    if (allLayers().length + needed > MAX_LAYERS) { note(`A theme can have at most ${MAX_LAYERS} layers.`, true); return; }
+    const taken = new Set(allLayers().map((l) => l.id));
+    const fresh = () => { let i = 1; while (taken.has(`l${i}`)) i++; taken.add(`l${i}`); return `l${i}`; };
+    const sel = find(selected);
+    const group = sel ? (sel.layer.kind === 'group' ? sel.layer : sel.parent) : null;
+    pasteCount += 1;
+    const pasted = [];
+    for (const { layer, child } of source) {
+      const copy = clone(layer);
+      copy.id = fresh();
+      for (const c of copy.children) c.id = fresh();
+      if (child && group && group.children.length < MAX_CHILDREN) {
+        group.children.push(copy);
+        collapsed.delete(group.id);
+      } else {
+        const shift = 2 * pasteCount;
+        Object.assign(copy, { x: Math.max(0, Math.min(copy.x + shift, 100 - copy.w)), y: Math.max(0, Math.min(copy.y + shift, 100 - copy.h)) });
+        draft.layers.push(copy);
+      }
+      pasted.push(copy.id);
+    }
+    setSelected(pasted[0], false);
+    picks = new Set(pasted);
+    changed();
+    renderPanel();
   }
 
   function duplicateLayer(id) {

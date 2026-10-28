@@ -39,6 +39,7 @@ const COMMANDS: &[&str] = &[
     "get_song",
     "identify_screens",
     "import_media_paths",
+    "import_picture_bytes",
     "import_songs",
     "import_theme",
     "list_event_items",

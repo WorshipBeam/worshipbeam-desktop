@@ -154,7 +154,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     await saveNotes(); // the note of the event being left
     event = events.find((e) => e.id === id) ?? null;
     syncNotes();
-    await loadItems(keep?.itemId ?? null, keep?.slide ?? 0);
+    await loadItems(keep?.itemId ?? null, keep?.slide ?? 0, keep?.quiet ?? false);
   }
 
   // ----- the event's note: a collapsible box under the run sheet, saved as you type -----
@@ -211,11 +211,24 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   notesText.addEventListener('blur', saveNotes);
   document.addEventListener('visibilitychange', () => { if (document.hidden) saveNotes(); }); // the window is being hidden or closed
 
-  async function loadItems(selectItemId = null, slide = 0) {
+  // `quiet` (coming back to this tab): when the run sheet and the selected item's slides are as they were, the lists
+  // stay as drawn instead of being rebuilt, which with slide previews is the slow part.
+  async function loadItems(selectItemId = null, slide = 0, quiet = false) {
     const token = ++loadToken;
     cache.clear();
-    items = event ? await api.listEventItems(event.id) : [];
+    const fresh = event ? await api.listEventItems(event.id) : [];
     if (token !== loadToken) return;
+    if (quiet && selectItemId != null && shown >= 0 && items[shown]?.id === selectItemId && JSON.stringify(fresh) === JSON.stringify(items)) {
+      const list = await resolve(items[shown]); // the song or passage itself may have been edited meanwhile
+      if (token !== loadToken) return;
+      if (JSON.stringify(list) === JSON.stringify(slides)) {
+        cache.set(items[shown].id, slides);
+        refreshMarks(); // what is live may have changed while the tab was away
+        syncButtons();
+        return;
+      }
+    }
+    items = fresh;
     $('runsheet-title').textContent = event ? event.name : 'Run sheet';
     $('runsheet-empty').hidden = !event || items.length > 0;
     $('runsheet-empty-text').textContent = event ? 'This run sheet is empty. Use Add to put songs, Bible passages, text slides, images, videos or audio in it.' : '';
@@ -809,7 +822,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
         showList(false); // the event is in the events list, not the templates
         return loadEvents(w.eventId, { itemId: w.itemId, slide: 0 }).then(() => runList.focus());
       }
-      return loadEvents(event?.id, { itemId: selectedItem()?.id ?? null, slide: slidesList.selectedIndex }).then(() => (items.length ? runList.focus() : eventsList.focus()));
+      return loadEvents(event?.id, { itemId: selectedItem()?.id ?? null, slide: slidesList.selectedIndex, quiet: true }).then(() => (items.length ? runList.focus() : eventsList.focus()));
     },
     step,
     jump,

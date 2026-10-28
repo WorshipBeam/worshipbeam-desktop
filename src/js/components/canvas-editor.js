@@ -9,7 +9,7 @@
 //   getItems(): [{ id, label, x, y, w, h }], bottom to top
 //   onChange(id, rect): called while dragging or nudging, for a live preview
 //   onCommit(): called when an interaction ends (save, add an undo step)
-//   onSelect(ids, primaryId | null), onDelete(id), onDuplicate(id), onUndo(), onRedo()
+//   onSelect(ids, primaryId | null), onDelete(id), onDuplicate(id), onCopy(id), onPaste(), onUndo(), onRedo()
 //   (onDelete and onDuplicate get the main selected id; the caller acts on the whole selection)
 
 const MIN = 1.5;            // smallest width or height, in percent
@@ -19,7 +19,7 @@ const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w', 'rot']; // 'rot' tu
 const round = (n) => Math.round(n * 100) / 100;
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
-export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect, onDelete, onDuplicate, onUndo, onRedo, onEditText = null }) {
+export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect, onDelete, onDuplicate, onCopy = () => {}, onPaste = () => {}, onUndo, onRedo, onEditText = null }) {
   const overlay = document.createElement('div');
   overlay.className = 'canvas-overlay';
   overlay.tabIndex = 0;
@@ -349,6 +349,8 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); (e.shiftKey ? onRedo : onUndo)(); return; }
     if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); onRedo(); return; }
     if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); if (selected) onDuplicate(selected); return; }
+    if (mod && e.key.toLowerCase() === 'c') { e.preventDefault(); if (selected) onCopy(selected); return; }
+    if (mod && e.key.toLowerCase() === 'v') { e.preventDefault(); onPaste(); return; }
     if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); const ids = getItems().map((i) => i.id); setSelection(ids, selected ?? ids[ids.length - 1] ?? null); return; }
     if (e.key === 'Escape') { if (selected) { e.stopPropagation(); select(null); } return; }
     if (!selected) return;
