@@ -218,6 +218,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     cache.clear();
     const fresh = event ? await api.listEventItems(event.id) : [];
     if (token !== loadToken) return;
+    $('runsheet-title').textContent = event ? event.name : 'Run sheet';
     if (quiet && selectItemId != null && shown >= 0 && items[shown]?.id === selectItemId && JSON.stringify(fresh) === JSON.stringify(items)) {
       const list = await resolve(items[shown]); // the song or passage itself may have been edited meanwhile
       if (token !== loadToken) return;
@@ -229,7 +230,6 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       }
     }
     items = fresh;
-    $('runsheet-title').textContent = event ? event.name : 'Run sheet';
     $('runsheet-empty').hidden = !event || items.length > 0;
     $('runsheet-empty-text').textContent = event ? 'This run sheet is empty. Use Add to put songs, Bible passages, text slides, images, videos or audio in it.' : '';
     runList.setItems(items);

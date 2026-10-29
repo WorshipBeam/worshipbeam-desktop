@@ -473,7 +473,8 @@ async fn set_item_background(s: State<'_, Dbs>, id: i64, background: events::Bg)
     events::set_item_background(&c, id, background)
 }
 
-/// The fonts installed on this computer, with the scripts each can draw. Scanned on the first call.
+/// The fonts installed on this computer, with the scripts each can draw. The scan starts when the app does; a call
+/// that comes before it is done waits for it.
 #[tauri::command]
 async fn list_system_fonts() -> Result<Vec<fonts::FontInfo>, String> {
     tauri::async_runtime::spawn_blocking(|| fonts::installed().to_vec()).await.map_err(err)
@@ -592,11 +593,12 @@ async fn import_songs(app: tauri::AppHandle, path: String) -> Result<song_file::
 }
 
 /// Saves a theme or a designed slide, with its pictures, as one `.wbtheme` or `.wbslide` file at a place the user chose.
-fn export_theme_file(app: &tauri::AppHandle, kind: theme_file::Kind, id: i64, path: &str) -> Result<(), String> {
+/// Videos are too large to put in the file: when the background is one, the answer says so, so it is not lost silently.
+fn export_theme_file(app: &tauri::AppHandle, kind: theme_file::Kind, id: i64, path: &str) -> Result<Option<String>, String> {
     let target = theme_file_path(path, kind)?;
     let s = app.state::<Dbs>();
     // Only the quick database reads are done under the lock; the picture files are read after it is released.
-    let (name, mut theme, found) = {
+    let (name, mut theme, found, videos) = {
         let c = s.events.lock().map_err(err)?;
         let (name, theme) = match kind {
             theme_file::Kind::Theme => themes::list(&c).map_err(err)?.into_iter().find(|t| t.id == id).map(|t| (t.name, t.theme)),
@@ -604,9 +606,10 @@ fn export_theme_file(app: &tauri::AppHandle, kind: theme_file::Kind, id: i64, pa
         }
         .ok_or_else(|| format!("{} not found", kind.noun()))?;
         // A picture that was deleted from the library is simply left out.
-        let found: Vec<(i64, media::MediaItem)> =
-            theme.media_ids().into_iter().filter_map(|mid| media::get(&c, &s.media_dir, mid).ok().map(|item| (mid, item))).filter(|(_, item)| item.kind == "image").collect();
-        (name, theme, found)
+        let items: Vec<(i64, media::MediaItem)> = theme.media_ids().into_iter().filter_map(|mid| media::get(&c, &s.media_dir, mid).ok().map(|item| (mid, item))).collect();
+        let videos: Vec<String> = items.iter().filter(|(_, item)| item.kind == "video").map(|(_, item)| item.name.clone()).collect();
+        let found: Vec<(i64, media::MediaItem)> = items.into_iter().filter(|(_, item)| item.kind == "image").collect();
+        (name, theme, found, videos)
     };
     let mut pictures: Vec<(String, Vec<u8>)> = Vec::new();
     let mut ids = Vec::new();
@@ -617,7 +620,8 @@ fn export_theme_file(app: &tauri::AppHandle, kind: theme_file::Kind, id: i64, pa
     }
     theme.remap_media(|m| ids.iter().position(|x| *x == m).map(|i| i as i64));
     let data = theme_file::pack(kind, &name, &theme, &pictures)?;
-    std::fs::write(target, data).map_err(err)
+    std::fs::write(target, data).map_err(err)?;
+    Ok((!videos.is_empty()).then(|| format!("The file was saved without the video background \"{}\": videos are too large to put in a {} file. Whoever opens it will see the event's background instead.", videos.join("\", \""), kind.noun())))
 }
 
 /// Adds the theme or slide in a file (and the pictures it brings) and returns its new id.
@@ -679,7 +683,7 @@ fn import_theme_file(app: &tauri::AppHandle, kind: theme_file::Kind, path: &str)
 }
 
 #[tauri::command]
-async fn export_theme(app: tauri::AppHandle, id: i64, path: String) -> Result<(), String> {
+async fn export_theme(app: tauri::AppHandle, id: i64, path: String) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || export_theme_file(&app, theme_file::Kind::Theme, id, &path)).await.map_err(err)?
 }
 
@@ -689,7 +693,7 @@ async fn import_theme(app: tauri::AppHandle, path: String) -> Result<i64, String
 }
 
 #[tauri::command]
-async fn export_design(app: tauri::AppHandle, id: i64, path: String) -> Result<(), String> {
+async fn export_design(app: tauri::AppHandle, id: i64, path: String) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || export_theme_file(&app, theme_file::Kind::Slide, id, &path)).await.map_err(err)?
 }
 
@@ -888,6 +892,11 @@ pub fn run() {
             let events_conn = Connection::open(data.join("events.db"))?;
             events::open(&events_conn)?;
             media::clean_staging(&data.join("media"));
+            // The scan of the installed fonts takes a second or two: it starts now, on a thread of its own, so the font lists
+            // are ready by the time one is opened. A call that comes before it is done simply waits for it.
+            std::thread::spawn(|| {
+                fonts::installed();
+            });
             let bible_dir = data.join("bibles");
             std::fs::create_dir_all(&bible_dir)?;
             bible_store::clean_leftovers(&bible_dir);

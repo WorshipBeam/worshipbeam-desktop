@@ -23,7 +23,7 @@ export function createMonitor(box, { playsVideoItems = () => false, onVideo = nu
   let laidOut = 0; // the width the stage was last laid out for
   function layout() {
     const w = box.clientWidth;
-    if (!w) return;
+    if (!w) { laidOut = 0; return; } // hidden: the next time it has a width it is laid out again
     laidOut = w;
     stageEl.style.width = `${VIRTUAL_WIDTH}px`;
     stageEl.style.height = `${VIRTUAL_WIDTH / aspect}px`;

@@ -1455,6 +1455,8 @@ export function createThemeView({ store, mode = 'theme' }) {
         collapsed.delete(group.id);
       } else {
         const shift = 2 * pasteCount;
+        const base = child ? START[copy.kind] : null; // a layer from a group has no box of its own: start from the usual one
+        if (base) Object.assign(copy, { x: base.x ?? 10, y: base.y ?? 10, w: base.w ?? 40, h: base.h ?? 20, scale: 100, size_mode: 'auto' });
         Object.assign(copy, { x: Math.max(0, Math.min(copy.x + shift, 100 - copy.w)), y: Math.max(0, Math.min(copy.y + shift, 100 - copy.h)) });
         draft.layers.push(copy);
       }
@@ -1611,8 +1613,9 @@ export function createThemeView({ store, mode = 'theme' }) {
       if (dirty) { note(`Save the ${noun} first, then export it.`, true); return; }
       const picked = await api.chooseSavePath({ defaultPath: `${name}.${ext}`, filters: THEME_FILES });
       if (!picked) return;
-      await (design ? api.exportDesign : api.exportTheme)(currentId, picked.toLowerCase().endsWith(`.${ext}`) ? picked : `${picked}.${ext}`);
-      note(`Saved "${name}" as a ${noun} file.`);
+      const warning = await (design ? api.exportDesign : api.exportTheme)(currentId, picked.toLowerCase().endsWith(`.${ext}`) ? picked : `${picked}.${ext}`);
+      if (warning) showError(warning, 'Video not included'); // the file is saved, but without the video background
+      else note(`Saved "${name}" as a ${noun} file.`);
     } catch (e) {
       note(String(e), true);
     }
