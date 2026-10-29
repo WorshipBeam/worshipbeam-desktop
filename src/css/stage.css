@@ -3,7 +3,7 @@
 .stage.hidden { opacity: 0; }
 /* The copy of the old words that fades out under the new ones: only the words stay visible. */
 .layer-host.layer-out { z-index: 1; }
-.layer-out, .layer-out *:not(.bar-line > div) { background: none !important; border-color: transparent !important; box-shadow: none !important; filter: none !important; }
+.layer-out, .layer-out *:not(.bar-line > div):not(.text-gradient) { background: none !important; border-color: transparent !important; box-shadow: none !important; filter: none !important; }
 .layer-out .layer-shape, .layer-out .layer-image, .layer-out .layer-title, .layer-out .layer-next, .layer-out .layer-key,
 .layer-out .layer-clock, .layer-out .layer-timer, .layer-out .layer.layer-text, .layer-out .layer-marquee { visibility: hidden; }
 /* margin:auto centers without clipping the start edge when content overflows. */

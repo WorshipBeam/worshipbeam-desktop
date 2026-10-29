@@ -886,13 +886,30 @@ export function createThemeView({ store, mode = 'theme' }) {
     ];
   }
 
+  // The text color: one color, or a gradient from the first color to a second. Same order as every other fill: the kind
+  // first, then its colors, then the direction. A gradient is not offered with line bars, which would cover it.
+  function textColorRows(L) {
+    const first = (label) => row(label, color('Text color', L, 'color', FG_PRESETS, 'Same as theme'));
+    if (L().line_bg && ['lyrics', 'translit'].includes(L().kind)) return [first('Color')];
+    const gradient = L().text_fill === 'gradient';
+    const rows = [row('Fill', choice('Text fill', L, 'text_fill', [['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true })), first(gradient ? 'Color 1' : 'Color')];
+    if (gradient) {
+      rows.push(
+        row('Color 2', color('Second text color', L, 'text_color2', FG_PRESETS)),
+        row('Direction', num(L, 'text_angle', { min: 0, max: 360, step: 5, unit: '°' }).el),
+        row('', angleButtons(L, 'text_angle')),
+      );
+    }
+    return rows;
+  }
+
   // The style fields a layer can override (empty means "same as the theme").
   function styleRows(L) {
     return [
       row('Font', fontControl('Font', L, 'font', { inherit: true })),
       hint('Text in a language that has its own font under Settings → Fonts uses that font instead.'),
       row('Weight', choice('Weight', L, 'weight', [[400, 'Regular'], [500, 'Medium'], [700, 'Bold']], { numeric: true, nullable: true })),
-      row('Color', color('Text color', L, 'color', FG_PRESETS, 'Same as theme')),
+      ...textColorRows(L),
       row('Align', choice('Alignment', L, 'align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right'], ['justify', 'Justify']], { nullable: true })),
       row('Vertical', choice('Vertical position', L, 'valign', [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']], { nullable: true })),
       row('Shadow', choice('Text shadow', L, 'shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']], { nullable: true })),

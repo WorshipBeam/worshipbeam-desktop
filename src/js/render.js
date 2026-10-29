@@ -33,7 +33,7 @@ export const languageStylesKey = () => JSON.stringify(languageStyles);
 
 // Used when no theme is given (matches the "Default" theme).
 // A complete layer with the same defaults as the backend's.
-export const blankLayer = (id, kind, extra = {}) => ({ id, name: '', kind, visible: true, locked: false, x: 10, y: 10, w: 20, h: 20, opacity: 100, rotation: 0, font: null, weight: null, color: null, align: null, valign: null, shadow: null, line_height: null, text_case: 'none', letter_spacing: 0, space_all_scripts: false, outline_color: null, outline_width: 2, line_bg: null, line_pad: 1, line_gap: 0.8, line_radius: 0, line_fit: 'full', line_fill: 'solid', line_bg2: '#000000', line_angle: 90, size_mode: 'fixed', size: 6, shrink: true, scale: 100, fill_mode: 'solid', fill: '#1c6dd0', fill2: '#0b1d3a', angle: 180, fill_opacity: 100, radius: 0, border_color: null, border_width: 0, border_style: 'solid', box_shadow: 'none', pad: 0, text: '', layout: 'row', hide_when_empty: true, shape: 'rectangle', media_id: null, fit: 'contain', clock_format: '24h', show_seconds: false, source: 'item', next_lines: 'full', direction: 'column', gap: 1, grow: 1, marquee_dir: 'left', marquee_speed: 8, marquee_from: 'text', children: [], ...extra });
+export const blankLayer = (id, kind, extra = {}) => ({ id, name: '', kind, visible: true, locked: false, x: 10, y: 10, w: 20, h: 20, opacity: 100, rotation: 0, font: null, weight: null, color: null, align: null, valign: null, shadow: null, line_height: null, text_case: 'none', letter_spacing: 0, space_all_scripts: false, outline_color: null, text_fill: 'solid', text_color2: '#ffe066', text_angle: 180, outline_width: 2, line_bg: null, line_pad: 1, line_gap: 0.8, line_radius: 0, line_fit: 'full', line_fill: 'solid', line_bg2: '#000000', line_angle: 90, size_mode: 'fixed', size: 6, shrink: true, scale: 100, fill_mode: 'solid', fill: '#1c6dd0', fill2: '#0b1d3a', angle: 180, fill_opacity: 100, radius: 0, border_color: null, border_width: 0, border_style: 'solid', box_shadow: 'none', pad: 0, text: '', layout: 'row', hide_when_empty: true, shape: 'rectangle', media_id: null, fit: 'contain', clock_format: '24h', show_seconds: false, source: 'item', next_lines: 'full', direction: 'column', gap: 1, grow: 1, marquee_dir: 'left', marquee_speed: 8, marquee_from: 'text', children: [], ...extra });
 const plain = (id, kind, extra) => blankLayer(id, kind, { fill_mode: 'none', size_mode: 'auto', ...extra });
 export const FALLBACK_THEME = {
   font: 'sans', weight: 500, color: '#ffffff', align: 'center', shadow: 'soft', line_height: 1.5, max_lines: 0,
@@ -376,6 +376,23 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     if (l.line_height) node.style.lineHeight = String(l.line_height);
   }
 
+  // Text colored by a gradient: the gradient is the background of the text block, cut to the shape of the letters. A
+  // text-shadow would show through the clear letters, so the shadow is drawn around the finished letters instead.
+  function gradientText(node, text, l) {
+    text.classList.add('text-gradient'); // the copy that fades out keeps its gradient
+    text.style.backgroundImage = `linear-gradient(${l.text_angle}deg, currentColor, ${l.text_color2})`;
+    text.style.backgroundClip = 'text';
+    text.style.webkitBackgroundClip = 'text';
+    text.style.webkitTextFillColor = 'transparent';
+    const shadow = l.shadow ? SHADOWS[l.shadow] ?? 'none' : layerHost.style.textShadow; // the layer's own, else the theme's
+    node.style.textShadow = 'none';
+    if (shadow && shadow !== 'none') {
+      // "x y blur color" for each comma-separated shadow (commas inside rgba() do not count)
+      const parts = shadow.split(/,(?![^(]*\))/).map((p) => p.trim()).filter(Boolean);
+      node.style.filter = parts.map((p) => `drop-shadow(${p})`).join(' ');
+    }
+  }
+
   // Upper or lower case, by the rules of each line's own language (so Turkish i and Greek final sigma come out right).
   // Scripts without case, such as Indic scripts, Arabic and Thai, come through unchanged. Clocks and timers redraw their own text, so they are left as they are.
   function applyCase(text, mode) {
@@ -614,9 +631,11 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       node.style.webkitTextStroke = `${outline.outline_width * 2 * k}px ${outline.outline_color}`;
       node.style.paintOrder = 'stroke fill';
     }
-    if (l.line_bg && (l.kind === 'lyrics' || l.kind === 'translit')) applyBars(text, l, k, H);
+    const barred = !!l.line_bg && (l.kind === 'lyrics' || l.kind === 'translit');
+    if (barred) applyBars(text, l, k, H);
     node.style.opacity = String(l.opacity / 100);
     textStyle(node, l);
+    if (l.text_fill === 'gradient' && !barred) gradientText(node, text, l); // a bar would cover the gradient
     text.style.margin = VALIGN[l.valign ?? 'middle'];
     node.append(text);
     if (group) {

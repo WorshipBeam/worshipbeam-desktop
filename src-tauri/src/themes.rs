@@ -80,6 +80,11 @@ pub struct Layer {
     pub space_all_scripts: bool,
     /// An outline around the letters: its color (None draws none) and thickness in pixels on a 1080-pixel screen. A group's covers its texts that have none.
     pub outline_color: Option<String>,
+    /// "solid" (the text color) or "gradient": from the text color to `text_color2`.
+    pub text_fill: String,
+    pub text_color2: String,
+    /// Gradient direction in degrees (0 is upward, 90 to the right, 180 downward).
+    pub text_angle: i64,
     pub outline_width: f64,
     /// Lyrics and transliteration: a bar behind each line. None draws no bars.
     pub line_bg: Option<String>,
@@ -183,6 +188,9 @@ impl Default for Layer {
             letter_spacing: 0.0,
             space_all_scripts: false,
             outline_color: None,
+            text_fill: "solid".into(),
+            text_color2: "#ffe066".into(),
+            text_angle: 180,
             outline_width: 2.0,
             line_bg: None,
             line_pad: 1.0,
@@ -399,6 +407,9 @@ impl Layer {
         one_of(&self.text_case, &["none", "upper", "lower"], "text case")?;
         within(self.letter_spacing, -0.5, 2.0, "Letter spacing")?;
         self.outline_color = optional_hex(self.outline_color.take(), "outline")?;
+        one_of(&self.text_fill, &["solid", "gradient"], "text fill")?;
+        self.text_color2 = hex(&self.text_color2).ok_or("Choose a valid second text color.")?;
+        within(self.text_angle as f64, 0.0, 360.0, "Text gradient angle")?;
         within(self.outline_width, 0.0, 20.0, "Outline thickness")?;
         self.line_bg = optional_hex_alpha(self.line_bg.take(), "line background")?;
         within(self.line_pad, 0.0, 10.0, "Line padding")?;
@@ -822,6 +833,9 @@ mod tests {
         assert!(theme_with(vec![Layer { fill: "#FF000080".into(), line_bg: Some("#00000000".into()), ..layer("a", "shape") }]).validate().is_ok(), "colors may carry an opacity");
         assert_eq!(one(Layer { color: Some("#ffffff00".into()), ..layer("a", "text") }), "Choose a valid text color.");
         assert_eq!(one(Layer { outline_color: Some("#ffffff80".into()), ..layer("a", "text") }), "Choose a valid outline color.");
+        assert!(theme_with(vec![Layer { text_fill: "gradient".into(), text_color2: "#FF8800".into(), ..layer("a", "text") }]).validate().is_ok());
+        assert_eq!(one(Layer { text_fill: "rainbow".into(), ..layer("a", "text") }), "Unknown text fill.");
+        assert_eq!(one(Layer { text_color2: "orange".into(), ..layer("a", "text") }), "Choose a valid second text color.");
         assert_eq!(one(Layer { marquee_speed: 0, ..layer("a", "marquee") }), "Scroll speed must be between 1 and 60.");
         assert_eq!(one(Layer { y: 120.0, ..layer("a", "shape") }), "A layer: top must be between -100 and 100.");
         // A layer may stick out past an edge.
