@@ -109,8 +109,125 @@ const EASE_IN = 'cubic-bezier(0.22, 0.61, 0.36, 1)';  // arrives quickly, settle
 const EASE_OUT = 'cubic-bezier(0.4, 0, 1, 1)';        // leaves gently, then goes
 const PHASE = 0.6; // each of the two halves takes this share of the transition time
 
+// Text that comes in a piece at a time: by word, letter or line. `from` is where a piece starts (null: it only fades in);
+// opacity and transform only. The words are what Intl.Segmenter says they are (a conjunct is never split), and the little
+// punctuation that follows a word comes in with it. Letters are only cut out of words in a script whose letters stand
+// alone (Latin, Cyrillic, Greek): cutting Malayalam, Tamil, Arabic and the like would break how the letters join, so
+// those words come in whole. Text kept in bars (see applyBars) is cut into its own lines, so it comes in by line.
+const STAGGER = {
+  words: { by: 'words', from: 'translateY(0.25em)' },
+  wordsfade: { by: 'words', from: null },
+  wordspop: { by: 'words', from: 'scale(0.8)' },
+  wordsslide: { by: 'words', from: 'translateX(-0.6em)' },
+  wordsdrop: { by: 'words', from: 'translateY(-0.5em)' },
+  letters: { by: 'letters', from: null },
+  lines: { by: 'lines', from: 'translateY(0.25em)' },
+  linesfade: { by: 'lines', from: null },
+  linesslide: { by: 'lines', from: 'translateX(-1.2em)' },
+};
+const STEP = { words: 0.3, letters: 0.08, lines: 0.5 }; // of the transition time, between one piece and the next
+const SEPARATE_LETTERS = /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}]+$/u;
+const wordSplitters = new Map();
+const graphemeSplitters = new Map();
+function splitter(cache, lang, granularity) {
+  if (!cache.has(lang)) {
+    let seg;
+    try { seg = new Intl.Segmenter(lang, { granularity }); } catch { seg = new Intl.Segmenter(undefined, { granularity }); } // an unknown language tag
+    cache.set(lang, seg);
+  }
+  return cache.get(lang);
+}
+
+// Puts the text back as it was, so it can be cut up another way.
+function uncut(root) {
+  for (const p of root.querySelectorAll('[data-p]')) p.replaceWith(p.textContent);
+  for (const w of root.querySelectorAll('[data-pw]')) w.replaceWith(...w.childNodes);
+  root.normalize();
+}
+
+function piecesIn(root, unit) {
+  const made = root.querySelectorAll('[data-p]');
+  if (made.length) {
+    if (made[0].dataset.p === unit) return [...made]; // this text was cut up this way before
+    uncut(root);
+  }
+  const pieces = [];
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const texts = [];
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) if (n.nodeValue.trim()) texts.push(n);
+  const piece = (text, inline) => {
+    const p = document.createElement('span');
+    p.dataset.p = unit;
+    if (!inline) p.style.display = 'inline-block'; // a block can move; an inline piece only fades
+    p.textContent = text;
+    pieces.push(p);
+    return p;
+  };
+  for (const node of texts) {
+    const lang = node.parentElement?.closest('[lang]')?.lang || undefined;
+    const items = []; // { word, text } in order: the words, and what lies between them
+    let prefix = ''; // an opening quote or bracket comes in with the word after it
+    for (const { segment, isWordLike } of splitter(wordSplitters, lang, 'word').segment(node.nodeValue)) {
+      const last = items.at(-1);
+      const space = /\s/.test(segment);
+      if (isWordLike) { items.push({ word: true, text: prefix + segment }); prefix = ''; }
+      else if (last?.word && !space) last.text += segment; // closing punctuation stays with its word
+      else if (!space) prefix += segment;
+      else { if (prefix) { items.push({ word: false, text: prefix }); prefix = ''; } items.push({ word: false, text: segment }); }
+    }
+    if (prefix) items.push({ word: false, text: prefix });
+    const out = document.createDocumentFragment();
+    for (const item of items) {
+      if (!item.word) { out.append(item.text); continue; }
+      if (unit === 'letters' && SEPARATE_LETTERS.test(item.text.replace(/[^\p{L}\p{N}]/gu, ''))) {
+        const word = document.createElement('span');
+        word.dataset.pw = '';
+        word.style.display = 'inline-block'; // the word does not break across lines
+        for (const { segment } of splitter(graphemeSplitters, lang, 'grapheme').segment(item.text)) word.append(piece(segment, true));
+        out.append(word);
+      } else {
+        out.append(piece(item.text, false));
+      }
+    }
+    node.replaceWith(out);
+  }
+  return pieces;
+}
+
+// Gradient text is the gradient behind the whole text block, cut to the letters. A piece that is fading or moving is painted
+// apart from its parent, so the parent's gradient would not reach it and its letters would stay clear. Each piece gets its
+// own copy of the gradient, placed so that it shows the same part of it that the piece sits on in the block.
+function sliceGradient(holder, pieces) {
+  const whole = holder.getBoundingClientRect();
+  const k = whole.width / (holder.offsetWidth || 1) || 1; // a scaled preview measures smaller than it is laid out
+  const size = `${holder.offsetWidth}px ${holder.offsetHeight}px`;
+  for (const p of pieces) {
+    const r = p.getBoundingClientRect();
+    p.style.backgroundImage = holder.style.backgroundImage;
+    p.style.backgroundSize = size;
+    p.style.backgroundRepeat = 'no-repeat';
+    p.style.backgroundPosition = `${(whole.left - r.left) / k}px ${(whole.top - r.top) / k}px`;
+    p.style.backgroundClip = 'text';
+    p.style.webkitBackgroundClip = 'text';
+  }
+}
+
+function playStaggered(el, name, ms, afterOut) {
+  const { by, from } = STAGGER[name];
+  const unit = by === 'lines' || el.querySelector('.bar-line') ? 'lines' : by; // text in bars always comes by line
+  const pieces = unit === 'lines' ? [...el.querySelectorAll('.line')] : piecesIn(el, unit);
+  if (!pieces.length) { playTransition(el, 'fade', ms, afterOut); return; } // nothing to take apart (a title, a clock): fade it
+  const holder = el.querySelector('.text-gradient');
+  if (holder) sliceGradient(holder, pieces);
+  const step = Math.min(ms * STEP[unit], Math.max(0, 1500 - ms) / pieces.length); // the whole reveal is over within 1.5 s (or one piece's own time, if longer)
+  const start = afterOut ? ms * PHASE : 0;
+  const frames = [{ opacity: 0, ...(from ? { transform: from } : {}) }, { opacity: 1, ...(from ? { transform: 'none' } : {}) }];
+  pieces.forEach((p, i) => p.animate(frames, { duration: ms, delay: start + i * step, easing: EASE_IN, fill: 'backwards' }));
+}
+
 // With `afterOut` the new text waits for the old to finish leaving (and stays invisible until then).
 function playTransition(el, name, ms = 250, afterOut = false) {
+  if (STAGGER[name]) { playStaggered(el, name, ms, afterOut); return; }
   const frames = FRAMES[name];
   if (!frames) return;
   // The layer's own opacity is where the fade ends, so a half-see-through layer does not flash to full first.
@@ -1003,7 +1120,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
         renderWidget(state.widget);
         const w = state.widget;
         const signature = [w.type, w.mode, w.title, w.format, w.seconds, w.target].join('|');
-        if (animate && signature !== lastSignature) playTransition(content, transition, speed);
+        if (animate && signature !== lastSignature) playTransition(content, STAGGER[transition] ? 'fade' : transition, speed); // a clock rewrites its text every second: nothing to cut up
         lastSignature = signature;
         return;
       }

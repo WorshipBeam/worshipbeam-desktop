@@ -294,8 +294,8 @@ fn set_background(conn: &Connection, table: &str, id: i64, bg: Bg) -> Result<(),
     Ok(())
 }
 
-/// Transitions the output can play when a slide changes.
-const TRANSITIONS: [&str; 7] = ["none", "fade", "slide", "slidedown", "slideleft", "slideright", "zoom"];
+/// Transitions the output can play when a slide changes: the same list as a theme's.
+use crate::themes::TRANSITIONS;
 
 /// Sets (or, with None, clears) the transition used for one item's slides.
 pub fn set_item_transition(conn: &Connection, id: i64, transition: Option<String>) -> Result<(), String> {

@@ -291,7 +291,9 @@ pub struct Theme {
     pub line_height: f64,
     /// Song stanzas longer than this are split into slides of at most this many lines. 0 follows the Lines per slide setting.
     pub max_lines: i64,
-    /// How a new slide appears: "none", "fade", "slide" (up), "slidedown", "slideleft", "slideright" or "zoom".
+    /// How a new slide appears: "none", "fade", "slide" (up), "slidedown", "slideleft", "slideright", "zoom", or one word
+    /// ("words", "wordsfade", "wordspop", "wordsslide", "wordsdrop"), letter ("letters") or line ("lines", "linesfade",
+    /// "linesslide") after another.
     pub transition: String,
     /// How long the slide transition takes, in milliseconds.
     pub transition_ms: i64,
@@ -318,6 +320,9 @@ impl Default for Theme {
         }
     }
 }
+
+/// How a new slide can appear (see `Theme::transition`). Items use the same list.
+pub const TRANSITIONS: &[&str] = &["none", "fade", "slide", "slidedown", "slideleft", "slideright", "zoom", "words", "wordsfade", "wordspop", "wordsslide", "wordsdrop", "letters", "lines", "linesfade", "linesslide"];
 
 fn one_of(value: &str, allowed: &[&str], what: &str) -> Result<(), String> {
     if allowed.contains(&value) { Ok(()) } else { Err(format!("Unknown {what}.")) }
@@ -482,7 +487,7 @@ impl Theme {
         self.color = hex(&self.color).ok_or("Choose a valid text color.")?;
         within(self.line_height, 0.5, 4.0, "Line spacing")?;
         within(self.max_lines as f64, 0.0, 12.0, "Lines per slide")?;
-        one_of(&self.transition, &["none", "fade", "slide", "slidedown", "slideleft", "slideright", "zoom"], "transition")?;
+        one_of(&self.transition, TRANSITIONS, "transition")?;
         within(self.transition_ms as f64, 0.0, 3000.0, "Transition speed")?;
         self.background.validate()?;
         if self.layers.iter().map(Layer::count).sum::<usize>() > MAX_LAYERS {
