@@ -43,6 +43,7 @@ initErrorLog();
 initShortcuts();
 
 const $ = (id) => document.getElementById(id);
+let eventsView = null; // made further down; the store can change (the themes load) before that
 const store = createStore({
   tab: 'events',     // 'events' | 'songs' | 'bible' | 'media' | 'themes' | 'designs'
   lang: '',
@@ -369,7 +370,7 @@ store.subscribe((s, changed) => {
     if (lines !== shownMaxLines) {
       shownMaxLines = lines;
       if (s.song) loadSong(s.song.id); // long stanzas are split (or joined) differently now
-      eventsView.refreshSlides();
+      eventsView?.refreshSlides();
     }
   }
   if (changed.includes('showChords')) {
@@ -892,7 +893,7 @@ async function openOpenedFiles() {
     for (const path of slides) await view.importPath(path);
   }
 }
-const eventsView = createEventsView({ store, setLive, versions, defaultTranslations: bibleVersionIds ? [bibleVersionIds] : [], editSong: editSongById });
+eventsView = createEventsView({ store, setLive, versions, defaultTranslations: bibleVersionIds ? [bibleVersionIds] : [], editSong: editSongById });
 // The clip in the top bar leads to the run-sheet item that is playing (the Events tab, with that item selected).
 createNowPlaying({
   store,
