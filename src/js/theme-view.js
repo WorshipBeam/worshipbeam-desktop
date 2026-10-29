@@ -444,7 +444,7 @@ export function createThemeView({ store, mode = 'theme' }) {
   // ----- form controls (each edits `getObj()[key]`; getObj is re-read each time so undo cannot leave a stale object) -----
   // `inherit` (a function giving the value to show when the field is empty) makes the field optional: empty means
   // "same as the theme" and is stored as null; a "Same as theme" button empties it.
-  function num(getObj, key, { min, max, step = 1, unit = '', range = null, inherit = null }) {
+  function num(getObj, key, { min, max, step = 1, unit = '', range = null, inherit = null, rebuild = false }) {
     const box = el('div', 'number-field');
     const shown = () => (getObj()[key] == null ? '' : String(getObj()[key]));
     const field = input('', shown(), inherit ? String(inherit()) : '');
@@ -452,13 +452,14 @@ export function createThemeView({ store, mode = 'theme' }) {
     field.setAttribute('aria-label', key);
     const current = () => { const v = parseFloat(field.value); return Number.isFinite(v) ? v : inherit ? Number(inherit()) : NaN; }; // 0 is a value too
     const apply = (v) => {
-      if (inherit && field.value.trim() === '' && v !== v) { getObj()[key] = null; changed(); return; } // emptied
+      if (inherit && field.value.trim() === '' && v !== v) { getObj()[key] = null; changed(); if (rebuild) renderPanel(); return; } // emptied
       if (!Number.isFinite(v)) { field.value = shown(); return; }
       const [lo, hi] = range ? range(getObj()) : [min, max];
       v = Math.round(Math.min(hi, Math.max(lo, Math.round(v / step) * step)) * 100) / 100;
       getObj()[key] = v;
       field.value = String(v);
       changed();
+      if (rebuild) renderPanel();
     };
     field.addEventListener('change', () => apply(parseFloat(field.value)));
     field.addEventListener('keydown', (e) => {
@@ -506,13 +507,13 @@ export function createThemeView({ store, mode = 'theme' }) {
 
   const yesNo = (label, getObj, key, rebuild = false) => choice(label, getObj, key, [[false, 'No'], [true, 'Yes']], { rebuild });
 
-  function color(label, getObj, key, presets, optional = null, { alpha = false } = {}) {
-    const cc = colorControl(presets, label, () => getObj()[key], (hex) => { getObj()[key] = hex; cc.sync(); changed(); }, { alpha });
+  function color(label, getObj, key, presets, optional = null, { alpha = false, rebuild = false } = {}) {
+    const cc = colorControl(presets, label, () => getObj()[key], (hex) => { getObj()[key] = hex; cc.sync(); changed(); if (rebuild) renderPanel(); }, { alpha });
     const wrap = el('div', 'color-optional');
     if (optional) {
       const none = el('button', 'btn small', optional);
       none.type = 'button';
-      none.addEventListener('click', () => { getObj()[key] = null; cc.sync(); changed(); });
+      none.addEventListener('click', () => { getObj()[key] = null; cc.sync(); changed(); if (rebuild) renderPanel(); });
       const base = cc.sync;
       cc.sync = () => { base(); none.setAttribute('aria-pressed', String(getObj()[key] == null)); };
       wrap.append(none);
@@ -622,6 +623,7 @@ export function createThemeView({ store, mode = 'theme' }) {
       picks.add(id);
       selected = id;
     }
+    panelMode = 'layer';
     cursor = id;
     renderLayers();
     renderPanel();
@@ -806,6 +808,7 @@ export function createThemeView({ store, mode = 'theme' }) {
   function selectFromCanvas(ids, primary) {
     picks = new Set(ids);
     selected = primary;
+    if (primary) panelMode = 'layer'; // choosing a layer shows its properties
     cursor = primary;
     renderLayers();
     renderPanel();
@@ -814,6 +817,7 @@ export function createThemeView({ store, mode = 'theme' }) {
 
   function setSelected(id) {
     selected = id;
+    if (id) panelMode = 'layer';
     picks = new Set(id ? [id] : []);
     cursor = id;
     renderLayers();
@@ -857,13 +861,18 @@ export function createThemeView({ store, mode = 'theme' }) {
     return fs.el;
   }
 
-  // A bar behind each line of lyrics or transliteration.
+  // A bar behind each line of lyrics or transliteration. The other fields show once a bar color is chosen.
   function lineBarRows(L) {
-    return [
+    const gradient = L().line_fill === 'gradient';
+    const rows = [
       section('Line bars'),
+      row(gradient ? 'Color 1' : 'Bar color', color('Line bar color', L, 'line_bg', BG_PRESETS, 'None', { alpha: true, rebuild: true })),
+    ];
+    if (!L().line_bg) return rows;
+    return [
+      ...rows,
       row('Bar fill', choice('Bar fill', L, 'line_fill', [['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true })),
-      row(L().line_fill === 'gradient' ? 'Color 1' : 'Bar color', color('Line bar color', L, 'line_bg', BG_PRESETS, 'None', { alpha: true })),
-      ...(L().line_fill === 'gradient'
+      ...(gradient
         ? [
             row('Color 2', color('Second line bar color', L, 'line_bg2', BG_PRESETS, null, { alpha: true })),
             row('Direction', num(L, 'line_angle', { min: 0, max: 360, step: 5, unit: '°' }).el),
@@ -889,11 +898,15 @@ export function createThemeView({ store, mode = 'theme' }) {
       row('Shadow', choice('Text shadow', L, 'shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']], { nullable: true })),
       ...(['clock', 'timer'].includes(L().kind) ? [] : [row('Letter case', choice('Letter case', L, 'text_case', [['none', 'As written'], ['upper', 'UPPERCASE'], ['lower', 'lowercase']]))]), // a clock or timer redraws its own text
       row('Line spacing', num(L, 'line_height', { min: 0.5, max: 4, step: 0.05, unit: '× size', inherit: () => draft.line_height }).el),
-      row('Letter spacing', num(L, 'letter_spacing', { min: -0.5, max: 2, step: 0.05, unit: 'em' }).el),
-      row('Other scripts', choice('Space out every script', L, 'space_all_scripts', [[false, 'Not spaced'], [true, 'Spaced too']])),
-      hint('Letter spacing applies to scripts written as separate letters, such as Latin, Cyrillic and Greek. Spacing scripts whose letters join (Malayalam, Tamil, Hindi, Arabic, Thai and others) can pull words apart, so they are left alone unless you choose Spaced too.'),
-      row('Outline', color('Text outline color', L, 'outline_color', FG_PRESETS, 'None')),
-      row('Outline size', num(L, 'outline_width', { min: 0.5, max: 20, step: 0.5, unit: 'px' }).el),
+      row('Letter spacing', num(L, 'letter_spacing', { min: -0.5, max: 2, step: 0.05, unit: 'em', rebuild: true }).el),
+      ...(L().letter_spacing
+        ? [
+            row('Other scripts', choice('Space out every script', L, 'space_all_scripts', [[false, 'Not spaced'], [true, 'Spaced too']])),
+            hint('Letter spacing applies to scripts written as separate letters, such as Latin, Cyrillic and Greek. Spacing scripts whose letters join (Malayalam, Tamil, Hindi, Arabic, Thai and others) can pull words apart, so they are left alone unless you choose Spaced too.'),
+          ]
+        : []),
+      row('Outline', color('Text outline color', L, 'outline_color', FG_PRESETS, 'None', { rebuild: true })),
+      ...(L().outline_color ? [row('Outline size', num(L, 'outline_width', { min: 0.5, max: 20, step: 0.5, unit: 'px' }).el)] : []),
       ...(['lyrics', 'translit'].includes(L().kind) ? lineBarRows(L) : []),
     ];
   }
@@ -940,12 +953,14 @@ export function createThemeView({ store, mode = 'theme' }) {
       rows.push(row('Fill opacity', num(L, 'fill_opacity', { min: 0, max: 100, step: 5, unit: '%' }).el));
     }
     if (!shape || L().shape === 'rectangle') rows.push(row('Corner radius', num(L, 'radius', { min: 0, max: 200, step: 2, unit: 'px' }).el));
-    rows.push(
-      row('Border', num(L, 'border_width', { min: 0, max: 20, unit: 'px' }).el),
-      row('Border color', color('Border color', L, 'border_color', FG_PRESETS, 'None')),
-      row('Border style', choice('Border style', L, 'border_style', [['solid', 'Solid'], ['dashed', 'Dashed']])),
-      row('Shadow', choice('Box shadow', L, 'box_shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']])),
-    );
+    rows.push(row('Border', num(L, 'border_width', { min: 0, max: 20, unit: 'px', rebuild: true }).el));
+    if (L().border_width) {
+      rows.push(
+        row('Border color', color('Border color', L, 'border_color', FG_PRESETS, 'None')),
+        row('Border style', choice('Border style', L, 'border_style', [['solid', 'Solid'], ['dashed', 'Dashed']])),
+      );
+    }
+    rows.push(row('Shadow', choice('Box shadow', L, 'box_shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']])));
     return rows;
   }
 
@@ -1086,9 +1101,13 @@ export function createThemeView({ store, mode = 'theme' }) {
       }
       return [
         row('Corner radius', num(L, 'radius', { min: 0, max: 200, step: 2, unit: 'px' }).el),
-        row('Border', num(L, 'border_width', { min: 0, max: 20, unit: 'px' }).el),
-        row('Border color', color('Border color', L, 'border_color', FG_PRESETS, 'None')),
-        row('Border style', choice('Border style', L, 'border_style', [['solid', 'Solid'], ['dashed', 'Dashed']])),
+        row('Border', num(L, 'border_width', { min: 0, max: 20, unit: 'px', rebuild: true }).el),
+        ...(L().border_width
+          ? [
+              row('Border color', color('Border color', L, 'border_color', FG_PRESETS, 'None')),
+              row('Border style', choice('Border style', L, 'border_style', [['solid', 'Solid'], ['dashed', 'Dashed']])),
+            ]
+          : []),
         row('Shadow', choice('Box shadow', L, 'box_shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']])),
       ];
     }
