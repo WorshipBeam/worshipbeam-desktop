@@ -8,14 +8,16 @@ const VIRTUAL_WIDTH = 1920;
 // options.playsVideoItems(): true while this preview should play a video item itself (when there is no output).
 // options.onVideo(state): reports that video's state, like an output window does.
 // options.scroll: true to let scrolling text move (only the theme editor's preview does; other previews show it at rest).
-export function createMonitor(box, { playsVideoItems = () => false, onVideo = null, scroll = false } = {}) {
+// options.video: true to play a background video (only the theme editor's preview does; other previews show its still frame).
+//   The video waits while the preview is out of sight (another tab, or the window is hidden).
+export function createMonitor(box, { playsVideoItems = () => false, onVideo = null, scroll = false, video = false } = {}) {
   const stageEl = document.createElement('div');
   stageEl.className = 'stage';
   const content = document.createElement('div');
   content.className = 'content';
   stageEl.append(content);
   box.append(stageEl);
-  const stage = createStage(stageEl, content, box, { video: false, playItems: playsVideoItems, onVideo, scroll });
+  const stage = createStage(stageEl, content, box, { video, playItems: playsVideoItems, onVideo, scroll });
   let aspect = 16 / 9;
 
   let laidOut = 0; // the width the stage was last laid out for
@@ -31,11 +33,13 @@ export function createMonitor(box, { playsVideoItems = () => false, onVideo = nu
   // The observer reports once when it starts watching; skip that when the width is already laid out, so the stage is not drawn twice.
   const resize = new ResizeObserver(() => { if (box.clientWidth !== laidOut) layout(); });
   resize.observe(box);
+  const sight = video ? new IntersectionObserver(([e]) => stage.hold(!e.isIntersecting)) : null;
+  sight?.observe(box);
 
   return {
     render: (state, { animate = previewAnimationOn() } = {}) => stage.render(state, { animate }),
     layout,
-    destroy() { resize.disconnect(); stageEl.remove(); },
+    destroy() { resize.disconnect(); sight?.disconnect(); stageEl.remove(); },
     control: (cmd) => stage.control(cmd),
     fittedSize: (id) => stage.fittedSize(id),
     visible: () => box.offsetParent !== null, // only the preview that is on screen is drawn

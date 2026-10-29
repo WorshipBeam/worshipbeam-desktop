@@ -1,5 +1,6 @@
 import * as api from './api.js';
 import { FALLBACK_THEME } from './render.js';
+import { thumbUrl } from './media.js';
 
 // Reloads the themes into the store.
 export async function loadThemes(store) {
@@ -40,7 +41,9 @@ export function enrichTheme(theme, store) {
   const bg = theme.background;
   return {
     ...theme,
-    background: bg && bg.mode === 'image' && media[bg.media_id]?.path ? { ...bg, url: api.convertFileSrc(media[bg.media_id].path) } : bg,
+    background: bg && bg.mode === 'image' && media[bg.media_id]?.path
+      ? { ...bg, url: api.convertFileSrc(media[bg.media_id].path), ...(media[bg.media_id].kind === 'video' ? { video: true, poster: thumbUrl(media[bg.media_id]) } : {}) }
+      : bg,
     layers: (theme.layers ?? []).map(withUrl),
   };
 }

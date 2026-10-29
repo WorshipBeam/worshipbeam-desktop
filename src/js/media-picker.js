@@ -5,14 +5,15 @@ import { pushDropHandler } from './media.js';
 import { renderMediaRow, importIntoLibrary, chooseAndImport } from './media-row.js';
 import { showError } from './components/error-dialog.js';
 
-const WORDS = { image: ['image', 'Images', 'an image'], video: ['video', 'Videos', 'a video'], audio: ['audio file', 'Audio', 'an audio file'] };
+const WORDS = { visual: ['picture or video', 'Pictures and videos', 'a picture or video'], image: ['image', 'Images', 'an image'], video: ['video', 'Videos', 'a video'], audio: ['audio file', 'Audio', 'an audio file'] };
 
 // Choose one library file of a kind (importing a new one if needed). onPick(item) runs when it is chosen; it may be
 // async, and if it throws the message shows in the dialog and the dialog stays open. extra(body) can add fields
 // below the list (it is called once the dialog exists, so it may focus them).
 export function openMediaPicker({ store, kind = 'image', title = 'Choose an image', confirmLabel = 'Use image', selectedId = null, extra = null, onPick }) {
   const [word, plural, article] = WORDS[kind];
-  const ofKind = () => store.get().mediaList.filter((m) => m.kind === kind);
+  const kinds = kind === 'visual' ? ['image', 'video'] : [kind]; // 'visual': a picture or a video
+  const ofKind = () => store.get().mediaList.filter((m) => kinds.includes(m.kind));
 
   const list = createListbox({
     label: plural,
@@ -36,8 +37,8 @@ export function openMediaPicker({ store, kind = 'image', title = 'Choose an imag
 
   const showStatus = (text) => { if (text) showError(text, 'Import problem'); };
   const added = (mine) => refresh(mine.length ? mine[mine.length - 1].id : undefined);
-  const importPaths = async (paths) => added(await importIntoLibrary({ store, paths, kinds: [kind], onStatus: showStatus }));
-  const importFiles = async () => added(await chooseAndImport({ store, kinds: [kind], onStatus: showStatus }));
+  const importPaths = async (paths) => added(await importIntoLibrary({ store, paths, kinds, onStatus: showStatus }));
+  const importFiles = async () => added(await chooseAndImport({ store, kinds, onStatus: showStatus }));
 
   let close = () => {};
   async function choose(m) {

@@ -152,7 +152,7 @@ export function createThemeView({ store, mode = 'theme' }) {
   let sample = 'song';
   let posInputs = {};
   const collapsed = new Set(); // groups folded shut in the layers list
-  const monitor = createMonitor($('theme-preview'), { scroll: true }); // the editor's preview shows scrolling text moving
+  const monitor = createMonitor($('theme-preview'), { scroll: true, video: true }); // the editor's preview shows scrolling text moving and plays a background video
 
   const defaultId = () => (design ? null : store.get().display.themeId ?? rows()[0]?.id);
 
@@ -1112,7 +1112,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     const B = () => draft.background;
     const mode = B().mode;
     const rows = [
-      row('Background', choice('Background', B, 'mode', [['inherit', 'Use the event\'s background'], ['color', 'Color'], ['gradient', 'Gradient'], ['image', 'Picture']], { rebuild: true })),
+      row('Background', choice('Background', B, 'mode', [['inherit', 'Use the event\'s background'], ['color', 'Color'], ['gradient', 'Gradient'], ['image', 'Picture or video']], { rebuild: true })),
     ];
     if (mode === 'inherit') return [...rows, hint('The background of the event or item shows behind this theme. Choose another option to give the theme a background of its own.')];
     if (mode === 'color' || mode === 'gradient') {
@@ -1123,13 +1123,13 @@ export function createThemeView({ store, mode = 'theme' }) {
       rows.push(row('', angleButtons(B)));
     }
     if (mode === 'image') {
-      const choose = button(B().media_id ? 'Change picture' : 'Choose a picture', () => pickImage((m) => { B().media_id = m.id; changed(); renderPanel(); }));
+      const choose = button(B().media_id ? 'Change picture or video' : 'Choose a picture or video', () => pickBackground((m) => { B().media_id = m.id; changed(); renderPanel(); }));
       rows.push(
-        row('Picture', choose),
-        row('Fit', choice('Picture fit', B, 'fit', [['cover', 'Fill (crop)'], ['contain', 'Fit inside'], ['stretch', 'Stretch']])),
+        row('Picture or video', choose),
+        row('Fit', choice('Picture or video fit', B, 'fit', [['cover', 'Fill (crop)'], ['contain', 'Fit inside'], ['stretch', 'Stretch']])),
         row('Darken', num(B, 'dim', { min: 0, max: 80, step: 5, unit: '%' }).el),
       );
-      if (!B().media_id) rows.push(hint('Choose a picture from your media library. Until then the event\'s background shows.'));
+      if (!B().media_id) rows.push(hint('Choose a picture or video from your media library. Until then the event\'s background shows.'));
     }
     rows.push(hint('Replaces the background of the event or item. A plain green color is for a lower third keyed over video.'));
     return rows;
@@ -1274,6 +1274,10 @@ export function createThemeView({ store, mode = 'theme' }) {
   // ----- adding, removing and arranging layers -----
   function pickImage(onPick) {
     openMediaPicker({ store, onPick });
+  }
+
+  function pickBackground(onPick) {
+    openMediaPicker({ store, kind: 'visual', title: 'Choose a picture or video', confirmLabel: 'Use it', onPick });
   }
 
   function addLayer(value) {

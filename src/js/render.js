@@ -47,7 +47,8 @@ function themeBackground(b) {
   if (!b || b.mode === 'inherit') return null;
   if (b.mode === 'color') return { kind: 'color', color: b.color };
   if (b.mode === 'gradient') return { kind: 'gradient', css: `linear-gradient(${b.angle}deg, ${b.color}, ${b.color2})` };
-  return b.url ? { kind: 'image', url: b.url, fit: b.fit, dim: b.dim, color: '#000000' } : null;
+  if (!b.url) return null;
+  return b.video ? { kind: 'video', url: b.url, poster: b.poster, fit: b.fit, dim: b.dim, color: '#000000' } : { kind: 'image', url: b.url, fit: b.fit, dim: b.dim, color: '#000000' };
 }
 
 const SHADOWS = {
@@ -219,13 +220,14 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     }
     layer.remove();
   };
+  let held = false; // the stage is not on screen (its tab is hidden): background videos wait
   const syncVideo = (black) => {
     for (const v of bgHost.querySelectorAll('video')) {
       if (v.srcObject) { // live video: nothing is shown while hidden, so stop sending frames
-        v.srcObject.getTracks().forEach((t) => { t.enabled = !(black || document.hidden); });
+        v.srcObject.getTracks().forEach((t) => { t.enabled = !(black || held || document.hidden); });
         continue;
       }
-      if (black || document.hidden) {
+      if (black || held || document.hidden) {
         if (!v.paused) v.dataset.resume = '1';
         v.pause(); // nothing is visible, so do not decode
       } else if (!v.dataset.once || v.dataset.resume) {
@@ -1030,6 +1032,11 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       } else if (cmd.type === 'mute') {
         v.muted = !!cmd.muted;
       }
+    },
+    // Pauses (true) or resumes (false) the background videos, for a stage whose window or tab is out of sight.
+    hold(on) {
+      held = on;
+      syncVideo(!!current?.black);
     },
     refit() {
       if (!current) return;
