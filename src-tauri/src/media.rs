@@ -22,8 +22,6 @@ pub struct MediaItem {
     pub path: String,
     pub thumb: Option<String>,
     pub last_used: Option<String>,
-    /// A picture pasted into a theme or a slide design: it is not shown in the Media tab or its pickers.
-    pub design_only: bool,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -35,8 +33,7 @@ pub struct Usage {
 const MEDIA_DDL: &str = "(
            id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('image', 'video', 'audio')),
            name TEXT NOT NULL, file TEXT, thumb TEXT, bytes INTEGER NOT NULL DEFAULT 0,
-           last_used TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-           design_only INTEGER NOT NULL DEFAULT 0)";
+           last_used TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)";
 
 pub fn init(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(&format!("CREATE TABLE IF NOT EXISTS media {MEDIA_DDL};"))?;
@@ -52,12 +49,6 @@ pub fn init(conn: &Connection) -> rusqlite::Result<()> {
              ALTER TABLE media_new RENAME TO media;"
         ))?;
         tx.commit()?;
-    }
-    // Pictures pasted into a theme or a design stay out of the Media tab. Only adds a column, so the released app, which
-    // shares this folder, keeps working.
-    let has_flag: i64 = conn.query_row("SELECT count(*) FROM pragma_table_info('media') WHERE name='design_only'", [], |r| r.get(0))?;
-    if has_flag == 0 {
-        conn.execute_batch("ALTER TABLE media ADD COLUMN design_only INTEGER NOT NULL DEFAULT 0;")?;
     }
     Ok(())
 }
@@ -104,11 +95,10 @@ fn row_to_item(dir: &Path, r: &rusqlite::Row) -> rusqlite::Result<MediaItem> {
         path: file.map(|f| dir.join(f).to_string_lossy().into_owned()).unwrap_or_default(),
         thumb: thumb.map(|f| dir.join(f).to_string_lossy().into_owned()),
         last_used: r.get(6)?,
-        design_only: r.get::<_, i64>(7)? != 0,
     })
 }
 
-const COLUMNS: &str = "id, kind, name, bytes, file, thumb, last_used, design_only";
+const COLUMNS: &str = "id, kind, name, bytes, file, thumb, last_used";
 
 pub fn list(conn: &Connection, dir: &Path) -> rusqlite::Result<Vec<MediaItem>> {
     // Recently used first (the picker shows the handful you reuse each week), then newest imports.
@@ -128,7 +118,6 @@ pub struct Staged {
     name: String,
     bytes: u64,
     path: std::path::PathBuf,
-    design_only: bool,
 }
 
 impl Staged {
@@ -170,7 +159,7 @@ pub fn stage_file(dir: &Path, src: &Path) -> Result<Staged, String> {
         let _ = std::fs::remove_file(&path);
         return Err(format!("Could not copy \"{file_name}\": {e}"));
     }
-    Ok(Staged { kind, ext, name, bytes: meta.len(), path, design_only: false })
+    Ok(Staged { kind, ext, name, bytes: meta.len(), path })
 }
 
 const STAGING_PREFIX: &str = ".import-";
@@ -186,12 +175,12 @@ pub fn clean_staging(dir: &Path) {
 
 /// Adds a staged file to the library: a quick database insert and a rename.
 pub fn commit_staged(conn: &Connection, dir: &Path, staged: Staged) -> Result<MediaItem, String> {
-    let Staged { kind, ext, name, bytes, path, design_only } = staged;
+    let Staged { kind, ext, name, bytes, path } = staged;
     let fail = |e: String| {
         let _ = std::fs::remove_file(&path);
         e
     };
-    conn.execute("INSERT INTO media (kind, name, bytes, design_only) VALUES (?1, ?2, ?3, ?4)", params![kind, name, bytes as i64, design_only]).map_err(|e| fail(e.to_string()))?;
+    conn.execute("INSERT INTO media (kind, name, bytes) VALUES (?1, ?2, ?3)", params![kind, name, bytes as i64]).map_err(|e| fail(e.to_string()))?;
     let id = conn.last_insert_rowid();
     let file = format!("{id}.{ext}");
     if let Err(e) = std::fs::rename(&path, dir.join(&file)) {
@@ -270,40 +259,6 @@ pub fn import_paths(conn: &std::sync::Mutex<Connection>, dir: &Path, paths: &[St
             }
         })
         .collect()
-}
-
-/// A picture pasted into a theme or a design: kept in the library folder so it draws like any other picture, but marked
-/// so the Media tab does not list it. A picture the library already holds is reused as it is.
-pub fn import_picture_bytes(conn: &std::sync::Mutex<Connection>, dir: &Path, data: &[u8]) -> Result<MediaItem, String> {
-    if let Some(item) = find_same_bytes(conn, dir, data) {
-        return Ok(item);
-    }
-    match detect(&data[..data.len().min(16)]) {
-        Some(("image", _)) => {}
-        _ => return Err("The clipboard does not hold a PNG, JPEG, WebP or GIF picture.".into()),
-    }
-    if data.len() as u64 > MAX_IMAGE_BYTES {
-        return Err("That picture is larger than 50 MB.".into());
-    }
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let temp = dir.join(format!("{STAGING_PREFIX}paste-{}-{}.tmp", std::process::id(), STAGED.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-    std::fs::write(&temp, data).map_err(|e| e.to_string())?;
-    let mut staged = stage_file(dir, &temp);
-    let _ = std::fs::remove_file(&temp);
-    if let Ok(st) = staged.as_mut() {
-        st.design_only = true;
-        st.name = "Pasted picture".into();
-    }
-    let c = conn.lock().map_err(|e| e.to_string())?;
-    commit_staged(&c, dir, staged?)
-}
-
-/// Removes pasted pictures that no theme or design uses any more. `used` holds every picture id the themes and designs refer to.
-pub fn sweep_design_only(conn: &Connection, dir: &Path, used: &std::collections::HashSet<i64>) {
-    let Ok(items) = list(conn, dir) else { return };
-    for item in items.into_iter().filter(|m| m.design_only && !used.contains(&m.id)) {
-        let _ = delete(conn, dir, item.id);
-    }
 }
 
 pub fn save_thumb(conn: &Connection, dir: &Path, id: i64, data: &[u8]) -> Result<(), String> {
@@ -387,25 +342,6 @@ mod tests {
 
     fn lib(dir: &Path) -> std::path::PathBuf {
         dir.join("library")
-    }
-
-    #[test]
-    fn pasted_pictures_are_hidden_reused_and_swept() {
-        let (c, dir) = setup();
-        let lib = lib(&dir);
-        let conn = std::sync::Mutex::new(c);
-        let a = import_picture_bytes(&conn, &lib, PNG).unwrap();
-        assert!(a.design_only);
-        assert_eq!(import_picture_bytes(&conn, &lib, PNG).unwrap().id, a.id); // the same bytes are not stored twice
-        assert!(import_picture_bytes(&conn, &lib, b"not a picture").is_err());
-        let c = conn.lock().unwrap();
-        let kept = import_file(&c, &lib, &source(&dir, "logo.jpg", JPG)).unwrap(); // a library picture is never swept
-        sweep_design_only(&c, &lib, &std::collections::HashSet::from([a.id]));
-        assert!(get(&c, &lib, a.id).is_ok());
-        sweep_design_only(&c, &lib, &std::collections::HashSet::new());
-        assert!(get(&c, &lib, a.id).is_err());
-        assert!(!Path::new(&a.path).exists());
-        assert!(get(&c, &lib, kept.id).is_ok());
     }
 
     #[test]

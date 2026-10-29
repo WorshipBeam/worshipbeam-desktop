@@ -435,32 +435,6 @@ async fn import_media_paths(app: tauri::AppHandle, paths: Vec<String>) -> Result
     .map_err(err)
 }
 
-/// A picture pasted into the theme or design editor (the bytes are the request body). It goes in the library folder
-/// but not in the Media tab's list.
-#[tauri::command]
-async fn import_picture_bytes(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<media::MediaItem, String> {
-    let tauri::ipc::InvokeBody::Raw(data) = request.body() else { return Err("No picture data was received.".into()) };
-    let data = data.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let s = app.state::<Dbs>();
-        media::import_picture_bytes(&s.events, &s.media_dir, &data)
-    })
-    .await
-    .map_err(err)?
-}
-
-/// Deletes pasted pictures that no theme or design uses (called when a theme or design is deleted, and at startup).
-fn sweep_pasted_pictures(conn: &Connection, dir: &std::path::Path) {
-    let mut used = std::collections::HashSet::new();
-    for t in themes::list(conn).unwrap_or_default() {
-        used.extend(t.theme.media_ids());
-    }
-    for d in designs::list(conn).unwrap_or_default() {
-        used.extend(d.theme.media_ids());
-    }
-    media::sweep_design_only(conn, dir, &used);
-}
-
 #[tauri::command]
 async fn save_media_thumb(s: State<'_, Dbs>, request: tauri::ipc::Request<'_>) -> Result<(), String> {
     let tauri::ipc::InvokeBody::Raw(data) = request.body() else { return Err("No thumbnail data was received.".into()) };
@@ -544,17 +518,13 @@ async fn update_design(s: State<'_, Dbs>, id: i64, name: String, theme: themes::
 #[tauri::command]
 async fn delete_design(s: State<'_, Dbs>, id: i64) -> Result<(), String> {
     let c = s.events.lock().map_err(err)?;
-    designs::delete(&c, id)?;
-    sweep_pasted_pictures(&c, &s.media_dir);
-    Ok(())
+    designs::delete(&c, id)
 }
 
 #[tauri::command]
 async fn delete_theme(s: State<'_, Dbs>, id: i64) -> Result<(), String> {
     let c = s.events.lock().map_err(err)?;
-    themes::delete(&c, id)?;
-    sweep_pasted_pictures(&c, &s.media_dir);
-    Ok(())
+    themes::delete(&c, id)
 }
 
 /// A path the user chose in a file dialog, which must be a full path to a `.wbtheme` or `.wbslide` file (by `kind`).
@@ -918,7 +888,6 @@ pub fn run() {
             let events_conn = Connection::open(data.join("events.db"))?;
             events::open(&events_conn)?;
             media::clean_staging(&data.join("media"));
-            sweep_pasted_pictures(&events_conn, &data.join("media"));
             let bible_dir = data.join("bibles");
             std::fs::create_dir_all(&bible_dir)?;
             bible_store::clean_leftovers(&bible_dir);
@@ -969,7 +938,6 @@ pub fn run() {
             song_languages,
             list_media,
             import_media_paths,
-            import_picture_bytes,
             save_media_thumb,
             rename_media,
             media_usage,

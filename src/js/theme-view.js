@@ -250,7 +250,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     onDelete: (id) => removeLayer(id),
     onDuplicate: (id) => duplicateLayer(id),
     onCopy: (id) => copyLayers(id),
-    onPaste: () => pasteFromClipboard(),
+    onPaste: () => pasteLayers(),
     onUndo: () => undo(),
     onRedo: () => redo(),
     onEditText(id) {
@@ -698,7 +698,7 @@ export function createThemeView({ store, mode = 'theme' }) {
   layerList.el.addEventListener('keydown', (ev) => {
     if (draft && (ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'v') {
       ev.preventDefault();
-      pasteFromClipboard();
+      pasteLayers();
     }
   });
 
@@ -1402,33 +1402,6 @@ export function createThemeView({ store, mode = 'theme' }) {
     if (!found.length) return;
     layerClipboard = found.map((f) => ({ layer: clone(f.layer), child: !!f.parent }));
     pasteCount = 0;
-    // So a picture copied earlier in another program does not win over these layers when pasting.
-    navigator.clipboard?.writeText('Layers copied').catch(() => {});
-  }
-
-  // Cmd/Ctrl+V: a picture on the system clipboard becomes a picture layer (kept out of the Media tab); otherwise the
-  // layers copied here are pasted.
-  async function clipboardPicture() {
-    try {
-      for (const item of await navigator.clipboard.read()) {
-        const type = item.types.find((t) => t.startsWith('image/'));
-        if (type) return await item.getType(type);
-      }
-    } catch { /* the clipboard cannot be read, or holds no picture */ }
-    return null;
-  }
-
-  async function pasteFromClipboard() {
-    if (!draft) return;
-    const picture = await clipboardPicture();
-    if (!picture) { pasteLayers(); return; }
-    try {
-      const item = await api.importPictureBytes(new Uint8Array(await picture.arrayBuffer()));
-      await loadMedia(store);
-      insertLayer('image', { media_id: item.id });
-    } catch (e) {
-      showError(e, 'Could not paste the picture');
-    }
   }
 
   // Pasted layers go on top of the screen, a little off from the original; layers copied out of a group go into the

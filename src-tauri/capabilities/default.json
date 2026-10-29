@@ -47,7 +47,6 @@
     "allow-get-song",
     "allow-identify-screens",
     "allow-import-media-paths",
-    "allow-import-picture-bytes",
     "allow-import-songs",
     "allow-import-theme",
     "allow-list-event-items",

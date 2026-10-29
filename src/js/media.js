@@ -18,9 +18,8 @@ const EXTENSIONS = {
 
 // Reloads the library into the store (most recently used first).
 export async function loadMedia(store) {
-  const all = await api.listMedia();
-  const list = all.filter((m) => !m.design_only); // pictures pasted into a theme or design are drawn but not listed
-  store.set({ mediaList: list, media: Object.fromEntries(all.map((m) => [m.id, m])) });
+  const list = await api.listMedia();
+  store.set({ mediaList: list, media: Object.fromEntries(list.map((m) => [m.id, m])) });
   return list;
 }
 
