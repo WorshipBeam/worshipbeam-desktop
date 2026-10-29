@@ -5,7 +5,8 @@ import { placePopup } from './popup.js';
 // Dropdown built from a button + popup listbox, so it looks the same on every OS and can grow.
 // Single mode: value is a string. Multi mode: value is an array in selection order (min 1, max `max`).
 // options: [{ value, label, short?, sub?, lang? }]
-export function createSelect({ label, multi = false, max = 2, placeholder = '', onChange = () => {} }) {
+// searchable: a search box above the list narrows it as you type (for long lists, such as the installed fonts).
+export function createSelect({ label, multi = false, max = 2, placeholder = '', searchable = false, onChange = () => {} }) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'select-btn';
@@ -17,6 +18,8 @@ export function createSelect({ label, multi = false, max = 2, placeholder = '', 
   btn.append(btnText);
 
   let options = [];
+  let shown = []; // what the open list shows: the options, narrowed by the search
+  let search = null;
   let value = multi ? [] : '';
   let popup = null;
   let list = null;
@@ -37,7 +40,7 @@ export function createSelect({ label, multi = false, max = 2, placeholder = '', 
     document.removeEventListener('pointerdown', outside, true);
     list.destroy();
     popup.remove();
-    popup = list = null;
+    popup = list = search = null;
     btn.setAttribute('aria-expanded', 'false');
     btn.focus();
   }
@@ -52,7 +55,7 @@ export function createSelect({ label, multi = false, max = 2, placeholder = '', 
       if (on && value.length === 1) return;
       if (!on && value.length >= max) return;
       value = on ? value.filter((v) => v !== o.value) : [...value, o.value];
-      list.setItems(options, { keepSelection: true });
+      list.setItems(shown, { keepSelection: true });
       renderButton();
       onChange([...value]);
     } else {
@@ -95,18 +98,48 @@ export function createSelect({ label, multi = false, max = 2, placeholder = '', 
     const r = btn.getBoundingClientRect();
     popup.style.minWidth = `${Math.max(r.width, 200)}px`;
     document.body.append(popup);
-    list.setItems(options);
+    shown = options;
+    list.setItems(shown);
+    if (searchable) {
+      search = document.createElement('input');
+      search.className = 'input select-search';
+      search.type = 'text';
+      search.placeholder = 'Search';
+      search.autocomplete = 'off';
+      search.spellcheck = false;
+      search.setAttribute('aria-label', `Search ${label}`);
+      popup.classList.add('searchable');
+      popup.prepend(search);
+      search.addEventListener('input', () => applySearch());
+      search.addEventListener('keydown', (e) => {
+        const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+        if (step) { e.preventDefault(); if (shown.length) list.select(Math.max(0, Math.min(shown.length - 1, list.selectedIndex + step)), { notify: false }); }
+        else if (e.key === 'Enter') { e.preventDefault(); if (list.selectedItem) choose(list.selectedItem); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+        else if (e.key === 'Tab') close();
+      });
+    }
     placePopup(popup, btn, list.el);
-    list.select(Math.max(0, options.findIndex(isOn)), { notify: false });
-    list.focus();
+    list.select(Math.max(0, shown.findIndex(isOn)), { notify: false });
+    (search ?? list).focus();
     btn.setAttribute('aria-expanded', 'true');
     list.el.addEventListener('click', (e) => {
       const row = e.target.closest('.row');
-      if (row) choose(options[Number(row.dataset.index)]);
+      if (row) choose(shown[Number(row.dataset.index)]);
     });
     list.el.addEventListener('keydown', (e) => { if (e.key === 'Tab') close(); });
     document.addEventListener('pointerdown', outside, true);
     offEscape = on('escape', () => { close(); return true; });
+  }
+
+  // Narrows the open list to the options whose label holds what was typed (case does not matter).
+  function applySearch() {
+    const q = search.value.normalize('NFC').trim().toLowerCase();
+    shown = q ? options.filter((o) => o.label.normalize('NFC').toLowerCase().includes(q)) : options;
+    list.setItems(shown);
+    const at = shown.findIndex(isOn);
+    if (shown.length) list.select(q || at < 0 ? 0 : at, { notify: false });
+    placePopup(popup, btn, list.el);
   }
 
   btn.addEventListener('click', () => (popup ? close() : open()));
@@ -116,7 +149,11 @@ export function createSelect({ label, multi = false, max = 2, placeholder = '', 
 
   return {
     el: btn,
-    setOptions(next) { options = next; renderButton(); },
+    setOptions(next) {
+      options = next;
+      renderButton();
+      if (list) { if (search) applySearch(); else { shown = options; list.setItems(shown, { keepSelection: true }); } } // a list that is open when the options arrive (the installed fonts) fills in
+    },
     setValue(v) { value = v; renderButton(); },
     get value() { return multi ? [...value] : value; },
   };

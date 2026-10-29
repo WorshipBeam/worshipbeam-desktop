@@ -1,5 +1,5 @@
-//! The fonts installed on this computer, and which scripts each can draw. Read once, on request, and kept for the
-//! rest of the session. Only the family names and the script list are kept, not the fonts themselves.
+//! The fonts installed on this computer, and which scripts each can draw. Scanned once per session and kept. Only the
+//! family names and the script list are kept, not the fonts themselves.
 
 use serde::Serialize;
 use std::sync::OnceLock;
@@ -55,23 +55,38 @@ pub fn merge(entries: Vec<(String, Vec<&'static str>)>) -> Vec<FontInfo> {
 fn scan() -> Vec<FontInfo> {
     let mut db = fontdb::Database::new();
     db.load_system_fonts();
-    let mut entries = Vec::new();
-    for face in db.faces() {
-        let Some((name, _)) = face.families.first() else { continue };
-        let scripts = db
-            .with_face_data(face.id, |data, index| {
-                let face = ttf_parser::Face::parse(data, index).ok()?;
-                Some(SCRIPTS.iter().filter(|(_, chars)| chars.iter().all(|c| face.glyph_index(*c).is_some())).map(|(s, _)| *s).collect::<Vec<_>>())
+    let faces: Vec<&fontdb::FaceInfo> = db.faces().collect();
+    // Reading a few thousand font files is the slow part, so the faces are shared among a few threads.
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 4);
+    let share = faces.len().div_ceil(threads).max(1);
+    let db = &db;
+    let entries: Vec<(String, Vec<&'static str>)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = faces
+            .chunks(share)
+            .map(|part| {
+                scope.spawn(move || {
+                    part.iter()
+                        .filter_map(|face| {
+                            let (name, _) = face.families.first()?;
+                            let scripts = db
+                                .with_face_data(face.id, |data, index| {
+                                    let face = ttf_parser::Face::parse(data, index).ok()?;
+                                    Some(SCRIPTS.iter().filter(|(_, chars)| chars.iter().all(|c| face.glyph_index(*c).is_some())).map(|(s, _)| *s).collect::<Vec<_>>())
+                                })
+                                .flatten()
+                                .unwrap_or_default();
+                            Some((name.clone(), scripts))
+                        })
+                        .collect::<Vec<_>>()
+                })
             })
-            .flatten()
-            .unwrap_or_default();
-        entries.push((name.clone(), scripts));
-    }
+            .collect();
+        workers.into_iter().flat_map(|w| w.join().unwrap_or_default()).collect()
+    });
     merge(entries)
 }
 
 static INSTALLED: OnceLock<Vec<FontInfo>> = OnceLock::new();
-
 pub fn installed() -> &'static [FontInfo] {
     INSTALLED.get_or_init(scan)
 }

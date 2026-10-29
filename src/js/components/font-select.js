@@ -8,19 +8,20 @@ import { loadSystemFonts } from '../fonts.js';
 //   inherit: adds "Same as theme" (value ''), for an override.
 export function createFontSelect({ label, script = null, inherit = false, onChange }) {
   const wrap = el('div', 'font-select');
-  const select = createSelect({ label, onChange: (v) => { value = v; flag(); onChange(v); } });
+  const select = createSelect({ label, searchable: true, onChange: (v) => { value = v; flag(); onChange(v); } });
   const note = el('div', 'form-hint');
   note.hidden = true;
   wrap.append(select.el, note);
 
   let value = '';
   let fonts = null; // null until the scan has finished
-  const bundled = [{ value: 'sans', label: 'Default (Inter, with Noto for Malayalam and Tamil)' }];
+  const bundled = [{ value: 'sans', label: 'Default' }];
 
   function flag() {
     const missing = fonts && value && value !== 'sans' && value !== 'serif' && !fonts.some((f) => f.name === value);
-    note.hidden = !missing;
-    note.textContent = missing ? `"${value}" is not installed on this computer, so the bundled font is used instead.` : '';
+    // The installed fonts are still being read when the app has only just started; the list fills in by itself.
+    note.hidden = !missing && !!fonts;
+    note.textContent = !fonts ? 'Loading the fonts installed on this computer…' : missing ? `"${value}" is not installed on this computer, so the bundled font is used instead.` : '';
   }
 
   function fill() {

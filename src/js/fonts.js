@@ -1,7 +1,8 @@
 import * as api from './api.js';
 
-// The fonts installed on this computer: [{ name, scripts }]. Read once (the first call starts the scan, which runs
-// in the background) and kept for the session. Resolves to an empty list if the scan fails.
+// The fonts installed on this computer: [{ name, scripts }]. Read once (the scan starts with the app and runs in the
+// background; a call that comes before it is done waits for it) and kept for the session. Resolves to an empty list if
+// the scan fails.
 let installed = null;
 export function loadSystemFonts() {
   installed ??= api.listSystemFonts().catch(() => []);

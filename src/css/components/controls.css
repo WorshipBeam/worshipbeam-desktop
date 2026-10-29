@@ -100,6 +100,8 @@
   overflow: hidden;
 }
 .select-popup .listbox { height: auto; max-height: 300px; flex: 1; }
+.select-popup.searchable { flex-direction: column; }
+.select-popup .select-search { flex: none; margin: 6px; width: auto; }
 /* Long names are shortened with an ellipsis; the list never scrolls sideways. */
 .select-popup .listbox { overflow-x: hidden; }
 .select-popup .row .dim { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
