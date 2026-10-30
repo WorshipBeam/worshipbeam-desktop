@@ -311,11 +311,18 @@ export function createThemeView({ store, mode = 'theme' }) {
       monitor.render({ columns: [], widget: null, background: { kind: 'color', color: '#000000', text: null }, theme: { font: 'sans', weight: 500, color: '#ffffff', align: 'center', shadow: 'none', line_height: 1.5, transition: 'none', transition_ms: 0, background: { mode: 'inherit' }, layers: [] }, transition: null, info: SAMPLE_INFO, black: false, display: store.get().display }, { animate: false });
       return;
     }
-    const { display, media } = store.get();
+    monitor.render(previewState(sampleColumns()), animate ? { animate: true } : undefined);
+  }
+
+  function sampleColumns() {
     // A song is shown a slide at a time: with a line limit, the preview shows the first slide.
-    const limit = draft.max_lines || display.maxLines;
-    const columns = design ? [] : clone(SAMPLES[sample].columns).map((c) => (sample === 'song' && limit ? { ...c, lines: c.lines.slice(0, limit) } : c));
-    monitor.render({
+    const limit = draft.max_lines || store.get().display.maxLines;
+    return design ? [] : clone(SAMPLES[sample].columns).map((c) => (sample === 'song' && limit ? { ...c, lines: c.lines.slice(0, limit) } : c));
+  }
+
+  function previewState(columns) {
+    const { display, media } = store.get();
+    return {
       columns,
       widget: null,
       background: resolveBackground(null, display, media),
@@ -324,14 +331,14 @@ export function createThemeView({ store, mode = 'theme' }) {
       info: SAMPLE_INFO,
       black: false,
       display,
-    }, animate ? { animate: true } : undefined);
+    };
   }
 
   // Changing the transition shows it once: the preview is cleared, then the sample comes in the way it will on the screen.
+  // A designed slide has no sample text to bring in, so it is only redrawn.
   function playTransitionPreview() {
     if (!draft) return;
-    const { display } = store.get();
-    monitor.render({ columns: [], widget: null, background: resolveBackground(null, display, store.get().media), theme: withoutEditedText(enrichTheme(draft, store)), transition: null, info: SAMPLE_INFO, black: false, display }, { animate: false }); // cleared at once: the old text must not fade out over the new
+    monitor.render(previewState([]), { animate: false }); // cleared at once: the old text must not fade out over the new
     drawPreview(true);
   }
 
@@ -442,8 +449,8 @@ export function createThemeView({ store, mode = 'theme' }) {
   }
 
   // After any edit made in the form.
-  function changed() {
-    drawPreview();
+  function changed(redraw = true) {
+    if (redraw) drawPreview();
     canvas.refresh();
     renderLayers();
     commit();
@@ -504,8 +511,7 @@ export function createThemeView({ store, mode = 'theme' }) {
       label,
       onChange: (v) => {
         getObj()[key] = nullable && v === '' ? null : numeric ? Number(v) : v === 'true' ? true : v === 'false' ? false : v;
-        changed();
-        if (play) playTransitionPreview();
+        if (play && !design) { changed(false); playTransitionPreview(); } else changed();
         if (rebuild) renderPanel();
       },
     });
