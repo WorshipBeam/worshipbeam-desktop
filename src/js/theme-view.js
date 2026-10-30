@@ -306,7 +306,7 @@ export function createThemeView({ store, mode = 'theme' }) {
 
   let editingId = null; // the text layer being typed into on the canvas
 
-  function drawPreview() {
+  function drawPreview(animate) {
     if (!draft) {
       monitor.render({ columns: [], widget: null, background: { kind: 'color', color: '#000000', text: null }, theme: { font: 'sans', weight: 500, color: '#ffffff', align: 'center', shadow: 'none', line_height: 1.5, transition: 'none', transition_ms: 0, background: { mode: 'inherit' }, layers: [] }, transition: null, info: SAMPLE_INFO, black: false, display: store.get().display }, { animate: false });
       return;
@@ -324,7 +324,15 @@ export function createThemeView({ store, mode = 'theme' }) {
       info: SAMPLE_INFO,
       black: false,
       display,
-    });
+    }, animate ? { animate: true } : undefined);
+  }
+
+  // Changing the transition shows it once: the preview is cleared, then the sample comes in the way it will on the screen.
+  function playTransitionPreview() {
+    if (!draft) return;
+    const { display } = store.get();
+    monitor.render({ columns: [], widget: null, background: resolveBackground(null, display, store.get().media), theme: withoutEditedText(enrichTheme(draft, store)), transition: null, info: SAMPLE_INFO, black: false, display }, { animate: false }); // cleared at once: the old text must not fade out over the new
+    drawPreview(true);
   }
 
   // ----- saving and undo -----
@@ -491,12 +499,13 @@ export function createThemeView({ store, mode = 'theme' }) {
   }
 
   // nullable: adds a "Same as theme" choice that stores null.
-  function choice(label, getObj, key, options, { numeric = false, rebuild = false, nullable = false } = {}) {
+  function choice(label, getObj, key, options, { numeric = false, rebuild = false, nullable = false, play = false } = {}) {
     const sel = createSelect({
       label,
       onChange: (v) => {
         getObj()[key] = nullable && v === '' ? null : numeric ? Number(v) : v === 'true' ? true : v === 'false' ? false : v;
         changed();
+        if (play) playTransitionPreview();
         if (rebuild) renderPanel();
       },
     });
@@ -1221,8 +1230,8 @@ export function createThemeView({ store, mode = 'theme' }) {
         hint('Longer song stanzas are split into slides of at most this many lines. "Follow the setting" uses Settings → Display. The preview shows the first slide of the song lyrics sample.'),
       ]),
       section('Slide change'),
-      row('Transition', choice('Slide transition', T, 'transition', TRANSITIONS)),
-      row('Speed', choice('Transition speed', T, 'transition_ms', [[150, 'Fast'], [250, 'Normal'], [500, 'Slow'], [800, 'Very slow']], { numeric: true })),
+      row('Transition', choice('Slide transition', T, 'transition', TRANSITIONS, { play: true })),
+      row('Speed', choice('Transition speed', T, 'transition_ms', [[150, 'Fast'], [250, 'Normal'], [500, 'Slow'], [800, 'Very slow']], { numeric: true, play: true })),
       section('Background'),
       ...backgroundRows(),
     ];

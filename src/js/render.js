@@ -1129,7 +1129,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       const cols = shown ? state.columns : [];
       const key = JSON.stringify([theme, cols, info, state.display?.showVersion, languageStylesKey(), stage.offsetWidth, stage.offsetHeight]);
       // Animate only when the slide itself changed, not when a setting did.
-      const signature = JSON.stringify(state.columns);
+      const signature = JSON.stringify([state.slide ?? null, state.columns]);
       const changed = signature !== lastSignature;
       let afterOut = false;
       if (key !== lastLayerKey) {

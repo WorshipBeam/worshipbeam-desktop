@@ -190,9 +190,13 @@ const liveTheme = (live, blank) => {
 // What Clear leaves: no picture or video, only a plain color.
 const plainBackground = (display) => ({ kind: 'color', color: display.bgMode === 'color' ? display.bg : '#000000', text: null });
 
+// Which slide is live, so the output can tell a new slide that has the same words (a repeated chorus) from a changed setting.
+const slideOf = (live) => (live ? `${live.kind}|${live.key}|${live.index}` : null);
+
 function outputState() {
   const { live, black, blank, cleared, display, media } = store.get();
   return {
+    slide: slideOf(live),
     columns: blank ? [] : (live?.columns ?? []).map((c) => buildColumn(c, modeFor(c, display), hiddenMarks(display))),
     widget: blank ? null : live?.widget ?? null,
     background: cleared ? plainBackground(display) : resolveBackground(live?.bg, display, media),
@@ -400,6 +404,7 @@ setVideoCommander((cmd) => { screens.sendVideo(cmd); for (const m of monitors) m
 
 function renderLiveMonitor(s) {
   const state = s.previewScreen ? screens.heldState(s.previewScreen) ?? outputStateFor(screens.configOf(s.previewScreen)) : {
+    slide: slideOf(s.live),
     columns: s.live && !s.blank ? s.live.columns.map((c) => buildColumn(c, modeFor(c, s.display), hiddenMarks(s.display))) : [],
     widget: s.blank ? null : s.live?.widget ?? null,
     background: s.cleared ? plainBackground(s.display) : resolveBackground(s.live?.bg, s.display, s.media),
