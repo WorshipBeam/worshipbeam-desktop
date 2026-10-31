@@ -83,6 +83,7 @@ const COMMANDS: &[&str] = &[
     "update_song",
     "update_theme",
     "update_design",
+    "open_web_browser",
 ];
 
 fn main() {

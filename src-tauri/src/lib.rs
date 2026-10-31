@@ -19,6 +19,7 @@ mod theme_file;
 mod themes;
 mod updates;
 mod tokenchars;
+mod web_browser;
 mod windows;
 
 use rusqlite::Connection;
@@ -941,6 +942,7 @@ pub fn run() {
             print_page,
             search_songs,
             windows::open_stream_window,
+            web_browser::open_web_browser,
             bible_store::remote_bibles,
             bible_store::download_bible,
             bible_store::remove_bible,

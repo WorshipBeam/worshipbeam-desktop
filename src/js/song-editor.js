@@ -8,6 +8,7 @@ import { tagKind } from './slide-view.js';
 import { el, button, field, input, textarea } from './components/form.js';
 import { createLanguageSelect } from './components/language-select.js';
 import { showError } from './components/error-dialog.js';
+import { createTextTools } from './song-text-tools.js';
 
 
 // Stanza types. `label` is what is stored ("Verse" is numbered automatically by the backend).
@@ -89,7 +90,7 @@ function openChordPicker(anchor, ta) {
 
 // Add (song = null) or edit a song. onSaved(id) runs after a successful save.
 // onDelete(song, closeEditor) lets the caller confirm and delete; it calls closeEditor once the song is gone.
-export async function openSongEditor({ song = null, defaultLang = '', onSaved, onDelete = null }) {
+export async function openSongEditor({ song = null, defaultLang = '', text = '', onSaved, onDelete = null }) {
   const existing = await api.songLanguages();
   let lang = song?.lang ?? (defaultLang || existing[0] || 'ml');
   let dirty = false;
@@ -120,7 +121,7 @@ export async function openSongEditor({ song = null, defaultLang = '', onSaved, o
     'Chords go inline like [C]word. Lines starting with ~ are a transliteration. Separate slides with a blank line.',
   );
   const textView = el('div', 'text-view');
-  textView.append(textArea, textHint);
+  textView.append(createTextTools(textArea), textArea, textHint);
   textView.hidden = true;
   const cardsView = el('div', 'cards-view');
   cardsView.append(cardsBox, addBar);
@@ -381,6 +382,16 @@ export async function openSongEditor({ song = null, defaultLang = '', onSaved, o
   textArea.lang = lang;
   tabCards.setAttribute('aria-selected', 'true');
   tabText.setAttribute('aria-selected', 'false');
+  // Text from outside (the web window) starts in the Text tab, where a blank line already separates the slides.
+  if (text && !song) {
+    textArea.value = text;
+    mode = 'text';
+    cardsView.hidden = true;
+    textView.hidden = false;
+    tabCards.setAttribute('aria-selected', 'false');
+    tabText.setAttribute('aria-selected', 'true');
+    dirty = true;
+  }
 
   async function save(close) {
     if (!title.value.trim()) { title.focus(); showError('Give the song a title.'); return; }

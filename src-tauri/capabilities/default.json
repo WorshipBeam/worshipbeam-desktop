@@ -63,6 +63,7 @@
     "allow-open-download",
     "allow-open-log-folder",
     "allow-open-screen",
+    "allow-open-web-browser",
     "allow-open-stream-window",
     "allow-parse-reference",
     "allow-preview-slides",

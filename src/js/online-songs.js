@@ -5,6 +5,10 @@ import { canTransliterate, autoTransliterate } from './columns.js';
 import { el, button, input, languageName } from './components/form.js';
 import { showError } from './components/error-dialog.js';
 
+let closeOpenDialog = null;
+// Closes the Search online dialog if it is open (the web window hands its selected text to a new song instead).
+export const closeOnlineSongs = () => closeOpenDialog?.();
+
 // Search the online song catalog and copy a song into the library. Nothing is requested until the user presses Enter
 // or Search, so the service is never asked while someone is still typing. `onAdded(id)` runs after a song was added
 // (or found already in the library) so the page can show it.
@@ -13,6 +17,7 @@ export function openOnlineSongs({ query = '', onAdded }) {
   let searchToken = 0;
   let current = null; // the song shown in the preview
   let busy = false;
+  let noMatch = false; // the last search found nothing: only then is searching the web offered
   let closeDialog = () => {};
   let previewTimer = 0;
   const fetched = new Map(); // songs already loaded, so moving back over a row asks nothing
@@ -49,6 +54,8 @@ export function openOnlineSongs({ query = '', onAdded }) {
     b.disabled = !current;
     b.setAttribute('aria-busy', String(busy));
     b.textContent = busy ? 'Adding…' : current?.local_id ? 'Show in library' : 'Add to library';
+    const web = b.parentElement.querySelector('.btn.left');
+    if (web) web.disabled = !noMatch;
   }
 
   // The song is requested once the selection settles, not for every row an arrow key passes.
@@ -103,6 +110,7 @@ export function openOnlineSongs({ query = '', onAdded }) {
     ++previewToken;
     clearTimeout(previewTimer);
     current = null;
+    noMatch = false;
     status.textContent = 'Searching…';
     preview.replaceChildren();
     syncAction();
@@ -110,7 +118,9 @@ export function openOnlineSongs({ query = '', onAdded }) {
       const { songs: hits, more } = await api.searchOnlineSongs(q, null);
       if (token !== searchToken) return;
       results.setItems(hits);
-      status.textContent = hits.length ? `${hits.length} found${more ? ' (there may be more, search for more words to narrow it)' : ''}` : 'No songs found.';
+      noMatch = !hits.length;
+      syncAction();
+      status.textContent = hits.length ? `${hits.length} found${more ? ' (there may be more, search for more words to narrow it)' : ''}` : 'No songs found. You can search the web for the lyrics.';
       if (hits.length) results.select(0);
     } catch (e) {
       if (token !== searchToken) return;
@@ -145,10 +155,15 @@ export function openOnlineSongs({ query = '', onAdded }) {
     }
   }
 
+  // The song may simply not be in the catalog: a small window searches the web, and its selected text becomes a new song.
+  function openWeb() {
+    api.openWebBrowser(field.value).catch(showError);
+  }
+
   closeDialog = openModal({
     title: 'Search online',
     wide: true,
-    onClose: () => { clearTimeout(previewTimer); ++previewToken; ++searchToken; },
+    onClose: () => { clearTimeout(previewTimer); ++previewToken; ++searchToken; closeOpenDialog = null; },
     // Escape or a click outside must not close the dialog while a song is being added.
     canClose: () => !busy,
     onEnter: () => (document.activeElement === field ? runSearch() : null),
@@ -165,10 +180,12 @@ export function openOnlineSongs({ query = '', onAdded }) {
       });
     },
     actions: [
+      { label: 'Search the web…', left: true, onClick: () => openWeb() },
       { label: 'Close', onClick: (close) => { if (!busy) close(); } },
       { label: 'Add to library', primary: true, onClick: () => add() },
     ],
   });
+  closeOpenDialog = () => closeDialog();
   syncAction();
   field.focus();
   field.select();

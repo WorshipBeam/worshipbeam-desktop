@@ -11,7 +11,7 @@ import { createSelect } from './components/select.js';
 import { buildColumn, modeFor, hiddenMarks } from './columns.js';
 import { createMonitor } from './monitor.js';
 import { openSongEditor } from './song-editor.js';
-import { openOnlineSongs } from './online-songs.js';
+import { openOnlineSongs, closeOnlineSongs } from './online-songs.js';
 import { createEventsView } from './events.js';
 import { createNowPlaying } from './now-playing.js';
 import { openEventChooser } from './event-dialogs.js';
@@ -568,6 +568,11 @@ $('btn-song-edit').addEventListener('click', editSong);
 $('btn-song-new').addEventListener('click', newSong);
 $('btn-song-online').addEventListener('click', () => {
   openOnlineSongs({ query: search.value, onAdded: (id) => { loadSongLanguages(); revealSong(id); } });
+});
+// Lyrics selected in the web window become a new song.
+window.__TAURI__.event.listen('web:selection', (e) => {
+  closeOnlineSongs();
+  openSongEditor({ defaultLang: store.get().lang, text: e.payload.text, onSaved: (id) => { loadSongLanguages(); revealSong(id); } });
 });
 on('song.edit', () => {
   const { tab, song } = store.get();

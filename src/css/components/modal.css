@@ -69,6 +69,9 @@
 .add-bar { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
 .add-bar .select-btn { min-width: 96px; height: 22px; }
 .text-view .textarea { min-height: 280px; }
+.text-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; }
+.text-tools .hint { margin-right: 2px; }
+.text-tools .btn:last-child { margin-left: 8px; }
 .popover {
   position: fixed;
   z-index: 150;

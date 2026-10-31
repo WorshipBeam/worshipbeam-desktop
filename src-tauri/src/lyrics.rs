@@ -148,6 +148,89 @@ fn parse_tag(line: &str) -> Option<(String, Option<String>, Option<String>)> {
     Some((label, key, explicit))
 }
 
+/// Stanza label words as sites write them -> the name the app uses. Pallavi, Anupallavi and Charanam are the usual
+/// parts of an Indian song; the native spellings are included because lyrics sites often label in the song's script.
+const LABEL_WORDS: [(&[&str], &str); 13] = [
+    (&["chorus", "refrain"], "Chorus"),
+    (&["pre-chorus", "prechorus"], "Pre-Chorus"),
+    (&["bridge"], "Bridge"),
+    (&["intro"], "Intro"),
+    (&["outro"], "Outro"),
+    (&["ending"], "Ending"),
+    (&["tag"], "Tag"),
+    (&["pallavi", "പല്ലവി", "பல்லவி", "పల్లవి", "ಪಲ್ಲವಿ", "मुखड़ा"], "Pallavi"),
+    (&["anupallavi", "അനുപല്ലവി", "அனுபல்லவி", "అనుపల్లవి", "ಅನುಪಲ್ಲವಿ"], "Anupallavi"),
+    (&["charanam", "saranam", "ചരണം", "சரணம்", "చరణం", "ಚರಣ"], "Charanam"),
+    (&["antara", "अंतरा"], "Antara"),
+    (&["verse", "stanza"], "Verse"),
+    (&["interlude"], "Interlude"),
+];
+
+/// The label a line holds, in the app's spelling (`[Chorus]` -> "Chorus", `2.` -> "Verse 2"), or None for a lyric line.
+/// `verses` counts the verses seen so far, so a plain "Verse" gets the next number.
+fn pasted_label(line: &str, verses: &mut u32) -> Option<String> {
+    let bare = line.trim().trim_matches(|c: char| "[](){}*:-.|#".contains(c)).trim().to_lowercase();
+    let bare = bare.split_whitespace().collect::<Vec<_>>().join(" ").replace("pre chorus", "pre-chorus");
+    if bare.is_empty() || bare.chars().count() > 24 {
+        return None;
+    }
+    let mut words: Vec<&str> = bare.split(' ').collect();
+    let number = words.last().and_then(|w| (w.len() <= 2 && w.chars().all(|c| c.is_ascii_digit())).then(|| w.parse::<u32>().ok()).flatten());
+    if number.is_some() {
+        words.pop();
+    }
+    let head = words.join(" ");
+    if head.is_empty() {
+        let n = number?; // a line with only a number is a verse number
+        *verses = n;
+        return Some(format!("Verse {n}"));
+    }
+    let name = LABEL_WORDS.iter().find(|(spellings, _)| spellings.contains(&head.as_str()))?.1;
+    if name == "Verse" {
+        let n = number.unwrap_or(*verses + 1);
+        *verses = n;
+        return Some(format!("Verse {n}"));
+    }
+    Some(match number {
+        Some(n) => format!("{name} {n}"),
+        None => name.to_string(),
+    })
+}
+
+/// Lyrics copied from a web page, tidied into the song text format: stanza labels on their own line (`[Chorus]`,
+/// `Verse 2:`, `1.`, `Pallavi`) become tag lines (`#Chorus`, `#Verse 2`), a label is kept with the stanza it names,
+/// runs of blank lines become one, and stray spaces are removed.
+pub fn tidy_pasted(text: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut verses = 0;
+    let mut after_label = false;
+    for raw in text.replace('\r', "").lines() {
+        let line = raw.replace(['\u{a0}', '\u{200b}'], " ");
+        let line = line.trim_end();
+        if line.trim().is_empty() {
+            // Blank lines after a label are dropped, so the label stays with its stanza.
+            if !after_label && out.last().is_some_and(|l| !l.is_empty()) {
+                out.push(String::new());
+            }
+            continue;
+        }
+        if let Some(label) = pasted_label(line, &mut verses) {
+            if out.last().is_some_and(|l| !l.is_empty()) {
+                out.push(String::new());
+            }
+            out.push(format!("#{label}"));
+            after_label = true;
+        } else {
+            out.push(line.trim_start().to_string());
+            after_label = false;
+        }
+    }
+    while out.last().is_some_and(|l| l.is_empty()) {
+        out.pop();
+    }
+    out.join("\n")
+}
+
 pub fn slides(body: &str) -> Vec<Slide> {
     let mut out = Vec::new();
     let mut block: Vec<&str> = Vec::new();
@@ -380,6 +463,29 @@ pub fn plain_text(body: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::tidy_pasted;
+
+    #[test]
+    fn pasted_labels_become_tags_and_stay_with_their_stanza() {
+        let pasted = "Verse 1:\n\nAmazing grace\nHow sweet\n\n\n\n[Chorus]\nMy chains are gone\n\n2.\nThe Lord has promised\n\n(Chorus)\nMy chains are gone";
+        assert_eq!(
+            tidy_pasted(pasted),
+            "#Verse 1\nAmazing grace\nHow sweet\n\n#Chorus\nMy chains are gone\n\n#Verse 2\nThe Lord has promised\n\n#Chorus\nMy chains are gone"
+        );
+    }
+
+    #[test]
+    fn plain_verse_labels_are_numbered_and_native_labels_are_known() {
+        assert_eq!(tidy_pasted("Verse\nA\n\nVerse\nB"), "#Verse 1\nA\n\n#Verse 2\nB");
+        assert_eq!(tidy_pasted("പല്ലവി\nഎന്റെ യേശുവേ\n\nசரணம் 1\nஅன்பின் தெய்வமே"), "#Pallavi\nഎന്റെ യേശുവേ\n\n#Charanam 1\nஅன்பின் தெய்வமே");
+    }
+
+    #[test]
+    fn lyric_lines_are_not_mistaken_for_labels() {
+        let lyrics = "Bridge the gap between us\nWe sing 2 you\nChorus of angels sing";
+        assert_eq!(tidy_pasted(lyrics), lyrics);
+    }
+
     use super::*;
 
     fn seg(chord: Option<&str>, text: &str) -> Segment {
