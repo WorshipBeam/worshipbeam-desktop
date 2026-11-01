@@ -17,13 +17,13 @@ export function openOnlineSongs({ query = '', onAdded }) {
   let searchToken = 0;
   let current = null; // the song shown in the preview
   let busy = false;
-  let noMatch = false; // the last search found nothing: only then is searching the web offered
   let closeDialog = () => {};
   let previewTimer = 0;
   const fetched = new Map(); // songs already loaded, so moving back over a row asks nothing
 
   const field = input('online-q', query, 'Title, lyrics or English-letter spelling');
   field.setAttribute('aria-label', 'Search the online catalog');
+  field.addEventListener('input', () => syncAction());
   const go = button('Search', 'btn', () => runSearch());
   const status = el('div', 'form-hint');
   status.setAttribute('role', 'status');
@@ -55,7 +55,7 @@ export function openOnlineSongs({ query = '', onAdded }) {
     b.setAttribute('aria-busy', String(busy));
     b.textContent = busy ? 'Adding…' : current?.local_id ? 'Show in library' : 'Add to library';
     const web = b.parentElement.querySelector('.btn.left');
-    if (web) web.disabled = !noMatch;
+    if (web) web.disabled = busy || Array.from(field.value.trim()).length < 2; // something to search for, and not while adding
   }
 
   // The song is requested once the selection settles, not for every row an arrow key passes.
@@ -110,7 +110,6 @@ export function openOnlineSongs({ query = '', onAdded }) {
     ++previewToken;
     clearTimeout(previewTimer);
     current = null;
-    noMatch = false;
     status.textContent = 'Searching…';
     preview.replaceChildren();
     syncAction();
@@ -118,8 +117,6 @@ export function openOnlineSongs({ query = '', onAdded }) {
       const { songs: hits, more } = await api.searchOnlineSongs(q, null);
       if (token !== searchToken) return;
       results.setItems(hits);
-      noMatch = !hits.length;
-      syncAction();
       status.textContent = hits.length ? `${hits.length} found${more ? ' (there may be more, search for more words to narrow it)' : ''}` : 'No songs found. You can search the web for the lyrics.';
       if (hits.length) results.select(0);
     } catch (e) {

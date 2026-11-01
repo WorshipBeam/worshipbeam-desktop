@@ -169,8 +169,20 @@ const LABEL_WORDS: [(&[&str], &str); 13] = [
 /// The label a line holds, in the app's spelling (`[Chorus]` -> "Chorus", `2.` -> "Verse 2"), or None for a lyric line.
 /// `verses` counts the verses seen so far, so a plain "Verse" gets the next number.
 fn pasted_label(line: &str, verses: &mut u32) -> Option<String> {
-    let bare = line.trim().trim_matches(|c: char| "[](){}*:-.|#".contains(c)).trim().to_lowercase();
+    let trim = |s: &str| s.trim().trim_matches(|c: char| "[](){}*:-.|#".contains(c)).trim().to_string();
+    let bare = trim(line).to_lowercase();
     let bare = bare.split_whitespace().collect::<Vec<_>>().join(" ").replace("pre chorus", "pre-chorus");
+    // A repeat note after the label ("Chorus x2", "Chorus (2x)") is not part of its name.
+    let words: Vec<&str> = bare.split(' ').collect();
+    let is_repeat = |w: &str| {
+        let w = w.trim_matches(|c| c == '(' || c == ')' || c == '[' || c == ']');
+        let n = w.strip_prefix(['x', '×']).or_else(|| w.strip_suffix(['x', '×'])).unwrap_or("");
+        !n.is_empty() && n.len() <= 2 && n.chars().all(|c| c.is_ascii_digit())
+    };
+    let bare = match words.split_last() {
+        Some((last, rest)) if !rest.is_empty() && is_repeat(last) => trim(&rest.join(" ")),
+        _ => bare,
+    };
     if bare.is_empty() || bare.chars().count() > 24 {
         return None;
     }
@@ -181,7 +193,12 @@ fn pasted_label(line: &str, verses: &mut u32) -> Option<String> {
     }
     let head = words.join(" ");
     if head.is_empty() {
-        let n = number?; // a line with only a number is a verse number
+        // A line with only a number is a verse number, but only when it is written like one ("2." or "(2)"). A bare
+        // "2" could be a lyric or a page number.
+        if line.trim().chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        let n = number?;
         *verses = n;
         return Some(format!("Verse {n}"));
     }
@@ -207,7 +224,8 @@ pub fn tidy_pasted(text: &str) -> String {
     for raw in text.replace('\r', "").lines() {
         let line = raw.replace(['\u{a0}', '\u{200b}'], " ");
         let line = line.trim_end();
-        if line.trim().is_empty() {
+        let separator = line.trim().chars().count() >= 3 && line.trim().chars().all(|c| "-_*=•|".contains(c));
+        if line.trim().is_empty() || separator {
             // Blank lines after a label are dropped, so the label stays with its stanza.
             if !after_label && out.last().is_some_and(|l| !l.is_empty()) {
                 out.push(String::new());
@@ -463,7 +481,7 @@ pub fn plain_text(body: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::tidy_pasted;
+    use super::*;
 
     #[test]
     fn pasted_labels_become_tags_and_stay_with_their_stanza() {
@@ -481,12 +499,18 @@ mod tests {
     }
 
     #[test]
+    fn repeat_notes_numbers_and_separators_are_handled() {
+        assert_eq!(tidy_pasted("(Chorus x2)\nA\n\nChorus (2x)\nB"), "#Chorus\nA\n\n#Chorus\nB");
+        assert_eq!(tidy_pasted("2\nA lyric line"), "2\nA lyric line");
+        assert_eq!(tidy_pasted("(2)\nA"), "#Verse 2\nA");
+        assert_eq!(tidy_pasted("A\n-----\nB"), "A\n\nB");
+    }
+
+    #[test]
     fn lyric_lines_are_not_mistaken_for_labels() {
         let lyrics = "Bridge the gap between us\nWe sing 2 you\nChorus of angels sing";
         assert_eq!(tidy_pasted(lyrics), lyrics);
     }
-
-    use super::*;
 
     fn seg(chord: Option<&str>, text: &str) -> Segment {
         Segment { chord: chord.map(String::from), text: text.into() }

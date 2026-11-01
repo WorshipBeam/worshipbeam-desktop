@@ -50,6 +50,14 @@ fn send_selection(app: &AppHandle) {
             tell("That is too much text. Select just the song.");
         } else {
             let _ = handle.emit_to("main", "web:selection", Selection { text: lyrics::tidy_pasted(text) });
+            // The lyrics are in the song editor now; the window has done its job.
+            // Closed from a thread of its own: a window is not closed from inside its own page callback.
+            let closing = handle.clone();
+            std::thread::spawn(move || {
+                if let Some(web) = closing.get_webview_window(WINDOW) {
+                    let _ = web.close();
+                }
+            });
             if let Some(main) = handle.get_webview_window("main") {
                 let _ = main.unminimize();
                 let _ = main.set_focus();
@@ -108,9 +116,12 @@ pub async fn open_web_browser(app: AppHandle, query: String) -> Result<(), Strin
     let url = search_url(&query).ok_or("Could not make the search address.")?;
     match app.get_webview_window(WINDOW) {
         Some(w) => {
-            w.navigate(url).map_err(err)?;
-            w.show().map_err(err)?;
-            w.set_focus().map_err(err)
+            // Each step is tried even if another fails, so the window always comes to the front.
+            let moved = w.navigate(url).map_err(err);
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+            moved
         }
         None => build(&app, url),
     }

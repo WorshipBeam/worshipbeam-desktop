@@ -12,6 +12,7 @@ import { buildColumn, modeFor, hiddenMarks } from './columns.js';
 import { createMonitor } from './monitor.js';
 import { openSongEditor } from './song-editor.js';
 import { openOnlineSongs, closeOnlineSongs } from './online-songs.js';
+import { showError } from './components/error-dialog.js';
 import { createEventsView } from './events.js';
 import { createNowPlaying } from './now-playing.js';
 import { openEventChooser } from './event-dialogs.js';
@@ -569,10 +570,22 @@ $('btn-song-new').addEventListener('click', newSong);
 $('btn-song-online').addEventListener('click', () => {
   openOnlineSongs({ query: search.value, onAdded: (id) => { loadSongLanguages(); revealSong(id); } });
 });
-// Lyrics selected in the web window become a new song.
+// Lyrics selected in the web window become a new song. If another dialog is open (an unsaved song, say), the new song
+// waits until that dialog is closed, so nothing is hidden under it.
+const openWebSong = (text) => openSongEditor({ defaultLang: store.get().lang, text, onSaved: (id) => { loadSongLanguages(); revealSong(id); } }).catch(showError);
+let waitingWebText = null; // the newest lyrics sent while a dialog was open
+const watchDialogs = new MutationObserver(() => {
+  if (document.querySelector('.modal-backdrop')) return;
+  watchDialogs.disconnect();
+  const text = waitingWebText;
+  waitingWebText = null;
+  openWebSong(text);
+});
 window.__TAURI__.event.listen('web:selection', (e) => {
   closeOnlineSongs();
-  openSongEditor({ defaultLang: store.get().lang, text: e.payload.text, onSaved: (id) => { loadSongLanguages(); revealSong(id); } });
+  if (!document.querySelector('.modal-backdrop')) return openWebSong(e.payload.text);
+  waitingWebText = e.payload.text; // a newer send replaces an older one, so only one editor opens
+  watchDialogs.observe(document.body, { childList: true });
 });
 on('song.edit', () => {
   const { tab, song } = store.get();

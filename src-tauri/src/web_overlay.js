@@ -18,10 +18,19 @@
   };
   window.__wbSay = function (text) { say(text); };
 
+  // One message per press. The title is put back only if it is still ours, so a quick second press cannot restore
+  // (and so repeat) the first message.
+  var sending = false;
   function signal(command) {
+    if (sending) return;
+    sending = true;
     var old = document.title;
-    document.title = TOKEN + ':' + command + ':' + Math.random();
-    setTimeout(function () { document.title = old; }, 100);
+    var message = TOKEN + ':' + command + ':' + Math.random();
+    document.title = message;
+    setTimeout(function () {
+      if (document.title === message) document.title = old;
+      sending = false;
+    }, 300);
   }
 
   function build() {
