@@ -921,13 +921,23 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     const cap = fixed ? (H * l.size) / 100 : Infinity;
     const setSize = (size) => { node.style.fontSize = px(size); resplit(node); }; // the bars follow the line breaks
     setSize(cap === Infinity ? 16 : cap);
-    if (fixed && !l.shrink) return;
+    if (fixed && !l.shrink) return breakWideWords(node);
     const over = () => node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth
       || [...node.children].some((c) => c.scrollHeight > c.clientHeight || c.scrollWidth > c.clientWidth);
     if (fixed && !over()) return; // the usual case: the text fits at its size, so one measurement is enough
     const cs = getComputedStyle(node);
     const availH = node.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
     fitHints.set(l.id, bisect(setSize, over, availH, cap, fixed ? 8 : 16, fitHints.get(l.id) ?? 0));
+    breakWideWords(node);
+  }
+
+  // Versions or languages side by side: a word that is still wider than its column (the text cannot shrink further, or
+  // shrinking is switched off) would run into the next column. It is broken between letters instead (whole grapheme
+  // clusters, so a conjunct stays whole). The size is tried first, so a word that fits at a smaller size is never cut.
+  function breakWideWords(node) {
+    for (const col of node.querySelectorAll('.layer-col')) {
+      if (col.scrollWidth > col.clientWidth) col.style.overflowWrap = 'anywhere';
+    }
   }
 
   // Puts a copy of the text that is on the screen under the layers and fades it out, so the old words leave instead of

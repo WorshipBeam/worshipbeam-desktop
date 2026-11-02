@@ -126,7 +126,7 @@
 .row.verse { align-items: flex-start; padding: 6px 10px; }
 .row.verse .num { flex: none; width: 28px; text-align: right; color: var(--text-dim); font-size: 11px; padding-top: 4px; }
 .row.verse .cols { flex: 1; min-width: 0; display: flex; gap: 16px; }
-.row.verse .col { flex: 1; min-width: 0; font-size: 15px; }
+.row.verse .col { flex: 1; min-width: 0; font-size: 15px; overflow-wrap: anywhere; } /* a word wider than its column breaks at a letter instead of running into the next version */
 .verse-versions { display: flex; gap: 8px; padding: 4px 10px; border-bottom: 1px solid var(--border); background: var(--panel-alt); color: var(--text-dim); font-size: 11px; font-weight: 500; }
 .verse-versions .spacer { flex: none; width: 28px; }
 .verse-versions .cols { flex: 1; min-width: 0; display: flex; gap: 16px; }
@@ -176,7 +176,7 @@
 .listbox:focus .row[aria-selected="true"] .tag { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45); }
 
 .slide .cols { display: flex; gap: 16px; }
-.slide .cols .col { flex: 1; min-width: 0; }
+.slide .cols .col { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
 /* Events tab: events list on top, run sheet below. */
 .events-top { flex: 0 0 var(--h-events, 190px); }
