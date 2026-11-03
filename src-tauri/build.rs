@@ -86,6 +86,9 @@ const COMMANDS: &[&str] = &[
     "update_theme",
     "update_design",
     "open_web_browser",
+    "remote_start",
+    "remote_stop",
+    "remote_publish",
 ];
 
 fn main() {

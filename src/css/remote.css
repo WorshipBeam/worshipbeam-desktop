@@ -1,0 +1,234 @@
+/* The remote control page (phone and OBS dock): a run sheet that opens into slides, with a bar of three buttons.
+   Touch-sized controls, bundled fonts, light and dark. */
+/* Sizes for a finger on a phone. A mouse (an OBS dock, a desktop browser) gets the compact set at the end of the file. */
+:root {
+  --r-font: 17px;
+  --r-small: 12px;
+  --r-btn-h: 52px;
+  --r-btn-font: 16px;
+  --r-row-h: 60px;
+  --r-pad: 14px;
+  --r-title: 18px;
+  --r-tab-h: 44px;
+  --r-tab-font: 15px;
+  --r-input-h: 44px;
+  --r-grid: 64px;
+  --r-grid-h: 56px;
+}
+body { user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+
+.rbtn {
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: var(--r-btn-h);
+  padding: 0 var(--r-pad);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: 600 var(--r-btn-font) var(--font-ui);
+}
+.rbtn:hover { background: var(--hover); }
+.rbtn:active { background: var(--pressed); }
+.rbtn:focus-visible, .row:focus-visible, .back:focus-visible, .pin-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.rbtn[aria-pressed="true"] { background: var(--live); border-color: var(--live); color: var(--live-text); }
+.rbtn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.rbtn.primary:active { filter: brightness(0.9); }
+.rbtn:disabled { opacity: 0.5; }
+
+.login { display: grid; gap: 12px; width: min(320px, calc(100vw - 32px)); margin: 0 auto; padding-top: 18vh; }
+.login-title { font-size: 18px; font-weight: 700; text-align: center; }
+.login-label { color: var(--text-dim); }
+.pin-input {
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 52px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--text);
+  font: 700 24px var(--font-ui);
+  letter-spacing: 0.3em;
+  text-align: center;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.login-error { min-height: 20px; color: var(--live); text-align: center; }
+
+.app {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+  padding-top: env(safe-area-inset-top);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+.bar { display: flex; align-items: center; gap: 4px; min-height: 56px; padding: 6px var(--r-pad); border-bottom: 1px solid var(--border); background: var(--panel); }
+.bar-text { flex: 1; min-width: 0; }
+.title { font-size: var(--r-title); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subtitle { color: var(--text-dim); font-size: var(--r-small); }
+.back {
+  appearance: none;
+  -webkit-appearance: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-left: -8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent);
+}
+.back:active { background: var(--pressed); }
+.dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--text-dim); }
+.dot[data-status="ok"] { background: #2fb36a; }
+.dot[data-status="lost"] { background: var(--live); }
+
+.list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--panel); }
+.empty-list { padding: 24px 16px; color: var(--text-dim); text-align: center; }
+
+.row {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: var(--r-row-h);
+  padding: 10px var(--r-pad);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font: 400 var(--r-font) / 1.4 var(--font-ui);
+  text-align: start;
+}
+.row:hover { background: var(--hover); }
+.row:active { background: var(--pressed); }
+.row .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.row .tag { flex: none; padding: 1px 7px; border-radius: 4px; background: var(--panel-alt); color: var(--text-dim); font-size: var(--r-small); line-height: 1.6; }
+.row .chev { flex: none; color: var(--text-dim); font-size: 22px; line-height: 1; }
+.row.is-live { background: var(--sel-muted); box-shadow: inset 5px 0 0 var(--live); }
+.live-mark { flex: none; padding: 1px 8px; border-radius: 10px; background: var(--live); color: var(--live-text); font-size: 11px; font-weight: 700; line-height: 1.6; }
+.slide { align-items: flex-start; }
+.slide-text { white-space: pre-wrap; }
+
+.dock {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.4fr;
+  gap: 8px;
+  padding: 8px 12px max(8px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+}
+
+/* Tabs under the title, a search box for songs, and a grid of chapter numbers */
+.app { display: flex; flex-direction: column; } /* the search row comes and goes, so the list simply takes what is left */
+.app > .list { flex: 1; min-height: 0; }
+.tabs { display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--border); background: var(--panel); }
+.tab {
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: var(--r-tab-h);
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--text-dim);
+  font: 600 var(--r-tab-font) var(--font-ui);
+}
+.tab:active { background: var(--pressed); }
+.tab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+.search-row { padding: 8px var(--r-pad); border-bottom: 1px solid var(--border); background: var(--panel); }
+.search {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  min-height: var(--r-input-h);
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--text);
+  font: 400 var(--r-font) var(--font-ui);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.search:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.list.as-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--r-grid), 1fr)); gap: 8px; padding: 12px; align-content: start; }
+.list.as-grid .row { justify-content: center; min-height: var(--r-grid-h); padding: 0; border: 1px solid var(--border); border-radius: 8px; font-weight: 600; }
+.list.as-grid .row.is-live { box-shadow: none; border-color: var(--live); }
+.row.slide .tag { min-width: 28px; text-align: center; }
+
+/* A mouse, as in an OBS dock or a desktop browser: the same layout at desktop scale, so the dock does not look zoomed in. */
+@media (pointer: fine) {
+  :root {
+    --r-font: 14px;
+    --r-small: 11px;
+    --r-btn-h: 34px;
+    --r-btn-font: 13px;
+    --r-row-h: 38px;
+    --r-pad: 10px;
+    --r-title: 14px;
+    --r-tab-h: 34px;
+    --r-tab-font: 13px;
+    --r-input-h: 32px;
+    --r-grid: 46px;
+    --r-grid-h: 36px;
+  }
+  .bar { min-height: 44px; padding-top: 4px; padding-bottom: 4px; }
+  .row { padding-top: 6px; padding-bottom: 6px; }
+  .row.is-live { box-shadow: inset 4px 0 0 var(--live); }
+  .back { width: 32px; height: 32px; }
+  .dock { gap: 6px; padding-top: 6px; padding-bottom: 6px; }
+  .list.as-grid { gap: 6px; padding: 8px; }
+  .login-title { font-size: 15px; }
+  .pin-input { min-height: 40px; font-size: 18px; }
+}
+
+/* The Events button in the header, and the date and count under an event's name */
+.pill {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--panel-alt);
+  color: var(--accent);
+  font: 600 var(--r-tab-font) var(--font-ui);
+}
+.pill:active { background: var(--pressed); }
+.pill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.row .detail { flex: none; color: var(--text-dim); font-size: var(--r-small); }
+@media (pointer: fine) { .pill { min-height: 26px; padding: 0 10px; } }
+
+/* Transliteration choice under the tabs, and the check mark in the Bible versions list */
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; margin: 8px var(--r-pad) 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--panel); }
+.seg[hidden] { display: none; }
+.seg button {
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: var(--r-input-h);
+  padding: 0 6px;
+  border: 0;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font: 500 calc(var(--r-small) + 2px) var(--font-ui);
+}
+.seg button:last-child { border-right: 0; }
+.seg button:active { background: var(--pressed); }
+.seg button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.seg button[aria-checked="true"] { background: var(--accent); color: var(--accent-text); }
+.row .check { flex: none; width: 22px; color: var(--accent); font-weight: 700; text-align: center; }
+.row.is-picked { background: var(--sel-muted); }
+
+/* Transliteration under the original text of a slide or verse */
+.slide-text .orig, .slide-text .latin { display: block; }
+.slide-text .latin { margin-top: 2px; color: var(--text-dim); font-size: 0.88em; }

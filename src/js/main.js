@@ -18,6 +18,7 @@ import { createNowPlaying } from './now-playing.js';
 import { openEventChooser } from './event-dialogs.js';
 import { languageName, el } from './components/form.js';
 import { showSettings } from './settings-dialog.js';
+import { initRemote } from './remote-host.js';
 import { createNoBibleNotice, createVersionSelect } from './bible-library.js';
 import { reportVideo, setVideoCommander } from './media-player.js';
 import { createTransposeControl } from './components/transpose-control.js';
@@ -917,6 +918,37 @@ async function openOpenedFiles() {
   }
 }
 eventsView = createEventsView({ store, setLive, versions, defaultTranslations: bibleVersionIds ? [bibleVersionIds] : [], editSong: editSongById });
+const remoteControl = initRemote({
+  store,
+  eventsView,
+  bible,
+  bibleVersions: {
+    // The same as choosing the versions in the Bible tab's picker.
+    set(list) {
+      const kept = list.filter((id) => versions.some((v) => v.id === id)).slice(0, 3);
+      if (!kept.length) return undefined;
+      versionSelect.setValue(kept);
+      saveVersions(kept);
+      return bible.setTranslations(kept);
+    },
+  },
+  songs: {
+    open: (id) => loadSong(id),
+    async live(id, index) {
+      if (store.get().song?.id !== id) await loadSong(id);
+      goLive(index);
+    },
+    step: (delta) => step(delta),
+  },
+  toggleBlack,
+  toggleBlank,
+  clearOutput,
+});
+// The remote is never on without a sign: the button shows while its server is up and opens its page in Settings.
+$('btn-remote').addEventListener('click', () => showSettings({ store, versions, page: 'remote' }));
+const showRemoteMark = () => { $('btn-remote').hidden = !remoteControl.info().running; };
+remoteControl.onChange(showRemoteMark);
+showRemoteMark();
 // The clip in the top bar leads to the run-sheet item that is playing (the Events tab, with that item selected).
 createNowPlaying({
   store,

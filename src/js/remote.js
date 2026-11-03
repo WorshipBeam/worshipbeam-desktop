@@ -1,0 +1,470 @@
+// The remote control page, for a phone or an OBS dock. It signs in with the PIN, shows the live event that the app
+// sends as server-sent events, and posts commands back. No framework; text goes in with textContent.
+const $ = (id) => document.getElementById(id);
+const TOKEN_KEY = 'wbRemoteToken';
+
+const dark = matchMedia('(prefers-color-scheme: dark)');
+const applyTheme = () => { document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light'; };
+applyTheme();
+dark.addEventListener('change', applyTheme);
+
+const store = (() => {
+  try { return localStorage; } catch { return null; }
+})();
+const getToken = () => { try { return store?.getItem(TOKEN_KEY) ?? ''; } catch { return ''; } };
+const setToken = (t) => { try { if (t) store?.setItem(TOKEN_KEY, t); else store?.removeItem(TOKEN_KEY); } catch { /* the remote still works until the page is closed */ } };
+let token = getToken();
+let source = null;
+let state = null;
+
+const el = (tag, className, text) => {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+
+// ----- sign in -----
+function showLogin(message = '') {
+  source?.close();
+  source = null;
+  $('app').hidden = true;
+  $('login').hidden = false;
+  $('login-error').textContent = message;
+  $('pin').focus();
+}
+
+async function signIn(pin) {
+  const res = await fetch('/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin }) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.token) throw new Error(data.error || 'Could not sign in.');
+  token = data.token;
+  setToken(token);
+}
+
+$('login').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('login-go').disabled = true;
+  try {
+    await signIn($('pin').value.trim());
+    $('pin').value = '';
+    connect();
+  } catch (err) {
+    $('login-error').textContent = err.message === 'Failed to fetch' ? 'The app cannot be reached.' : err.message;
+  }
+  $('login-go').disabled = false;
+});
+
+// ----- commands -----
+async function send(action, extra = {}) {
+  try {
+    const res = await fetch('/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': token }, body: JSON.stringify({ action, ...extra }) });
+    if (res.status === 403) { setToken(''); token = ''; showLogin('Sign in again.'); }
+  } catch {
+    setConnection('lost');
+  }
+}
+// Next and Previous step through whatever the current tab is showing.
+const SCOPE = { run: 'events', songs: 'songs', bible: 'bible' };
+$('btn-next').addEventListener('click', () => send('next', { scope: SCOPE[nav.tab] }));
+$('btn-prev').addEventListener('click', () => send('prev', { scope: SCOPE[nav.tab] }));
+$('btn-black').addEventListener('click', () => send('black'));
+
+// ----- where we are: a tab, and how far into it (a run sheet opens into slides, the Bible into chapters and verses) -----
+// run: items > slides (and a list of events, from the Events button)   songs: search > slides   bible: books > chapters > verses
+const TOP = { run: 'items', songs: 'search', bible: 'books' };
+let nav = { tab: 'run', sub: 'items' };
+let wanted = null; // what was tapped and the app is still opening: { kind, ...ids }
+
+function go(next, { push = false } = {}) {
+  nav = next;
+  if (push) history.pushState(nav, '');
+  else history.replaceState(nav, '');
+  draw();
+}
+history.replaceState(nav, '');
+window.addEventListener('popstate', (e) => { wanted = null; nav = e.state ?? { tab: nav.tab, sub: TOP[nav.tab] }; draw(); }); // the phone's own back gesture or button
+$('btn-back').addEventListener('click', () => history.back());
+for (const b of document.querySelectorAll('.tab')) {
+  b.addEventListener('click', () => {
+    wanted = null;
+    if (b.dataset.tab === nav.tab) return;
+    $('q').value = '';
+    bibleFound = null;
+    go({ tab: b.dataset.tab, sub: TOP[b.dataset.tab] });
+  });
+}
+
+function setConnection(status) {
+  const dot = $('dot');
+  dot.dataset.status = status;
+  dot.setAttribute('aria-label', { ok: 'Connected', wait: 'Connecting', lost: 'Connection lost' }[status]);
+}
+
+function row(index, className, parts) {
+  const b = el('button', `row ${className}`);
+  b.type = 'button';
+  b.dataset.index = String(index);
+  b.setAttribute('role', 'option');
+  b.append(...parts);
+  return b;
+}
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const message = (text) => el('div', 'empty-list', text);
+
+function show(title, subtitle, rows, lang = '', label = '') {
+  $('title').textContent = title;
+  $('title').lang = lang;
+  $('subtitle').textContent = subtitle;
+  $('list').setAttribute('aria-label', label || title);
+  $('list').classList.remove('as-grid');
+  $('list').replaceChildren(...rows);
+}
+
+// ----- events: which event the run sheet shows -----
+// The button in the header leads to the events (run sheet) or to the Bible versions (Bible books).
+$('btn-action').addEventListener('click', () => {
+  if (nav.tab === 'run') go({ tab: 'run', sub: 'events' }, { push: true });
+  else if (nav.tab === 'bible') go({ tab: 'bible', sub: 'versions' }, { push: true });
+});
+
+// Transliteration: songs and the Bible each have their own setting. It applies to the output (the lists here stay in the original).
+$('translit').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-mode]');
+  const kind = translitKind();
+  if (b && kind) send('translit', { kind, mode: b.dataset.mode });
+});
+function translitKind() {
+  if (!state) return null;
+  if (nav.tab === 'songs' && nav.sub === 'slides') return 'song';
+  if (nav.tab === 'bible' && nav.sub === 'verses') return 'bible';
+  if (nav.tab === 'run' && nav.sub === 'slides') {
+    const kind = state.items[state.shown]?.kind;
+    return kind === 'song' ? 'song' : kind === 'bible' ? 'bible' : null;
+  }
+  return null;
+}
+
+function drawEvents() {
+  const rows = (state.events ?? []).map((e, i) => {
+    const name = el('span', 'grow', e.name);
+    const detail = [e.date, plural(e.items, 'item', 'items')].filter(Boolean).join(' · ');
+    const r = row(i, 'item', [name, el('span', 'detail', detail)]);
+    const current = e.id === state.event?.id;
+    r.classList.toggle('is-live', current);
+    r.setAttribute('aria-selected', String(current));
+    return r;
+  });
+  if (!rows.length) rows.push(message('No events yet. Create one in the app.'));
+  show('Events', 'Choose one to run', rows, '', 'Events');
+  $('list').children[(state.events ?? []).findIndex((e) => e.id === state.event?.id)]?.scrollIntoView({ block: 'nearest' });
+}
+
+// ----- run sheet -----
+function drawRunItems() {
+  const rows = state.items.map((it, i) => {
+    const title = el('span', 'grow', it.title);
+    if (it.lang) title.lang = it.lang;
+    const r = row(i, 'item', [el('span', 'tag', it.kind), title, el('span', 'chev', '›')]);
+    const live = i === state.liveItem;
+    r.classList.toggle('is-live', live);
+    r.setAttribute('aria-selected', String(live));
+    if (live) r.append(el('span', 'live-mark', 'On screen'));
+    return r;
+  });
+  if (!rows.length) rows.push(message(state.event ? 'This run sheet is empty.' : 'Open an event in the app.'));
+  show(state.event?.name ?? 'No event', state.event ? plural(state.items.length, 'item', 'items') : '', rows, '', 'Run sheet');
+  $('list').children[state.liveItem]?.scrollIntoView({ block: 'nearest' });
+}
+
+// The text of a slide or verse, with its Latin transliteration under it (mode 'both') or in its place ('only').
+function fillText(box, s, mode) {
+  const latin = mode === 'both' || mode === 'only' ? s.latin : '';
+  if (latin && mode === 'only') {
+    const lines = latin.split('\n');
+    box.textContent = s.text.split('\n').map((l, i) => lines[i] || l).join('\n');
+    box.lang = 'en';
+  } else if (latin) {
+    const original = el('span', 'orig', s.text);
+    original.lang = s.lang ?? '';
+    const under = el('span', 'latin', latin);
+    under.lang = 'en';
+    box.append(original, under);
+  } else {
+    box.textContent = s.text;
+    box.lang = s.lang ?? '';
+  }
+}
+
+function slideRows(slides, liveIndex, kind, mode = 'off') {
+  const rows = slides.map((s, i) => {
+    const body = el('span', 'grow slide-text');
+    fillText(body, s, mode);
+    const r = row(i, kind, s.tag ? [el('span', 'tag', s.tag), body] : [body]);
+    r.classList.toggle('is-live', i === liveIndex);
+    r.setAttribute('aria-selected', String(i === liveIndex));
+    return r;
+  });
+  return rows.length ? rows : [message('Nothing to show here.')];
+}
+
+function drawRunSlides() {
+  const item = state.items[state.shown];
+  if (wanted && state.shown !== wanted.item) return show(item?.title ?? 'Slides', 'Opening', [message('Opening')], item?.lang ?? '');
+  wanted = null;
+  const slides = state.slides.map((s) => ({ ...s, lang: s.lang }));
+  const kind = translitKind();
+  show(item?.title ?? 'Slides', plural(slides.length, 'slide', 'slides'), slideRows(slides, state.shown === state.liveItem ? state.liveSlide : -1, 'slide', kind ? state.translit?.[kind] : 'off'), item?.lang ?? '', 'Slides');
+  $('list').children[state.liveSlide]?.scrollIntoView({ block: 'nearest' });
+}
+
+// ----- songs -----
+let songHits = null; // null until the first answer
+let songQuery = '';
+let searchToken = 0;
+let searchTimer = 0;
+let songsAsked = false;
+
+async function searchSongs(q) {
+  const mine = ++searchToken;
+  try {
+    const res = await fetch(`/api/songs?q=${encodeURIComponent(q)}`, { headers: { 'X-Token': token } });
+    if (res.status === 403) { setToken(''); token = ''; showLogin('Sign in again.'); return; }
+    const hits = await res.json();
+    if (mine !== searchToken) return; // a newer search is on its way
+    songHits = hits;
+    songQuery = q;
+    if (nav.tab === 'songs' && nav.sub === 'search') draw();
+  } catch {
+    setConnection('lost');
+  }
+}
+// The one search box searches the songs or the Bible, whichever tab is open. It empties when the tab changes.
+const searchNow = () => (nav.tab === 'songs' ? searchSongs : searchBible)($('q').value.trim());
+$('q').addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  if (nav.tab === 'bible') { // the Bible is searched only when Enter is pressed; emptying the box just clears the results
+    if (!$('q').value.trim() && bibleFound) searchBible('');
+    return;
+  }
+  searchTimer = setTimeout(searchNow, 250); // songs: one search when typing pauses
+});
+$('q').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  clearTimeout(searchTimer);
+  searchNow();
+  $('q').blur(); // closes the phone's keyboard so the results can be seen
+});
+
+function drawSongSearch() {
+  if (!songsAsked) { songsAsked = true; searchSongs(''); }
+  const rows = (songHits ?? []).map((h, i) => {
+    const title = el('span', 'grow', h.title);
+    title.lang = h.lang;
+    const r = row(i, 'item', [title, el('span', 'chev', '›')]);
+    r.classList.toggle('is-live', state.song?.id === h.id && state.song.liveSlide >= 0);
+    return r;
+  });
+  if (songHits !== null && !rows.length) rows.push(message(songQuery ? 'No song found.' : 'There are no songs yet.'));
+  if (songHits === null) rows.push(message('Loading'));
+  show('Songs', songHits === null || songQuery ? '' : 'A to Z', rows, '', 'Songs');
+}
+
+function drawSongSlides() {
+  const song = state.song;
+  if (!song || song.id !== nav.songId) return show('Song', 'Opening', [message('Opening')]);
+  show(song.title, plural(song.slides.length, 'slide', 'slides'), slideRows(song.slides.map((s) => ({ ...s, lang: song.lang })), song.liveSlide, 'slide', state.translit?.song), song.lang, 'Slides');
+  $('list').children[song.liveSlide]?.scrollIntoView({ block: 'nearest' });
+}
+
+// ----- Bible versions -----
+function drawVersions() {
+  const bible = state.bible;
+  const chosen = bible.translations;
+  const rows = bible.available.map((v, i) => {
+    const mark = el('span', 'check', chosen.includes(v.id) ? '✓' : '');
+    const name = el('span', 'grow', `${v.abbr}  ${v.name}`);
+    name.lang = v.lang;
+    const r = row(i, 'item', [mark, name]);
+    r.setAttribute('aria-selected', String(chosen.includes(v.id)));
+    r.setAttribute('aria-checked', String(chosen.includes(v.id)));
+    r.classList.toggle('is-picked', chosen.includes(v.id));
+    return r;
+  });
+  show('Bible versions', 'Choose up to three', rows.length ? rows : [message('No Bible is installed in the app.')], '', 'Bible versions');
+}
+
+// ----- Bible -----
+let bibleFound = null; // null = no search; otherwise { query, hits: [...] | null while searching }
+let bibleToken = 0;
+
+async function searchBible(q) {
+  const mine = ++bibleToken;
+  const primary = state?.bible?.translations?.[0];
+  if (!q || !primary) { bibleFound = null; draw(); return; }
+  bibleFound = { query: q, hits: null };
+  draw();
+  try {
+    const res = await fetch(`/api/bible?q=${encodeURIComponent(q)}&t=${encodeURIComponent(primary)}`, { headers: { 'X-Token': token } });
+    if (res.status === 403) { setToken(''); token = ''; showLogin('Sign in again.'); return; }
+    const found = res.ok ? await res.json() : { hits: [] };
+    if (mine !== bibleToken) return; // a newer search is on its way
+    if (found.reference) { openPlace(found.reference); return; }
+    bibleFound = { query: q, hits: found.hits ?? [] };
+    draw();
+  } catch {
+    setConnection('lost');
+  }
+}
+
+// A reference such as "John 3:16" goes straight there: the verse is shown live, a chapter just opens.
+function openPlace({ book, chapter, verse }) {
+  bibleFound = null;
+  $('q').value = '';
+  if (verse != null) send('verse_live', { book, chapter, verse }); else send('chapter_open', { book, chapter });
+  go({ tab: 'bible', sub: 'verses', book, chapter }, { push: true });
+}
+
+function drawBibleFound() {
+  const lang = state.bible.lang;
+  const rows = (bibleFound.hits ?? []).map((h, i) => {
+    const text = el('span', 'grow slide-text', h.text);
+    text.lang = lang;
+    const ref = el('span', 'tag', h.label);
+    ref.lang = lang;
+    const r = row(i, 'slide', [ref, text]);
+    return r;
+  });
+  if (bibleFound.hits === null) rows.push(message('Searching'));
+  else if (!rows.length) rows.push(message('No verse found.'));
+  show('Bible', bibleFound.hits?.length ? plural(bibleFound.hits.length, 'verse found', 'verses found') : '', rows, '', 'Verses found');
+}
+
+function drawBible() {
+  const bible = state.bible;
+  if (!bible) return show('Bible', '', [message('No Bible is installed in the app.')]);
+  const lang = bible.lang;
+  const book = bible.books.find((b) => b.usfm === nav.book);
+  if (nav.sub === 'versions') return drawVersions();
+  if (nav.sub === 'books' && bibleFound) return drawBibleFound();
+  if (nav.sub === 'books') {
+    const rows = bible.books.map((b, i) => {
+      const name = el('span', 'grow', b.name);
+      name.lang = lang;
+      const r = row(i, 'item', [name, el('span', 'chev', '›')]);
+      r.classList.toggle('is-live', bible.liveVerse >= 0 && bible.book === b.usfm);
+      return r;
+    });
+    return show('Bible', bible.versions, rows, '', 'Books');
+  }
+  if (nav.sub === 'chapters' && book) {
+    const rows = Array.from({ length: book.chapters }, (_, i) => {
+      const r = row(i, 'chapter', [el('span', '', String(i + 1))]);
+      r.classList.toggle('is-live', bible.liveVerse >= 0 && bible.book === book.usfm && bible.chapter === i + 1);
+      return r;
+    });
+    show(book.name, plural(book.chapters, 'chapter', 'chapters'), rows, lang, 'Chapters');
+    $('list').classList.add('as-grid');
+    return undefined;
+  }
+  if (nav.sub === 'verses' && book) {
+    if (bible.book !== nav.book || bible.chapter !== nav.chapter) return show(`${book.name} ${nav.chapter}`, 'Opening', [message('Opening')], lang);
+    const rows = bible.verses.map((v, i) => {
+      const text = el('span', 'grow slide-text');
+      fillText(text, { ...v, lang }, state.translit?.bible);
+      const r = row(i, 'slide', [el('span', 'tag', String(v.num)), text]);
+      r.dataset.verse = String(v.num);
+      r.classList.toggle('is-live', i === bible.liveVerse);
+      r.setAttribute('aria-selected', String(i === bible.liveVerse));
+      return r;
+    });
+    show(`${book.name} ${nav.chapter}`, plural(bible.verses.length, 'verse', 'verses'), rows.length ? rows : [message('Nothing to show here.')], lang, 'Verses');
+    $('list').children[bible.liveVerse]?.scrollIntoView({ block: 'nearest' });
+    return undefined;
+  }
+  nav = { tab: 'bible', sub: 'books' }; // the book is not in this Bible (the versions changed)
+  return drawBible();
+}
+
+function draw() {
+  for (const b of document.querySelectorAll('.tab')) {
+    const on = b.dataset.tab === nav.tab;
+    b.setAttribute('aria-selected', String(on));
+    b.tabIndex = on ? 0 : -1;
+  }
+  $('btn-back').hidden = nav.sub === TOP[nav.tab];
+  const action = nav.tab === 'run' && nav.sub === 'items' ? 'Events' : nav.tab === 'bible' && nav.sub === 'books' && state?.bible ? 'Versions' : '';
+  $('btn-action').hidden = !action;
+  $('btn-action').textContent = action;
+  const kind = translitKind();
+  $('translit').hidden = !kind;
+  if (kind) for (const b of $('translit').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.mode === (state.translit?.[kind] ?? 'off')));
+  const searching = (nav.tab === 'songs' && nav.sub === 'search') || (nav.tab === 'bible' && nav.sub === 'books' && !!state?.bible);
+  $('search-row').hidden = !searching;
+  const placeholder = nav.tab === 'bible' ? 'Words or a reference, then Enter' : 'Search songs';
+  if ($('q').placeholder !== placeholder) { $('q').placeholder = placeholder; $('q').setAttribute('aria-label', placeholder); $('q').enterKeyHint = 'search'; }
+  if (!state) return;
+  $('btn-black').setAttribute('aria-pressed', String(!!state.black));
+  if (nav.tab === 'run') (nav.sub === 'slides' ? drawRunSlides : nav.sub === 'events' ? drawEvents : drawRunItems)();
+  else if (nav.tab === 'songs') (nav.sub === 'slides' ? drawSongSlides : drawSongSearch)();
+  else drawBible();
+}
+
+$('list').addEventListener('click', (e) => {
+  const r = e.target.closest('.row');
+  if (!r || !state) return;
+  const i = Number(r.dataset.index);
+  if (nav.tab === 'run') {
+    if (nav.sub === 'items') { wanted = { item: i }; send('open', { item: i }); go({ tab: 'run', sub: 'slides' }, { push: true }); }
+    else if (nav.sub === 'events') { const e = state.events?.[i]; if (e) { send('event_open', { id: e.id }); history.back(); } }
+    else send('live', { item: state.shown, slide: i });
+  } else if (nav.tab === 'songs') {
+    if (nav.sub === 'search') { const hit = songHits?.[i]; if (hit) { send('song_open', { id: hit.id }); go({ tab: 'songs', sub: 'slides', songId: hit.id }, { push: true }); } }
+    else send('song_live', { id: state.song.id, slide: i });
+  } else {
+    const bible = state.bible;
+    if (nav.sub === 'versions') {
+      const v = bible.available[i];
+      const now = bible.translations;
+      const next = now.includes(v.id) ? now.filter((id) => id !== v.id) : [...now, v.id];
+      if (next.length >= 1 && next.length <= 3) send('versions', { ids: next });
+    } else if (nav.sub === 'books' && bibleFound) { const h = bibleFound.hits?.[i]; if (h) openPlace({ book: h.book, chapter: h.chapter, verse: h.verse }); }
+    else if (nav.sub === 'books') go({ tab: 'bible', sub: 'chapters', book: bible.books[i].usfm }, { push: true });
+    else if (nav.sub === 'chapters') { send('chapter_open', { book: nav.book, chapter: i + 1 }); go({ tab: 'bible', sub: 'verses', book: nav.book, chapter: i + 1 }, { push: true }); }
+    else send('verse_live', { book: nav.book, chapter: nav.chapter, verse: Number(r.dataset.verse) });
+  }
+});
+
+// ----- the live feed -----
+function connect() {
+  $('login').hidden = true;
+  $('app').hidden = false;
+  draw();
+  source?.close();
+  setConnection('wait');
+  source = new EventSource(`/events?t=${encodeURIComponent(token)}`);
+  source.onopen = () => setConnection('ok');
+  source.onmessage = (e) => {
+    try { state = JSON.parse(e.data); } catch { return; }
+    setConnection('ok');
+    draw();
+  };
+  source.onerror = () => {
+    // The browser tries again by itself when the connection dropped. A refused sign-in (the PIN changed, or the app restarted) ends it for good.
+    if (source.readyState === EventSource.CLOSED) { setToken(''); token = ''; showLogin('Sign in again.'); }
+    else setConnection('lost');
+  };
+}
+
+// ----- start: a link with ?pin= signs in by itself (for the OBS dock), then the PIN is taken out of the address -----
+(async () => {
+  const params = new URLSearchParams(location.search);
+  const pin = params.get('pin');
+  if (pin) {
+    history.replaceState(null, '', location.pathname);
+    try { await signIn(pin); } catch (err) { showLogin(err.message); return; }
+  }
+  if (token) connect();
+  else showLogin();
+})();

@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Import a Bible from a Zefania XML file, or a plain book, chapter and verse XML file, with Import files in the Bibles dialog or by dropping the files there. A preview lets you change the name, abbreviation and language first, and a progress popup shows the import. Books beyond the 66 are kept, and imported Bibles can be in any language the app knows.
 - The Bibles dialog has Installed and Available online tabs, a search box and language filter, Download, Update and Remove buttons on each row, and Update all. Every Bible version list ends with Manage Bibles.
 - Direction and alignment for each language on the Fonts page. Arabic, Persian, Hebrew and Urdu text runs right to left by default.
+- A remote control for a phone or an OBS dock, turned on in Settings under Remote. It is protected by a PIN, can be opened by scanning a QR code, and shows the run sheet (with an event picker), songs and the Bible with search, plus Previous, Black and Next buttons. It can show transliteration under the text. A small Wi-Fi icon in the toolbar shows while it is on.
 
 ### Changed
 

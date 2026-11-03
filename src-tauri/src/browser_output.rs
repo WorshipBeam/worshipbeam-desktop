@@ -49,7 +49,7 @@ impl BrowserOutput {
     }
 }
 
-fn percent_decode(s: &str) -> Option<String> {
+pub(crate) fn percent_decode(s: &str) -> Option<String> {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -85,7 +85,7 @@ fn mime_of(path: &str) -> &'static str {
     }
 }
 
-fn reply(out: &mut TcpStream, status: &str, ctype: &str, extra: &str, body: &[u8]) -> std::io::Result<()> {
+pub(crate) fn reply(out: &mut TcpStream, status: &str, ctype: &str, extra: &str, body: &[u8]) -> std::io::Result<()> {
     write!(out, "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nContent-Security-Policy: {CSP}\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n{extra}\r\n", body.len())?;
     out.write_all(body)
 }
@@ -127,7 +127,7 @@ fn read_request(stream: &TcpStream) -> Option<Request> {
 /// Only an address (not an arbitrary web name) is accepted as the page's host, so a web page in another browser tab
 /// cannot reach the server through a DNS rebinding trick. On the network, the computer's own IP address and
 /// its `.local` name are accepted as well.
-fn host_ok(host: &str, port: u16, lan: bool) -> bool {
+pub(crate) fn host_ok(host: &str, port: u16, lan: bool) -> bool {
     if host == format!("127.0.0.1:{port}") || host == format!("localhost:{port}") {
         return true;
     }
@@ -137,7 +137,7 @@ fn host_ok(host: &str, port: u16, lan: bool) -> bool {
 
 /// This computer's address on the local network, found by asking the system which interface it would use
 /// to reach the outside (nothing is sent).
-fn lan_ip() -> Option<Ipv4Addr> {
+pub(crate) fn lan_ip() -> Option<Ipv4Addr> {
     let socket = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
     socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
     match socket.local_addr().ok()?.ip() {

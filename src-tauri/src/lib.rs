@@ -13,6 +13,7 @@ mod log;
 mod lyrics;
 mod media;
 mod online_songs;
+mod remote;
 mod run_sheet;
 mod song_file;
 mod songs;
@@ -788,36 +789,38 @@ struct BibleHit {
     text: String,
 }
 
-/// Verses that contain the words typed. The first search of a Bible builds its index (a moment), after that it is instant.
+/// Verses that contain the words typed, in one Bible. The first search of a Bible builds its index (a moment), after
+/// that it is instant. Slow: call it from a worker thread.
+fn find_in_bible(app: &tauri::AppHandle, translation: &str, query: &str, limit: usize) -> Result<Vec<BibleHit>, String> {
+    let s = app.state::<Dbs>();
+    let handle = bible(&s, translation)?;
+    let path = s.search_dir.join(format!("{translation}.fts"));
+    {
+        let _building = s.index_lock.lock().map_err(err)?;
+        let conn = handle.lock().map_err(err)?;
+        bible_search::ensure_index(&conn, &path)?;
+    }
+    let hits = bible_search::search(&path, query, limit)?;
+    let names: HashMap<String, String> = {
+        let conn = handle.lock().map_err(err)?;
+        bible::books(&conn, is_ml(&s, translation)).map_err(err)?.into_iter().map(|b| (b.usfm, b.name)).collect()
+    };
+    Ok(hits
+        .into_iter()
+        .map(|h| BibleHit {
+            label: format!("{} {}:{}", names.get(&h.book).unwrap_or(&h.book), h.chapter, h.verse),
+            book: h.book,
+            chapter: h.chapter,
+            verse: h.verse,
+            text: h.text,
+        })
+        .collect())
+}
+
+/// Verses that contain the words typed.
 #[tauri::command]
 async fn search_bible(app: tauri::AppHandle, translation: String, query: String) -> Result<Vec<BibleHit>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let s = app.state::<Dbs>();
-        let handle = bible(&s, &translation)?;
-        let path = s.search_dir.join(format!("{translation}.fts"));
-        {
-            let _building = s.index_lock.lock().map_err(err)?;
-            let conn = handle.lock().map_err(err)?;
-            bible_search::ensure_index(&conn, &path)?;
-        }
-        let hits = bible_search::search(&path, &query, 100)?;
-        let names: HashMap<String, String> = {
-            let conn = handle.lock().map_err(err)?;
-            bible::books(&conn, is_ml(&s, &translation)).map_err(err)?.into_iter().map(|b| (b.usfm, b.name)).collect()
-        };
-        Ok(hits
-            .into_iter()
-            .map(|h| BibleHit {
-                label: format!("{} {}:{}", names.get(&h.book).unwrap_or(&h.book), h.chapter, h.verse),
-                book: h.book,
-                chapter: h.chapter,
-                verse: h.verse,
-                text: h.text,
-            })
-            .collect())
-    })
-    .await
-    .map_err(err)?
+    tauri::async_runtime::spawn_blocking(move || find_in_bible(&app, &translation, &query, 100)).await.map_err(err)?
 }
 
 #[tauri::command]
@@ -898,6 +901,7 @@ pub fn run() {
             bible_store::clean_leftovers(&bible_dir);
             let (bibles, versions) = discover_bibles(&dir, &bible_dir);
             app.manage(browser_output::BrowserOutput::default());
+            app.manage(remote::Remote::default());
             app.manage(Dbs {
                 songs: Mutex::new(songs),
                 songs_paths,
@@ -926,6 +930,7 @@ pub fn run() {
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(350));
                     app.state::<browser_output::BrowserOutput>().stop(); // the stream's web address stops answering
+                    app.state::<remote::Remote>().stop();
                     app.exit(0);
                 });
             }
@@ -1015,7 +1020,10 @@ pub fn run() {
             windows::identify_screens,
             browser_output::browser_output_start,
             browser_output::browser_output_stop,
-            browser_output::browser_output_publish
+            browser_output::browser_output_publish,
+            remote::remote_start,
+            remote::remote_stop,
+            remote::remote_publish
         ])
         .build(tauri::generate_context!())
         .expect("error while building app")

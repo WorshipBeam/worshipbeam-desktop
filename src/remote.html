@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>WorshipBeam Remote</title>
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/remote.css">
+</head>
+<body>
+<form id="login" class="login" hidden>
+  <div class="login-title">WorshipBeam Remote</div>
+  <label for="pin" class="login-label">PIN</label>
+  <input id="pin" class="pin-input" type="text" inputmode="numeric" autocomplete="off" maxlength="12" aria-describedby="login-error">
+  <div id="login-error" class="login-error" role="alert"></div>
+  <button id="login-go" class="rbtn primary" type="submit">Connect</button>
+</form>
+<main id="app" class="app" hidden>
+  <header class="bar">
+    <button id="btn-back" class="back" type="button" aria-label="Back" hidden>
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <div class="bar-text">
+      <div id="title" class="title"></div>
+      <div id="subtitle" class="subtitle"></div>
+    </div>
+    <button id="btn-action" class="pill" type="button" hidden></button>
+    <span id="dot" class="dot" role="img" aria-label="Connecting"></span>
+  </header>
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button class="tab" type="button" role="tab" data-tab="run">Run sheet</button>
+    <button class="tab" type="button" role="tab" data-tab="songs">Songs</button>
+    <button class="tab" type="button" role="tab" data-tab="bible">Bible</button>
+  </nav>
+  <div id="translit" class="seg" role="radiogroup" aria-label="Transliteration" hidden>
+    <button type="button" role="radio" data-mode="off">Original</button>
+    <button type="button" role="radio" data-mode="both">Original + Latin</button>
+    <button type="button" role="radio" data-mode="only">Latin only</button>
+  </div>
+  <div id="search-row" class="search-row" hidden>
+    <input id="q" class="search" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search songs" aria-label="Search songs">
+  </div>
+  <div id="list" class="list" role="listbox" aria-label="Run sheet"></div>
+  <nav class="dock" aria-label="Remote">
+    <button id="btn-prev" class="rbtn" type="button">Previous</button>
+    <button id="btn-black" class="rbtn" type="button" aria-pressed="false">Black</button>
+    <button id="btn-next" class="rbtn primary" type="button">Next</button>
+  </nav>
+</main>
+<script type="module" src="js/remote.js"></script>
+</body>
+</html>

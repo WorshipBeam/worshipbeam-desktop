@@ -1,6 +1,6 @@
 import * as api from './api.js';
 import { createListbox } from './components/listbox.js';
-import { buildColumn } from './columns.js';
+import { buildColumn, remoteText } from './columns.js';
 import { renderLines } from './render.js';
 import { recordLive } from './bible-history.js';
 
@@ -16,6 +16,8 @@ export function createBibleView({ store, setLive, versions, initial }) {
   let verses = [];
   let ready = false;
   let chapterToken = 0;
+  const remoteListeners = new Set();
+  const changed = () => remoteListeners.forEach((f) => f());
   let xrefToken = 0;
 
   const langOf = (t) => versions.find((v) => v.id === t)?.lang ?? '';
@@ -163,6 +165,7 @@ export function createBibleView({ store, setLive, versions, initial }) {
     }
     refreshLiveMarks();
     if (focusVerses) versesList.focus();
+    changed();
   }
 
   // Related verses stay out of the way: hidden when there are none, collapsed until asked for.
@@ -238,6 +241,7 @@ export function createBibleView({ store, setLive, versions, initial }) {
     }
     books = booksByT[primary()];
     booksList.setItems(books, { keepSelection: true });
+    changed();
   }
 
   return {
@@ -295,6 +299,43 @@ export function createBibleView({ store, setLive, versions, initial }) {
       return true;
     },
     step,
+    // What the remote control shows and does. It works whichever tab is showing.
+    remote: {
+      async ensure() {
+        if (!translations.length || ready) return;
+        try {
+          await loadBooks();
+          if (!books.length) return;
+          await openChapter(books[0].usfm, 1);
+          ready = true; // only once it worked, so a failure is tried again the next time
+        } catch { /* the next command, or opening the Bible tab, tries again */ }
+      },
+      onChange(fn) { remoteListeners.add(fn); return () => remoteListeners.delete(fn); },
+      snapshot() {
+        if (!translations.length || !books.length) return null;
+        const { live } = store.get();
+        return {
+          versions: translations.map((t) => versions.find((v) => v.id === t)?.abbr ?? t).join(' + '),
+          translations: [...translations],
+          available: versions.map((v) => ({ id: v.id, abbr: v.abbr, name: v.name, lang: v.lang })),
+          lang: lang(),
+          books: books.map((b) => ({ usfm: b.usfm, name: b.name, chapters: b.chapters })),
+          book,
+          chapter,
+          verses: verses.map((v) => {
+            const t = remoteText({ text: v.texts.find(Boolean) ?? '', lang: lang(), version: primary(), ref: `${v.num}` }, store.get().display, v, 300);
+            return { num: v.num, text: t.text, latin: t.latin };
+          }),
+          liveVerse: live?.kind === 'verse' ? verses.findIndex((v) => v.id === live.key) : -1,
+        };
+      },
+      open: (usfm, ch) => openChapter(usfm, ch),
+      async live(usfm, ch, num) {
+        if (usfm !== book || ch !== chapter) await openChapter(usfm, ch, num);
+        const i = verses.findIndex((v) => v.num === num);
+        if (i >= 0) goLive(i);
+      },
+    },
     // What is selected right now, for "Add to event".
     current: () => ({
       translations: [...translations],

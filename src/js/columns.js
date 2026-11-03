@@ -45,6 +45,37 @@ export function buildColumn({ text, lang, ref, version, translit }, mode, hide =
   };
 }
 
+// Cuts a text to at most `max` UTF-16 units without splitting a letter and its marks (a conjunct stays whole).
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+export function clip(text, max) {
+  if (text.length <= max) return text;
+  let out = '';
+  for (const { segment } of graphemes.segment(text)) {
+    if (out.length + segment.length > max) break;
+    out += segment;
+  }
+  return out;
+}
+
+// For the remote control's lists: the lyric (or verse) lines as the screen shows them, and the Latin lines that go with
+// them ('' when the mode is off, the language has no transliteration, or the text is Latin already). The remote puts the
+// Latin under the original, or in its place, by the mode. Both are cut to `max`. `owner` is the slide or verse the column
+// belongs to: the answer is kept for it until the settings that shape it change, so a new live slide does not
+// transliterate everything again.
+const remembered = new WeakMap();
+export function remoteText(column, display, owner = column, max = 400) {
+  const mode = modeFor(column, display);
+  if (mode === 'off') return { text: clip(column.text, max), latin: '' };
+  const key = `${mode}|${display.hideNumbers}|${display.hideRepeats}|${max}`;
+  const hit = remembered.get(owner);
+  if (hit?.key === key) return hit.value;
+  const built = buildColumn(column, 'both', hiddenMarks(display));
+  const latin = built.lines.filter((l) => l.tl).map((l) => l.text);
+  const value = { text: clip(built.lines.filter((l) => !l.tl).map((l) => l.text).join('\n'), max), latin: latin.some(Boolean) ? clip(latin.join('\n'), max) : '' };
+  remembered.set(owner, { key, value });
+  return value;
+}
+
 // Automatic transliteration of one line, for pre-filling a song's ~ lines in the editor.
 export const canTransliterate = (lang) => supports(lang);
 export const autoTransliterate = (text, lang) => transliterate(text, lang);

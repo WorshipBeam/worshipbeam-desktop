@@ -1,7 +1,9 @@
 import { openModal } from './components/modal.js';
 import { createSelect } from './components/select.js';
 import { createTabs } from './components/tabs.js';
-import { confirmDialog, el } from './components/form.js';
+import { confirmDialog, el, toggle } from './components/form.js';
+import { getRemote } from './remote-host.js';
+import { makeQr, drawQr } from './qr.js';
 import { getThemePref, setThemePref } from './desktop.js';
 import { resetThemes, resetSettings } from './reset.js';
 import { openBibleDownloads } from './bible-library.js';
@@ -241,6 +243,87 @@ function pageFonts(store, versions) {
   return [root];
 }
 
+// Control the live event from a phone or an OBS dock. Off until it is switched on here.
+function pageRemote() {
+  const remote = getRemote();
+  const root = el('div', 'remote-page');
+  const copyButton = (text) => {
+    const b = el('button', 'btn small', 'Copy');
+    b.type = 'button';
+    b.addEventListener('click', () => {
+      navigator.clipboard?.writeText(text).then(() => { b.textContent = 'Copied'; }, () => { b.textContent = 'Could not copy'; });
+    });
+    return b;
+  };
+  // A labeled value that cannot be edited (it can be selected, and copied with the button).
+  const valueField = (label, value) => {
+    const input = el('input', 'input');
+    input.type = 'text';
+    input.readOnly = true;
+    input.value = value;
+    input.setAttribute('aria-label', label);
+    input.addEventListener('focus', () => input.select());
+    const line = el('div', 'remote-line');
+    line.append(input, copyButton(value));
+    const box = el('div', 'remote-field');
+    box.append(el('div', 'remote-label', label), line);
+    return box;
+  };
+  const switchRow = (label, control) => {
+    const row = el('div', 'remote-switch');
+    row.append(el('span', '', label), control);
+    return row;
+  };
+  // A QR code of the dock link (it has the PIN in it), so a phone only has to scan it.
+  const qrCanvas = (info) => {
+    const matrix = makeQr(info.dockLink);
+    if (!matrix) return null;
+    const canvas = el('canvas', 'remote-qr');
+    drawQr(canvas, matrix, 5);
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', 'QR code that opens the remote on a phone');
+    return canvas;
+  };
+
+  function draw() {
+    const info = remote.info();
+    const on = toggle('Turn on the remote', info.running, async (value) => { await remote.setOn(value); });
+    const lan = toggle('Allow phones on this network', info.lan, async (value) => { await remote.setLan(value); });
+    const parts = [
+      el('div', 'form-section', 'Remote control'),
+      el('div', 'remote-note', 'Show the open event, songs and Bible verses from a phone or an OBS dock. It is off until you turn it on.'),
+      switchRow('Turn on the remote', on),
+      switchRow('Allow phones on this network', lan),
+      el('div', 'remote-note', info.lan ? 'Anyone on your network who has the PIN can control your screens.' : 'Only this computer can open it, which is enough for an OBS dock.'),
+    ];
+    if (info.running) {
+      const qr = info.lan && !info.lanMissing ? qrCanvas(info) : null;
+      const renew = el('button', 'btn small', 'New PIN');
+      renew.type = 'button';
+      renew.addEventListener('click', () => { remote.renewPin(); });
+      const pin = el('div', 'remote-field');
+      const pinLine = el('div', 'remote-line');
+      pinLine.append(el('span', 'remote-pin', info.pin), renew);
+      pin.append(el('div', 'remote-label', 'PIN'), pinLine);
+      const fields = el('div', 'remote-fields');
+      fields.append(valueField('Address', info.address), pin, el('div', 'remote-note', qr ? 'Scan the code with the phone camera, or open the address and type the PIN once.' : 'Open the address and type the PIN once. The phone remembers it.'));
+      const card = el('div', 'remote-card');
+      if (qr) card.append(qr);
+      card.append(fields);
+      parts.push(el('div', 'form-section', 'Connect'));
+      if (info.lanMissing) parts.push(el('div', 'remote-note', 'No network address was found, so only this computer can open it. Connect to a network, then turn the remote off and on again.'));
+      parts.push(card);
+      parts.push(el('div', 'form-section', 'OBS dock'), valueField('Dock link', info.dockLink), el('div', 'remote-note', 'In OBS choose Docks, then Custom Browser Docks, and paste the link. It has the PIN in it, so there is nothing to type.'));
+    }
+    const focused = root.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') : null;
+    root.replaceChildren(...parts);
+    if (focused) [...root.querySelectorAll('[aria-label]')].find((e) => e.getAttribute('aria-label') === focused)?.focus(); // the page was rebuilt: focus stays on the same control
+  }
+  draw();
+  const off = remote.onChange(() => { if (root.isConnected) draw(); else off(); }); // the dialog was closed
+  return [root];
+}
+
 function pageBibles(versions) {
   const manage = el('button', 'btn', 'Manage Bibles');
   manage.type = 'button';
@@ -249,7 +332,7 @@ function pageBibles(versions) {
 }
 
 let settingsDialogOpen = false;
-export function showSettings({ store, versions }) {
+export function showSettings({ store, versions, page: first = 'general' }) {
   if (settingsDialogOpen) return;
   settingsDialogOpen = true;
   openModal({
@@ -264,6 +347,7 @@ export function showSettings({ store, versions }) {
         output: () => pageOutput(store),
         fonts: () => pageFonts(store, versions),
         bibles: () => pageBibles(versions),
+        remote: () => pageRemote(),
         support: () => [createDiagnosticsSection(), el('div', 'form-section', 'Reset'), ...resetSection(store, general.select)],
       };
       const pages = {};
@@ -271,11 +355,12 @@ export function showSettings({ store, versions }) {
       const show = (id) => page.replaceChildren(...(pages[id] ??= builders[id]()));
       const tabs = createTabs({
         label: 'Settings sections',
-        tabs: [{ id: 'general', label: 'General' }, { id: 'output', label: 'Output' }, { id: 'fonts', label: 'Fonts' }, { id: 'bibles', label: 'Bibles' }, { id: 'support', label: 'Problems & reset' }],
+        tabs: [{ id: 'general', label: 'General' }, { id: 'output', label: 'Output' }, { id: 'fonts', label: 'Fonts' }, { id: 'bibles', label: 'Bibles' }, { id: 'remote', label: 'Remote' }, { id: 'support', label: 'Problems & reset' }],
+        value: first,
         onChange: show,
       });
       tabs.el.classList.add('settings-tabs');
-      show('general');
+      show(first);
       body.append(tabs.el, page);
     },
     actions: [{ label: 'Close', primary: true, onClick: (close) => close() }],

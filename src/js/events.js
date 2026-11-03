@@ -17,6 +17,7 @@ import { openCameraItemDialog, cameraOf } from './camera-item-dialog.js';
 import { openMediaItemDialog } from './media-item-dialog.js';
 import { resolveTheme } from './theme.js';
 import { openDesignPicker } from './design-picker.js';
+import { remoteText, clip } from './columns.js';
 import { fromSongSlide, renderSlideRow, slidesHaveChords, stanzaMarks } from './slide-view.js';
 import { renderSlideCard, cardable, slidesAsGrid, onSlideView } from './slide-cards.js';
 import { openEventDialog, openNameDialog, today, confirmDeleteEvent, openSongPicker, openBibleDialog, openTextDialog, openClockDialog, openTimerDialog } from './event-dialogs.js';
@@ -41,6 +42,9 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   const cache = new Map(); // item id -> slides, cleared whenever the run sheet reloads
   const songMeta = new Map(); // item id -> { id, key, original_key } of the song, for the key control
   let loadToken = 0;
+  let loaded = false; // the events have been read at least once (the tab may not have been opened yet)
+  const remoteListeners = new Set();
+  const itemsChanged = () => remoteListeners.forEach((f) => f());
 
   // ----- lists -----
   const eventsList = createListbox({
@@ -128,6 +132,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   // ----- loading -----
   async function loadEvents(selectId = event?.id, keep = null) {
     await saveNotes(); // so the fresh list below already has the note that was just typed
+    loaded = true;
     events = await api.listEvents(showingTemplates);
     eventsList.setItems(events);
     $('events-count').textContent = events.length ? String(events.length) : '';
@@ -226,6 +231,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
         cache.set(items[shown].id, slides);
         refreshMarks(); // what is live may have changed while the tab was away
         syncButtons();
+        itemsChanged();
         return;
       }
     }
@@ -248,6 +254,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       $('btn-chords-ev').hidden = true;
       $('ev-slides-title').textContent = 'Slides';
     }
+    itemsChanged();
   }
 
   async function slidesFor(i) {
@@ -335,6 +342,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     syncVersions();
     $('btn-chords-ev').hidden = !slidesHaveChords(slides); // only useful when the slides have chords
     songKey.show(items[i].kind === 'song' ? songMeta.get(items[i].id) ?? null : null, slidesHaveChords(slides));
+    itemsChanged();
   }
 
   // The theme an item is drawn with: a designed slide is its own theme, written "d" and its id.
@@ -826,6 +834,43 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     },
     step,
     jump,
+    // What the remote control shows and does. It works on the event open in this tab, whichever tab is showing.
+    remote: {
+      async ensureLoaded() { if (!loaded) await loadEvents(null); },
+      onChange(fn) { remoteListeners.add(fn); return () => remoteListeners.delete(fn); },
+      snapshot() {
+        const { live } = store.get();
+        const liveItem = live?.kind === 'event' ? items.findIndex((it) => live.key.startsWith(`${it.id}:`)) : -1;
+        const { display } = store.get();
+        const label = (s) => {
+          if (s.blank) return { text: 'Blank', latin: '' };
+          if (s.design) return { text: 'Designed slide', latin: '' };
+          const column = s.columns?.[0];
+          if (!column) return { text: clip(s.summary ?? '', 400), latin: '' };
+          return remoteText(column, display, s);
+        };
+        return {
+          event: event ? { id: event.id, name: event.name } : null,
+          // Templates are not events: while the tab shows them the remote has no events to offer.
+          events: showingTemplates ? [] : events.map((e) => ({ id: e.id, name: e.name, date: e.date ?? '', items: e.items })),
+          items: items.map((it) => ({ title: it.title, kind: it.kind, lang: it.lang ?? '' })),
+          shown,
+          slides: slides.map((s) => ({ ...label(s), lang: s.lang ?? '', tag: s.tag?.text ?? '' })),
+          liveItem,
+          liveSlide: liveItem >= 0 ? live.index : -1,
+        };
+      },
+      open: (i) => showItem(i),
+      // Opens an event, the way choosing it in the Events tab does (the tab goes back to events if it showed templates).
+      async openEvent(id) {
+        if (showingTemplates) showList(false);
+        await loadEvents(id);
+      },
+      async live(i, slide) {
+        if (i !== shown) await showItem(i);
+        goLive(slide);
+      },
+    },
     refreshSlides,
     toggleTimer,
     edit: editItem,
