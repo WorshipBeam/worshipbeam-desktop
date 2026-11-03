@@ -24,7 +24,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A choice of preview shape in the theme editor, from 16:9 and 4:3 to portrait and wide wall sizes, or a custom size.
 - Slides of a song are grouped by stanza, with a color band for each stanza in the list and in the grid.
 - Search the fonts installed on this computer in the font menus.
-- The WorshipBeam logo in the tab bar.
 - Import a Bible from a Zefania XML file, or a plain book, chapter and verse XML file, with Import files in the Bibles dialog or by dropping the files there. A preview lets you change the name, abbreviation and language first, and a progress popup shows the import. Books beyond the 66 are kept, and imported Bibles can be in any language the app knows.
 - The Bibles dialog has Installed and Available online tabs, a search box and language filter, Download, Update and Remove buttons on each row, and Update all. Every Bible version list ends with Manage Bibles.
 - Direction and alignment for each language on the Fonts page. Arabic, Persian, Hebrew and Urdu text runs right to left by default.
@@ -38,10 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - Opening an event and editing a theme is faster.
-- The installed fonts are scanned when the app starts, and faster, so the font menus open quickly. The plain font is labeled Default.
-- Theme layer properties show as soon as a layer is selected, and the fields that do not apply to that layer are hidden.
 - Exporting a theme or a designed slide now warns you when it had to leave out a video background (videos are too large to put in the file). Whoever opens the file sees the event's background instead.
-- Bible files are smaller: the unused HTML copy of each verse is removed from downloaded and imported Bibles. Bibles already downloaded are slimmed once, the first time the app starts.
 
 ### Fixed
 
