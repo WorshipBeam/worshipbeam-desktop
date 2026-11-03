@@ -360,6 +360,7 @@ fn move_chord(chord: &str, semitones: i32, flats: Option<bool>) -> String {
 }
 
 /// Moves every chord in a song body (`[C]`, `[G/B]` ...) by `semitones`. Text in brackets that is not a chord is left alone.
+#[cfg(test)]
 pub fn transpose_text(body: &str, semitones: i32) -> String {
     transpose_text_in(body, semitones, None)
 }

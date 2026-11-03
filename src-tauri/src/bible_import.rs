@@ -263,9 +263,7 @@ fn parse(xml: &str) -> Result<Parsed, String> {
         };
         let chunk = &rest[..lt];
         if note_depth == 0 {
-            if verse.is_some() {
-                text.push_str(&decode_entities(chunk));
-            } else if info_field.is_some() {
+            if verse.is_some() || info_field.is_some() {
                 text.push_str(&decode_entities(chunk));
             }
         }
@@ -517,7 +515,7 @@ fn import(s: &Dbs, source: &std::path::Path, choices: &Choices, progress: Progre
 
     // An imported Bible never replaces one that is already there: a taken id gets a number.
     std::fs::create_dir_all(&s.bible_dir).map_err(err)?;
-    let base = format!("my_{}", slug(&[&abbr, &title].into_iter().find(|n| n.is_ascii()).unwrap_or(&title)));
+    let base = format!("my_{}", slug([&abbr, &title].into_iter().find(|n| n.is_ascii()).unwrap_or(&title)));
     let mut id = base.clone();
     let mut n = 2;
     while s.bible_dir.join(format!("{id}.sqlite")).exists() || s.bibles.read().map_err(err)?.contains_key(&id) {
