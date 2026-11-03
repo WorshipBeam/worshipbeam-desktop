@@ -262,10 +262,8 @@ fn parse(xml: &str) -> Result<Parsed, String> {
             break;
         };
         let chunk = &rest[..lt];
-        if note_depth == 0 {
-            if verse.is_some() || info_field.is_some() {
-                text.push_str(&decode_entities(chunk));
-            }
+        if note_depth == 0 && (verse.is_some() || info_field.is_some()) {
+            text.push_str(&decode_entities(chunk));
         }
         rest = &rest[lt..];
         if let Some(body) = rest.strip_prefix("<!--") {
