@@ -20,6 +20,7 @@ mod songs;
 mod theme_file;
 mod themes;
 mod updates;
+mod chord_sheet;
 mod tokenchars;
 mod web_browser;
 mod windows;
@@ -281,6 +282,12 @@ async fn delete_song(s: State<'_, Dbs>, id: i64) -> Result<(), String> {
 #[tauri::command]
 async fn preview_slides(body: String) -> Vec<lyrics::Slide> {
     lyrics::slides(&db::nfc(&body))
+}
+
+/// Pasted chord sheets (chords above the lyrics, or ChordPro) -> the song format with inline chords.
+#[tauri::command]
+async fn convert_chords(text: String) -> String {
+    chord_sheet::convert(&db::nfc(&text))
 }
 
 /// Stanzas from the editor -> the text format stored in the database (used when switching to text view).
@@ -1000,6 +1007,7 @@ pub fn run() {
             move_event_item_to,
             bible_passage,
             preview_slides,
+            convert_chords,
             compose_body,
             create_song,
             update_song,

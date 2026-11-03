@@ -3,6 +3,7 @@ import { colorControl, FG_PRESETS } from './components/color-control.js';
 import { openBackgroundPicker } from './background-picker.js';
 import * as api from './api.js';
 import { getJson, setJson } from './prefs.js';
+import { CHORD_SIZES, CHORD_COLORS, CHORD_WEIGHTS, applyChordVars } from './chord-style.js';
 
 export const DEFAULT_DISPLAY = {
   bg: '#000000',         // background color (when bgMode is 'color')
@@ -22,7 +23,15 @@ export const DEFAULT_DISPLAY = {
   maxLines: 0,         // 0 = every line of a stanza on one slide; otherwise longer stanzas are split into slides of at most this many lines
   bgTransition: 'fade', // 'fade' | 'none': how a changed background appears
   bgTransitionMs: 400,
+  chordSize: 'medium',   // 'small' | 'medium' | 'large' | 'xlarge': chords above the lyrics, in the control window and on the remote
+  chordColor: 'accent',  // 'accent' | 'text' | 'blue' | 'green' | 'red'
+  chordWeight: 'bold',   // 'bold' | 'medium' | 'regular'
 };
+
+export { CHORD_SIZES, CHORD_COLORS, CHORD_WEIGHTS };
+
+// The chord style as three CSS variables, so the lyric rows only use var(--chord-...).
+export const applyChordStyle = (display, root = document.documentElement) => applyChordVars(root, display);
 
 export function loadDisplay() {
   const saved = getJson('display', {});

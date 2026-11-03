@@ -47,7 +47,7 @@ fn note_len(c: &[char]) -> usize {
 }
 
 /// Conservative chord check, so `[Chorus]`, `[x2]` or `[എത്ര നാൾ]` stay ordinary text.
-fn is_chord(s: &str) -> bool {
+pub(crate) fn is_chord(s: &str) -> bool {
     if s == "N.C." {
         return true;
     }
@@ -316,7 +316,12 @@ fn note_value(note: &str) -> Option<i32> {
 
 /// Which spellings to use: a chord written with a sharp stays in sharps, one with a flat stays in flats
 /// (Bb up 2 is C, F#m up 2 is G#m), and plain chords get the usual ones (C#, Eb, F#, Ab, Bb).
-fn spelling(notes: &[&str]) -> &'static [&'static str; 12] {
+fn spelling(notes: &[&str], flats: Option<bool>) -> &'static [&'static str; 12] {
+    match flats {
+        Some(true) => return &FLATS,
+        Some(false) => return &SHARPS,
+        None => {}
+    }
     for note in notes {
         match note.chars().nth(1) {
             Some('#' | '♯') => return &SHARPS,
@@ -335,7 +340,7 @@ fn move_note(note: &str, semitones: i32, names: &[&str; 12]) -> String {
 }
 
 /// `F#m7/C#` moved by `semitones`: both the chord and the bass note move, the rest (m7, sus4 ...) stays.
-fn move_chord(chord: &str, semitones: i32) -> String {
+fn move_chord(chord: &str, semitones: i32, flats: Option<bool>) -> String {
     if chord == "N.C." || semitones == 0 {
         return chord.to_string();
     }
@@ -347,15 +352,43 @@ fn move_chord(chord: &str, semitones: i32) -> String {
             let bass_chars: Vec<char> = bass.chars().collect();
             let n = note_len(&bass_chars);
             let (bass_note, bass_rest): (String, String) = (bass_chars[..n].iter().collect(), bass_chars[n..].iter().collect());
-            let names = spelling(&[&note, &bass_note]);
+            let names = spelling(&[&note, &bass_note], flats);
             format!("{}{suffix}/{}{bass_rest}", move_note(&note, semitones, names), move_note(&bass_note, semitones, names))
         }
-        None => format!("{}{rest}", move_note(&note, semitones, spelling(&[&note]))),
+        None => format!("{}{rest}", move_note(&note, semitones, spelling(&[&note], flats))),
     }
 }
 
 /// Moves every chord in a song body (`[C]`, `[G/B]` ...) by `semitones`. Text in brackets that is not a chord is left alone.
 pub fn transpose_text(body: &str, semitones: i32) -> String {
+    transpose_text_in(body, semitones, None)
+}
+
+/// Keys that are written with flats: F, Bb, Eb, Ab, Db, Gb and their minors (Dm, Gm, Cm, Fm, Bbm, Ebm).
+pub fn prefers_flats(key: &str) -> bool {
+    let c: Vec<char> = key.chars().collect();
+    let n = note_len(&c);
+    if n == 0 {
+        return false;
+    }
+    let root: String = c[..n].iter().collect();
+    let rest: String = c[n..].iter().collect();
+    let minor = rest.starts_with('m') && !rest.starts_with("maj");
+    if minor {
+        matches!(root.as_str(), "D" | "G" | "C" | "F" | "Bb" | "Eb")
+    } else {
+        matches!(root.as_str(), "F" | "Bb" | "Eb" | "Ab" | "Db" | "Gb")
+    }
+}
+
+/// Whether a song moved by `semitones` from `key` is written with flats. None when the song has no key that is a chord name
+/// (an empty or free-text key): the chords then keep the spelling they have.
+pub fn flats_after(key: &str, semitones: i32) -> Option<bool> {
+    is_chord(key).then(|| prefers_flats(&transpose_key(key, semitones)))
+}
+
+/// Like `transpose_text`, but with the spelling forced: `Some(true)` writes every moved chord with flats, `Some(false)` with sharps.
+pub fn transpose_text_in(body: &str, semitones: i32, flats: Option<bool>) -> String {
     let semitones = semitones.rem_euclid(12);
     if semitones == 0 {
         return body.to_string();
@@ -368,7 +401,7 @@ pub fn transpose_text(body: &str, semitones: i32) -> String {
         if let Some(close) = rest.find(']') {
             let inner = &rest[..close];
             if is_chord(inner) {
-                out.push_str(&move_chord(inner, semitones));
+                out.push_str(&move_chord(inner, semitones, flats));
                 out.push(']');
                 rest = &rest[close + 1..];
             }
@@ -381,7 +414,7 @@ pub fn transpose_text(body: &str, semitones: i32) -> String {
 /// A song's key ("G", "Am") moved by `semitones`; anything that is not a chord name is returned as it is.
 pub fn transpose_key(key: &str, semitones: i32) -> String {
     let t = semitones.rem_euclid(12);
-    if t != 0 && is_chord(key) { move_chord(key, t) } else { key.to_string() }
+    if t != 0 && is_chord(key) { move_chord(key, t, None) } else { key.to_string() }
 }
 
 /// Splits stanzas longer than `max_lines` into several slides of nearly equal length (5 lines and a limit of 4
@@ -644,6 +677,18 @@ mod tests {
         assert_eq!(transpose_text("[C]x", 1), "[C#]x");
         assert_eq!(transpose_text("[C]x [Db]y", 12), "[C]x [Db]y"); // a whole octave changes nothing
         assert_eq!(transpose_text("[E]x", -13), "[Eb]x"); // more than an octave wraps
+    }
+
+    #[test]
+    fn the_target_key_decides_the_spelling() {
+        assert_eq!(transpose_text_in("[C]x [F]y [G]z", 3, Some(true)), "[Eb]x [Ab]y [Bb]z");
+        assert_eq!(transpose_text_in("[C]x [F]y [G]z", 3, Some(false)), "[D#]x [G#]y [A#]z");
+        for k in ["F", "Bb", "Eb", "Ab", "Dm", "Gm", "Cm", "Bbm", "Fmaj7"] {
+            assert!(prefers_flats(k), "{k}");
+        }
+        for k in ["C", "G", "D", "A", "E", "B", "F#", "Em", "Am", "Bm", "F#m", "Gmaj7", ""] {
+            assert!(!prefers_flats(k), "{k}");
+        }
     }
 
     #[test]

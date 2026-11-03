@@ -1,3 +1,4 @@
+import { applyChordVars } from './chord-style.js';
 import { openVideoSource } from './camera-source.js';
 // Shared by the control window's live monitor and the output window. Almost no imports, so the output
 // window stays tiny. A column is { lines: [{ text, lang, tl? }], ref } (see columns.js).
@@ -77,9 +78,34 @@ function applyThemeStyle(el, t) {
   el.style.textAlign = t.align;
 }
 
+// A lyric line with its chords above the words (the band's screen). Each chord sits over the word it starts.
+function chordRow(line) {
+  const row = document.createElement('div');
+  row.className = line.chordsOnly ? 'line chords-only' : 'line chord-line';
+  row.lang = line.lang;
+  if (line.chordsOnly) {
+    row.textContent = line.segments.filter((s) => s.chord).map((s) => s.chord).join('    ') || '\u00a0';
+    return row;
+  }
+  for (const seg of line.segments) {
+    const cell = document.createElement('span');
+    cell.className = 'cw';
+    const chord = document.createElement('span');
+    chord.className = 'chord';
+    chord.textContent = seg.chord ?? '';
+    const text = document.createElement('span');
+    text.className = 'ct';
+    text.textContent = seg.text;
+    cell.append(chord, text);
+    row.append(cell);
+  }
+  return row;
+}
+
 // preview: the lists in the control window take the language's font and weight only, so their rows keep their size.
 export function renderLines(container, lines, { preview = false } = {}) {
   for (const line of lines) {
+    if (line.segments) { container.append(chordRow(line)); continue; }
     const el = document.createElement('div');
     el.className = line.first ? 'line tl tl-first' : line.tl ? 'line tl' : 'line';
     el.lang = line.lang;
@@ -1123,6 +1149,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       const speed = theme.transition_ms ?? 250;
       applyThemeStyle(stage, theme);
       if (state.background?.text) stage.style.color = state.background.text; // set with the background, so it stays readable
+      applyChordVars(stage, state.display, true); // for a screen that shows chords
       // Going to black, and back, fades the whole screen at the speed of the theme's transition.
       if (animate) stage.style.transitionDuration = transition === 'none' ? '0ms' : `${Math.max(200, Math.min(speed, 600))}ms`;
       stage.style.transitionTimingFunction = 'ease-in-out';

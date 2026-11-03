@@ -40,3 +40,14 @@
 /* The text area (a rectangle of the screen) and the optional box behind the text. */
 .theme-area { position: absolute; z-index: 2; }
 .theme-panel { display: flex; flex-direction: column; width: 100%; height: 100%; box-sizing: border-box; overflow: hidden; }
+
+/* Chords above the words: in the control window's slide rows, and on a screen that shows chords for the band. */
+.chord-line { display: flex; flex-wrap: wrap; align-items: flex-end; }
+.cw { display: inline-flex; flex-direction: column; }
+.chord { min-height: 1.2em; font-size: var(--chord-size, 0.75em); font-weight: var(--chord-weight, 700); line-height: 1.2; color: var(--chord-color, var(--accent)); white-space: pre; }
+.ct { white-space: pre; }
+.ct:empty::before { content: "\200b"; } /* a chord after the last word has no text: keep the line's height so the chord stays level with the others */
+/* On a screen the chords sit on the theme's background, so they use a bright color of their own. */
+.stage .chord { color: var(--chord-color, #ffd23f); font-size: var(--chord-size, 0.7em); font-weight: var(--chord-weight, 700); }
+.stage .chord-line { justify-content: center; }
+.stage .chords-only { color: var(--chord-color, #ffd23f); font-weight: var(--chord-weight, 700); white-space: pre; }

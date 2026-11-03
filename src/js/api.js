@@ -10,6 +10,7 @@ export const libraryUpdateAvailable = () => invoke('library_update_available');
 export const applyLibraryUpdate = () => invoke('apply_library_update');
 export const deleteSong = (id) => invoke('delete_song', { id });
 export const composeBody = (stanzas) => invoke('compose_body', { stanzas });
+export const convertChords = (text) => invoke('convert_chords', { text });
 export const previewSlides = (body) => invoke('preview_slides', { body });
 export const listEvents = (templates = false) => invoke('list_events', { templates });
 export const copyEvent = (id, name, asTemplate) => invoke('copy_event', { id, name, asTemplate });

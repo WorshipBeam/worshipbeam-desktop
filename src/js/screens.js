@@ -285,13 +285,15 @@ export function createScreens({ store, outputStateFor }) {
       box.append(row('Color', cc.el));
     }
 
-    box.append(row('Shows', pick('What this screen shows', [['live', 'The live slide'], ['info', 'Clock, timer and info only']], c.shows, (v) => {
+    box.append(row('Shows', pick('What this screen shows', [['live', 'The live slide'], ['chords', 'Lyrics with chords'], ['chordsonly', 'Chords only'], ['info', 'Clock, timer and info only']], c.shows, (v) => {
       patch(key, { shows: v });
       pushAll();
     })));
     box.append(el('div', 'form-hint', c.shows === 'info'
       ? 'No slide text. Only the items in the theme that show information (clock, service timer, next slide, title).'
-      : 'Shows the live slide in the chosen theme. A stage theme can also show the clock, service timer, next slide and title.'));
+      : c.shows === 'chords' || c.shows === 'chordsonly'
+        ? `For the band: a song shows ${c.shows === 'chords' ? 'its lyrics with the chords above the words' : 'only its chords'}, in the key you chose. Other slides show as usual.`
+        : 'Shows the live slide in the chosen theme. A stage theme can also show the clock, service timer, next slide and title.'));
     return box;
   }
 

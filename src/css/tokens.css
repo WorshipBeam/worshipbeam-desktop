@@ -23,6 +23,9 @@
   --sel-text: var(--accent-text);
   --focus-ring: #2f6fdc;
   --live: #d6402f;
+  --chord-blue: #1f5fbf;
+  --chord-green: #1f7a45;
+  --chord-red: #c0392b;
   --live-text: #ffffff;
   --input-bg: #ffffff;
   --tag-verse: #2f6fdc;
@@ -61,6 +64,9 @@
   --sel-text: #ffffff;
   --focus-ring: #3794d6;
   --live: #f14c4c;
+  --chord-blue: #6aa7ff;
+  --chord-green: #5fc88a;
+  --chord-red: #ff7b72;
   --live-text: #ffffff;
   --input-bg: #1d1e1f;
   --tag-verse: #3d8bd9;

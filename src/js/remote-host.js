@@ -3,7 +3,8 @@
 import * as api from './api.js';
 import { getPref, setPref } from './prefs.js';
 import { updateDisplay } from './display.js';
-import { remoteText, clip } from './columns.js';
+import { remoteText, remoteChords } from './columns.js';
+import { getTranspose, setTranspose, keyChoices } from './transpose.js';
 import { showError } from './components/error-dialog.js';
 
 const DEFAULT_PORT = 8766;
@@ -40,11 +41,12 @@ export function initRemote({ store, eventsView, bible, bibleVersions, songs, tog
             id: song.id,
             title: song.title,
             lang: song.lang,
-            slides: song.slides.map((s) => ({ ...remoteText({ text: s.text ?? '', lang: song.lang, translit: s.translit }, display, s), tag: s.label ?? '' })),
+            slides: song.slides.map((s) => ({ ...remoteText({ text: s.text ?? '', lang: song.lang, translit: s.translit }, display, s), tag: s.label ?? '', chords: remoteChords(s.lines) })),
+            info: { id: song.id, keys: keyChoices(song.original_key), shift: getTranspose(song.id) },
             liveSlide: live?.kind === 'song' && live.key === song.id ? live.index : -1,
           }
         : null;
-      const state = { ...remote.snapshot(), song: songState, bible: bible.remote.snapshot(), black: !!black, blank: !!blank, translit: { song: display.translit, bible: display.translitBible } };
+      const state = { ...remote.snapshot(), song: songState, bible: bible.remote.snapshot(), black: !!black, blank: !!blank, translit: { song: display.translit, bible: display.translitBible }, chordStyle: { size: display.chordSize, color: display.chordColor, weight: display.chordWeight } };
       api.remotePublish(JSON.stringify(state)).catch(() => {});
     });
   }
@@ -70,12 +72,20 @@ export function initRemote({ store, eventsView, bible, bibleVersions, songs, tog
       case 'live': return remote.live(c.item, c.slide);
       case 'versions': return bibleVersions.set(c.ids);
       case 'translit': return updateDisplay(store, c.kind === 'bible' ? { translitBible: c.mode } : { translit: c.mode });
+      case 'key': return changeKey(c);
       case 'song_open': return songs.open(c.id);
       case 'song_live': return songs.live(c.id, c.slide);
       case 'chapter_open': await bible.remote.ensure(); return bible.remote.open(c.book, c.chapter);
       case 'verse_live': await bible.remote.ensure(); return bible.remote.live(c.book, c.chapter, c.verse);
       default: return undefined;
     }
+  }
+  // The key of the song open in the Songs tab or the run sheet, as the Key menu in those tabs changes it.
+  async function changeKey({ scope, id, semitones }) {
+    const open = scope === 'songs' ? store.get().song?.id : remote.currentSongId();
+    if (id == null || id !== open) return undefined; // another song was opened since the phone drew its list
+    setTranspose(id, semitones);
+    return scope === 'songs' ? songs.open(id) : eventsView.refreshSlides();
   }
   // One command at a time, in the order they came, so quick taps on the phone do not overlap (a step reads where the last one ended).
   let queue = Promise.resolve();

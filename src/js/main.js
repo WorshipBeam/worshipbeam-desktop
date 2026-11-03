@@ -36,7 +36,7 @@ import { renderSlideCard, cardable, slidesAsGrid, onSlideView, watchSlideView, r
 import { setLanguageStyles } from './render.js';
 import { createHistoryPanel } from './bible-history.js';
 import { startUpdates, announceUpdates, announceLibraryUpdate } from './updates.js';
-import { loadDisplay, createDisplayPanel } from './display.js';
+import { loadDisplay, createDisplayPanel, applyChordStyle } from './display.js';
 import { getPref, setPref, getJson, setJson } from './prefs.js';
 
 initTheme();
@@ -123,6 +123,11 @@ async function loadSong(id) {
   songKey.show(song, slidesHaveChords(song.slides));
   if (song.slides.length) slides.select(0, { notify: false });
   refreshLiveMarks();
+  // A new key while this song is live: the band screen follows at once, with the same words.
+  const { live } = store.get();
+  if (live?.kind === 'song' && live.key === id && song.slides[live.index]) {
+    store.set({ live: { ...live, chords: song.slides[live.index].lines.map((l) => l.segments), songKey: song.key ?? null } });
+  }
 }
 
 function focusSlides() {
@@ -230,6 +235,13 @@ function outputStateFor(config) {
     state.columns = [];
     state.widget = null;
   }
+  // The band's screen: the lyrics with the chords above them, or only the chords. Anything that is not a song stays as it is.
+  const live = store.get().live;
+  if ((config.shows === 'chords' || config.shows === 'chordsonly') && live?.chords && state.columns.length) {
+    const lang = live.columns[0].lang;
+    const only = config.shows === 'chordsonly';
+    state.columns = [{ ref: '', lines: live.chords.map((segments) => ({ text: segments.map((x) => x.text).join(''), segments, lang, chordsOnly: only })) }];
+  }
   return state;
 }
 
@@ -301,6 +313,7 @@ function goLive(index) {
     key: song.id,
     index,
     columns: [{ text: song.slides[index].text, lang: song.lang, ref: '', translit: song.slides[index].translit }],
+    chords: song.slides[index].lines.map((l) => l.segments),
     title: song.title,
     eventName: '',
     songKey: song.key ?? null,
@@ -334,6 +347,7 @@ let shownMaxLines = linesSignature(store.get());
 let shownTranslit = store.get().display.translit;
 let shownFonts = JSON.stringify(store.get().display.langFonts);
 setLanguageStyles(store.get().display.langFonts);
+applyChordStyle(store.get().display);
 function rerenderSlides() {
   const { song, display } = store.get();
   shownTranslit = display.translit;
@@ -361,6 +375,7 @@ store.subscribe((s, changed) => {
   if (changed.includes('media') || changed.includes('themeList') || changed.includes('designs') || changed.includes('display')) redrawCards(s); // the slide previews follow the theme and settings
   if (changed.includes('display')) {
     setLanguageStyles(s.display.langFonts);
+    applyChordStyle(s.display);
     pushOutput();
     renderLiveMonitor(s);
     const fonts = JSON.stringify(s.display.langFonts);

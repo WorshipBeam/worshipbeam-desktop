@@ -8,6 +8,7 @@ import { tagKind } from './slide-view.js';
 import { el, button, field, input, textarea } from './components/form.js';
 import { createLanguageSelect } from './components/language-select.js';
 import { showError } from './components/error-dialog.js';
+import { KEY_NAMES, normalizeKey } from './transpose.js';
 import { createTextTools } from './song-text-tools.js';
 
 
@@ -101,7 +102,16 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
 
   const title = input('song-title', song?.title, 'Song title');
   const author = input('song-author', song?.author);
-  const key = input('song-key', song?.key, 'e.g. G');
+  // The musical key is chosen from a menu, so the Key menu and the chord spelling can always read it.
+  const key = (() => {
+    let value = normalizeKey(song?.key);
+    const select = createSelect({ label: 'Musical key', onChange: (v) => { value = v; markDirty(); } });
+    const options = [{ value: '', label: 'No key' }, ...KEY_NAMES.map((k) => ({ value: k, label: k }))];
+    if (value && !KEY_NAMES.includes(value)) options.push({ value, label: `${value} (as typed)` }); // never lose a key that cannot be read
+    select.setOptions(options);
+    select.setValue(value);
+    return { el: select.el, get value() { return value; } };
+  })();
   const langSelect = createLanguageSelect({
     label: 'Language',
     value: lang,
@@ -118,7 +128,7 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
   const textHint = el(
     'div', 'form-hint',
     'Start a slide with #Verse 1, #Chorus or #Bridge @b to label it (@x sets the hotkey). ' +
-    'Chords go inline like [C]word. Lines starting with ~ are a transliteration. Separate slides with a blank line.',
+    'Chords go inline like [C]word, and pasting a chord sheet (chords above the words, or ChordPro) converts it. Lines starting with ~ are a transliteration. Separate slides with a blank line.',
   );
   const textView = el('div', 'text-view');
   textView.append(createTextTools(textArea), textArea, textHint);
@@ -131,8 +141,17 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
     armed = false;
     note.textContent = '';
   }
-  for (const e of [title, author, key]) e.addEventListener('input', markDirty);
+  for (const e of [title, author]) e.addEventListener('input', markDirty);
   textArea.addEventListener('input', markDirty);
+  textArea.addEventListener('paste', async (e) => {
+    const text = e.clipboardData?.getData('text') ?? '';
+    if (!text.includes('\n')) return;
+    e.preventDefault();
+    const range = { start: textArea.selectionStart, end: textArea.selectionEnd };
+    const converted = await convertPaste(text);
+    insertAt(textArea, converted, range);
+    if (converted !== text) note.textContent = 'Chords moved into the words.';
+  });
 
   function applyLang() {
     textArea.lang = lang;
@@ -247,9 +266,9 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
     c.lyrics.addEventListener('change', () => { if (c.tlOpen) refreshAuto(c); }); // fires when leaving the box
     c.lyrics.addEventListener('paste', (e) => {
       const text = e.clipboardData?.getData('text') ?? '';
-      if (!/\n[ \t]*\n/.test(text.replace(/\r\n/g, '\n'))) return;
+      if (!text.includes('\n')) return;
       e.preventDefault();
-      pasteSong(c, text);
+      pasteLyrics(c, text);
     });
     if (c.tlOpen) openTl(c);
     return c;
@@ -312,6 +331,36 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
   }
 
   // Pasting several paragraphs (or text with # tags) fills the card and adds one new card per slide.
+  // The text of a paste with its chords moved into the words. If that fails the paste goes in as it was, so nothing is lost.
+  async function convertPaste(text) {
+    try {
+      return await api.convertChords(text);
+    } catch (e) {
+      showError(e);
+      return text;
+    }
+  }
+
+  // Puts text where the caret was when the paste happened (the caret may have moved while the text was converted), the
+  // way typing does, so Undo still works.
+  function insertAt(ta, text, { start, end }) {
+    ta.focus();
+    ta.setSelectionRange(start, end);
+    if (document.execCommand('insertText', false, text)) return;
+    ta.setRangeText(text, start, end, 'end');
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  // A pasted chord sheet (chords above the words, or ChordPro) becomes inline chords. A whole song splits into slides.
+  async function pasteLyrics(c, text) {
+    const range = { start: c.lyrics.selectionStart, end: c.lyrics.selectionEnd };
+    const converted = await convertPaste(text);
+    if (/\n[ \t]*\n/.test(converted.replace(/\r\n/g, '\n'))) return pasteSong(c, converted);
+    insertAt(c.lyrics, converted, range);
+    if (converted !== text) note.textContent = 'Chords moved into the words.';
+    return undefined;
+  }
+
   async function pasteSong(c, text) {
     const slides = await api.previewSlides(text);
     if (!slides.length) return;
@@ -431,7 +480,9 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
       const row = el('div', 'field-row');
       const langWrap = el('div', 'field');
       langWrap.append(el('label', '', 'Language'), langSelect.el);
-      row.append(langWrap, field('Author', 'song-author', author), field('Musical key', 'song-key', key));
+      const keyWrap = el('div', 'field');
+      keyWrap.append(el('label', '', 'Musical key'), key.el);
+      row.append(langWrap, field('Author', 'song-author', author), keyWrap);
       const modeRow = el('div', 'mode-row');
       modeRow.append(el('span', 'hint', 'Lyrics'), tabs);
       bodyEl.append(field('Title', 'song-title', title), row, modeRow, cardsView, textView, note);

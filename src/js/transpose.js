@@ -18,6 +18,41 @@ export function setTranspose(songId, semitones) {
   return value;
 }
 
+// The keys a song can be moved to, as the Key menu lists them: one per semitone from -5 to +6, named from the song's own
+// key ("G", "Am"). A song with no usable key gets "+2 semitones" and so on. Flat keys are spelled the usual way (Bb, Eb).
+const MAJOR = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+const MINOR = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'G#', 'A', 'Bb', 'B'];
+const ROOTS = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+
+export function keyChoices(originalKey) {
+  const m = /^([A-G])([#b♯♭]?)(m(?!aj)|min)?/.exec(String(originalKey ?? '').trim());
+  const out = [];
+  for (let n = -5; n <= 6; n++) {
+    let label;
+    if (n === 0) label = m ? `${originalKey.trim()} (original)` : 'Original key';
+    else if (m) {
+      const root = (ROOTS[m[1]] + (m[2] === '#' || m[2] === '♯' ? 1 : m[2] ? -1 : 0) + n + 120) % 12;
+      label = (m[3] ? MINOR : MAJOR)[root] + (m[3] ? 'm' : '');
+    } else label = n > 0 ? `+${n} semitones` : `−${-n} semitones`;
+    out.push({ value: String(n), label });
+  }
+  return out;
+}
+
+// The song editor's key menu: "No key", then every major key and every minor key. A key saved in another spelling
+// ("G major", "gm", "Gb") is shown as the matching one; one that cannot be read stays as it was, as its own entry.
+export const KEY_NAMES = [...MAJOR, ...MINOR.map((k) => `${k}m`)];
+
+export function normalizeKey(text) {
+  const t = String(text ?? '').trim();
+  if (!t || KEY_NAMES.includes(t)) return t;
+  const m = /^([A-Ga-g])\s*([#b♯♭]?)\s*(m|min|minor|maj|major|M)?$/.exec(t);
+  if (!m) return t;
+  const minor = /^(m|min|minor)$/.test(m[3] ?? '');
+  const root = (ROOTS[m[1].toUpperCase()] + (m[2] === '#' || m[2] === '♯' ? 1 : m[2] ? -1 : 0) + 12) % 12;
+  return minor ? `${MINOR[root]}m` : MAJOR[root];
+}
+
 // How a song is loaded for showing: lines per slide (the theme's choice, else the display setting), and its key change.
 // `themeId` is the theme the song is shown with (null: the default theme).
 export const songOptions = (store, songId, themeId = null) => ({ maxLines: linesPerSlide(store, themeId), transpose: getTranspose(songId) });

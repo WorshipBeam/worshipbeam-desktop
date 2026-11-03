@@ -14,6 +14,9 @@ const store = (() => {
 const getToken = () => { try { return store?.getItem(TOKEN_KEY) ?? ''; } catch { return ''; } };
 const setToken = (t) => { try { if (t) store?.setItem(TOKEN_KEY, t); else store?.removeItem(TOKEN_KEY); } catch { /* the remote still works until the page is closed */ } };
 let token = getToken();
+// Chords show on this phone only when its owner asks; the choice stays on the phone.
+let chordsOn = (() => { try { return store?.getItem('wb-chords') === '1'; } catch { return false; } })();
+const saveChords = () => { try { store?.setItem('wb-chords', chordsOn ? '1' : '0'); } catch { /* it just is not remembered */ } };
 let source = null;
 let state = null;
 
@@ -145,6 +148,45 @@ function translitKind() {
   return null;
 }
 
+// The size, color and weight chosen in the app's Settings for chords.
+const CHORD_SIZE = { small: '0.65em', medium: '0.75em', large: '0.9em', xlarge: '1.05em' }; // the same as chord-style.js
+const CHORD_COLOR = { accent: 'var(--accent)', text: 'inherit', blue: 'var(--chord-blue)', green: 'var(--chord-green)', red: 'var(--chord-red)' };
+const CHORD_WEIGHT = { bold: '700', medium: '500', regular: '400' };
+function applyChordStyle(cs) {
+  const root = document.documentElement.style;
+  root.setProperty('--chord-size', CHORD_SIZE[cs?.size] ?? CHORD_SIZE.medium);
+  root.setProperty('--chord-color', CHORD_COLOR[cs?.color] ?? CHORD_COLOR.accent);
+  root.setProperty('--chord-weight', CHORD_WEIGHT[cs?.weight] ?? CHORD_WEIGHT.bold);
+}
+
+// The chord bar: Chords on or off for this phone, and the key of the song that is open.
+function chordTarget() {
+  if (!state) return null;
+  if (nav.tab === 'songs' && nav.sub === 'slides') return { scope: 'songs', info: state.song?.info, slides: state.song?.slides };
+  if (nav.tab === 'run' && nav.sub === 'slides' && state.items[state.shown]?.kind === 'song') return { scope: 'events', info: state.songInfo, slides: state.slides };
+  return null;
+}
+function drawChordBar() {
+  const target = chordTarget();
+  const has = !!target?.info && !!target.slides?.some((s) => s.chords);
+  $('chordbar').hidden = !has;
+  if (!has) return;
+  $('btn-chords').setAttribute('aria-pressed', String(chordsOn));
+  const pick = $('key-select');
+  const { keys, shift } = target.info;
+  // The menu is only rebuilt when the keys change, so a picker that is open on the phone is not closed under the finger.
+  if (pick.dataset.keys !== keys.map((k) => k.label).join('|')) {
+    pick.replaceChildren(...keys.map((k) => { const o = el('option', '', `Key: ${k.label}`); o.value = k.value; return o; }));
+    pick.dataset.keys = keys.map((k) => k.label).join('|');
+  }
+  pick.value = String(shift);
+}
+$('btn-chords').addEventListener('click', () => { chordsOn = !chordsOn; saveChords(); draw(); });
+$('key-select').addEventListener('change', () => {
+  const t = chordTarget();
+  if (t) send('key', { scope: t.scope, id: t.info.id, semitones: Number($('key-select').value) });
+});
+
 function drawEvents() {
   const rows = (state.events ?? []).map((e, i) => {
     const name = el('span', 'grow', e.name);
@@ -178,7 +220,27 @@ function drawRunItems() {
 }
 
 // The text of a slide or verse, with its Latin transliteration under it (mode 'both') or in its place ('only').
+function chordRows(lines, lang) {
+  const wrap = el('span', 'chord-rows');
+  for (const line of lines) {
+    const row = el('span', 'cl');
+    row.lang = lang ?? '';
+    for (const seg of line) {
+      const cell = el('span', 'cw');
+      cell.append(el('span', 'chord', seg.c), el('span', 'ct', seg.t));
+      row.append(cell);
+    }
+    wrap.append(row);
+  }
+  return wrap;
+}
+
 function fillText(box, s, mode) {
+  if (chordsOn && s.chords && mode !== 'only') {
+    box.append(chordRows(s.chords, s.lang));
+    if ((mode === 'both') && s.latin) { const under = el('span', 'latin', s.latin); under.lang = 'en'; box.append(under); }
+    return;
+  }
   const latin = mode === 'both' || mode === 'only' ? s.latin : '';
   if (latin && mode === 'only') {
     const lines = latin.split('\n');
@@ -400,6 +462,7 @@ function draw() {
   const kind = translitKind();
   $('translit').hidden = !kind;
   if (kind) for (const b of $('translit').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.mode === (state.translit?.[kind] ?? 'off')));
+  drawChordBar();
   const searching = (nav.tab === 'songs' && nav.sub === 'search') || (nav.tab === 'bible' && nav.sub === 'books' && !!state?.bible);
   $('search-row').hidden = !searching;
   const placeholder = nav.tab === 'bible' ? 'Words or a reference, then Enter' : 'Search songs';
@@ -447,6 +510,7 @@ function connect() {
   source.onopen = () => setConnection('ok');
   source.onmessage = (e) => {
     try { state = JSON.parse(e.data); } catch { return; }
+    applyChordStyle(state.chordStyle);
     setConnection('ok');
     draw();
   };

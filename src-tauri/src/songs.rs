@@ -430,10 +430,12 @@ pub fn languages(conn: &Connection) -> rusqlite::Result<Vec<String>> {
 
 /// A song as it is shown: chords moved by `transpose` semitones and stanzas longer than `max_lines` split
 /// (0 means no limit). `body` stays exactly as stored, so editing a song never saves a moved or split version.
+/// The spelling follows the new key, so a song in Eb shows Ab and Bb, not G# and A#.
 pub fn view(conn: &Connection, id: i64, max_lines: usize, transpose: i32) -> rusqlite::Result<Song> {
     let mut song = get(conn, id)?;
     if transpose.rem_euclid(12) != 0 {
-        song.slides = lyrics::slides(&lyrics::transpose_text(&song.body, transpose));
+        let flats = song.original_key.as_deref().and_then(|k| lyrics::flats_after(k, transpose));
+        song.slides = lyrics::slides(&lyrics::transpose_text_in(&song.body, transpose, flats));
         song.key = song.key.map(|k| lyrics::transpose_key(&k, transpose));
     }
     if max_lines > 0 {
@@ -621,6 +623,22 @@ mod tests {
         assert_eq!(shown.key.as_deref(), Some("D"));
         assert_eq!(shown.body, body); // the stored text is untouched, so the editor never sees a moved copy
         assert_eq!(get(&c, 50).unwrap().slides[0].raw, "[C]one\n[G]two\n[Am]three\n[F]four\n[C]five");
+    }
+
+    #[test]
+    fn a_song_without_a_usable_key_keeps_its_own_spelling() {
+        let c = fixture();
+        c.execute("INSERT INTO songs(id,title,lang,body,key) VALUES(52,'NoKey','en','[Ab]one [Bb]two',''),(53,'Free','en','[Ab]one [Bb]two','Unknown')", []).unwrap();
+        assert_eq!(view(&c, 52, 0, 2).unwrap().slides[0].raw, "[Bb]one [C]two");
+        assert_eq!(view(&c, 53, 0, 1).unwrap().slides[0].raw, "[A]one [B]two");
+    }
+
+    #[test]
+    fn a_transposed_song_is_spelled_for_its_new_key() {
+        let c = fixture();
+        c.execute("INSERT INTO songs(id,title,lang,body,key) VALUES(51,'Spell','en','[A]one [E]two [F#m]three [D]four','A')", []).unwrap();
+        assert_eq!(view(&c, 51, 0, 1).unwrap().slides[0].raw, "[Bb]one [F]two [Gm]three [Eb]four"); // Bb is a flat key
+        assert_eq!(view(&c, 51, 0, 2).unwrap().slides[0].raw, "[B]one [F#]two [G#m]three [E]four");
     }
 
     #[test]

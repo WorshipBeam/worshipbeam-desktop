@@ -60,6 +60,7 @@ const COMMANDS: &[&str] = &[
     "open_stream_window",
     "parse_reference",
     "preview_slides",
+    "convert_chords",
     "print_page",
     "read_log",
     "remote_bibles",

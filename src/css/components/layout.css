@@ -150,10 +150,6 @@
 .slide-head .key { margin-left: auto; color: var(--text-dim); font-size: 11px; }
 .listbox:focus .row[aria-selected="true"] .slide-head .key { color: inherit; opacity: 0.8; }
 
-.chord-line { display: flex; flex-wrap: wrap; align-items: flex-end; }
-.cw { display: inline-flex; flex-direction: column; }
-.chord { min-height: 1.2em; font-size: 0.75em; font-weight: 700; line-height: 1.2; color: var(--accent); white-space: pre; }
-.ct { white-space: pre; }
 .listbox:focus .row[aria-selected="true"] .chord { color: inherit; }
 
 .tag {

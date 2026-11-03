@@ -8,14 +8,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Search the web for a song that is not in your library: in the online song search, choose Search the web. A small window opens where you find the lyrics and send them to the song editor, and the window closes after sending.
+- The song editor's text view has Label and Transliteration buttons for the selected lines: mark them as a Verse, Chorus, Bridge and so on, or as a transliteration.
+- Scrolling text layers for themes, over your own text or the lyrics on the screen, with the direction you choose. Put one behind the lyrics and lower its opacity for a background effect.
+- Gradient fill for text layers and for the bar behind each line, and an opacity setting on theme colors.
+- Text transitions that bring the words in a piece at a time: word by word, words fade, words pop, words slide in, words drop, letter by letter, line by line, lines fade and lines slide in. They work with gradient text.
+- A Slide down transition. Every slide transition now plays the old text out first and then the new text in, and a repeated slide (such as a chorus) animates again.
+- Preview a theme's slide transition right in the theme editor.
+- Video backgrounds in themes: a theme background can be a picture or a video from your media library, and the video plays in the editor.
+- A lines-per-slide choice in each theme, so a theme can split long song stanzas on its own.
+- Justified text for theme layers, and layer copy and paste in the theme and design editors.
+- A choice of preview shape in the theme editor, from 16:9 and 4:3 to portrait and wide wall sizes, or a custom size.
+- Slides of a song are grouped by stanza, with a color band for each stanza in the list and in the grid.
+- Search the fonts installed on this computer in the font menus.
+- The WorshipBeam logo in the tab bar.
 - Import a Bible from a Zefania XML file, or a plain book, chapter and verse XML file, with Import files in the Bibles dialog or by dropping the files there. A preview lets you change the name, abbreviation and language first, and a progress popup shows the import. Books beyond the 66 are kept, and imported Bibles can be in any language the app knows.
 - The Bibles dialog has Installed and Available online tabs, a search box and language filter, Download, Update and Remove buttons on each row, and Update all. Every Bible version list ends with Manage Bibles.
 - Direction and alignment for each language on the Fonts page. Arabic, Persian, Hebrew and Urdu text runs right to left by default.
 - A remote control for a phone or an OBS dock, turned on in Settings under Remote. It is protected by a PIN, can be opened by scanning a QR code, and shows the run sheet (with an event picker), songs and the Bible with search, plus Previous, Black and Next buttons. It can show transliteration under the text. A small Wi-Fi icon in the toolbar shows while it is on.
+- Pasting a chord sheet into the song editor (chords on a line above the words, or ChordPro) moves the chords into the words, and section names such as Verse 1 and Chorus become slide labels. Chords never land in the middle of a Malayalam or Tamil letter.
+- The key of a song is chosen from a menu of keys (named from the song's own key, such as G, Ab, A) instead of − and + buttons. Moved chords use flats or sharps to suit the new key.
+- A screen can show the lyrics with chords, or only the chords, for the band (Screens, Shows). The projector never shows chords.
+- The remote can show the chords of a song, and change its key from the phone.
+- Chord size, color and weight in Settings, Output.
 
 ### Changed
 
+- Opening an event and editing a theme is faster.
+- The installed fonts are scanned when the app starts, and faster, so the font menus open quickly. The plain font is labeled Default.
+- Theme layer properties show as soon as a layer is selected, and the fields that do not apply to that layer are hidden.
+- Exporting a theme or a designed slide now warns you when it had to leave out a video background (videos are too large to put in the file). Whoever opens the file sees the event's background instead.
 - Bible files are smaller: the unused HTML copy of each verse is removed from downloaded and imported Bibles. Bibles already downloaded are slimmed once, the first time the app starts.
+
+### Fixed
+
+- A word wider than its column no longer runs out of the box in side-by-side text (transliteration beside the original); it breaks instead.
 
 ## [0.1.5] - 2026-10-27
 

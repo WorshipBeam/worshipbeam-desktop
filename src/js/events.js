@@ -11,13 +11,13 @@ import { describeBackground, toPayload } from './background.js';
 import { loadMedia } from './media.js';
 import { createVersionSelect } from './bible-library.js';
 import { createTransposeControl } from './components/transpose-control.js';
-import { songOptions } from './transpose.js';
+import { songOptions, getTranspose, keyChoices } from './transpose.js';
 import { toggleAudio, stopAudio, audioPlayingId, onPlayback, playingMediaIds, setPlaybackOrigin } from './media-player.js';
 import { openCameraItemDialog, cameraOf } from './camera-item-dialog.js';
 import { openMediaItemDialog } from './media-item-dialog.js';
 import { resolveTheme } from './theme.js';
 import { openDesignPicker } from './design-picker.js';
-import { remoteText, clip } from './columns.js';
+import { remoteText, remoteChords, clip } from './columns.js';
 import { fromSongSlide, renderSlideRow, slidesHaveChords, stanzaMarks } from './slide-view.js';
 import { renderSlideCard, cardable, slidesAsGrid, onSlideView } from './slide-cards.js';
 import { openEventDialog, openNameDialog, today, confirmDeleteEvent, openSongPicker, openBibleDialog, openTextDialog, openClockDialog, openTimerDialog } from './event-dialogs.js';
@@ -405,6 +405,12 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   async function refreshSlides() {
     cache.clear();
     if (shown >= 0) await showItem(shown);
+    // A new key while this song is live: the band screen follows at once, with the same words.
+    const { live } = store.get();
+    const item = items[shown];
+    if (live?.kind === 'event' && item?.kind === 'song' && live.key.startsWith(`${item.id}:`) && slides[live.index]?.song) {
+      store.set({ live: { ...live, chords: slides[live.index].song.lines.map((l) => l.segments), songKey: songMeta.get(item.id)?.key ?? null } });
+    }
   }
 
   // ----- going live -----
@@ -423,6 +429,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       key,
       index: slideIndex,
       columns: slide.columns,
+      chords: items[shown].kind === 'song' && slide.song ? slide.song.lines.map((l) => l.segments) : null,
       title: items[shown].title,
       eventName: event?.name ?? '',
       eventDate: event?.date ?? '',
@@ -836,6 +843,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     jump,
     // What the remote control shows and does. It works on the event open in this tab, whichever tab is showing.
     remote: {
+      currentSongId: () => (items[shown]?.kind === 'song' ? items[shown].song_id ?? null : null),
       async ensureLoaded() { if (!loaded) await loadEvents(null); },
       onChange(fn) { remoteListeners.add(fn); return () => remoteListeners.delete(fn); },
       snapshot() {
@@ -849,13 +857,17 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
           if (!column) return { text: clip(s.summary ?? '', 400), latin: '' };
           return remoteText(column, display, s);
         };
+        const item = items[shown];
+        const meta = item?.kind === 'song' ? songMeta.get(item.id) : null;
         return {
           event: event ? { id: event.id, name: event.name } : null,
           // Templates are not events: while the tab shows them the remote has no events to offer.
           events: showingTemplates ? [] : events.map((e) => ({ id: e.id, name: e.name, date: e.date ?? '', items: e.items })),
           items: items.map((it) => ({ title: it.title, kind: it.kind, lang: it.lang ?? '' })),
           shown,
-          slides: slides.map((s) => ({ ...label(s), lang: s.lang ?? '', tag: s.tag?.text ?? '' })),
+          slides: slides.map((s) => ({ ...label(s), lang: s.lang ?? '', tag: s.tag?.text ?? '', chords: remoteChords(s.song?.lines) })),
+          // The key of the song that is open, for the remote's chord bar.
+          songInfo: meta ? { id: meta.id, keys: keyChoices(meta.original_key), shift: getTranspose(meta.id) } : null,
           liveItem,
           liveSlide: liveItem >= 0 ? live.index : -1,
         };

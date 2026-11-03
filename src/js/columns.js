@@ -57,6 +57,12 @@ export function clip(text, max) {
   return out;
 }
 
+// A song slide's chords for the remote: each line as [{ c: chord, t: the words after it }], or null if the slide has none.
+export function remoteChords(lines) {
+  if (!lines?.some((l) => l.segments.some((s) => s.chord))) return null;
+  return lines.slice(0, 40).map((l) => l.segments.map((s) => ({ c: s.chord ?? '', t: clip(s.text, 120) })));
+}
+
 // For the remote control's lists: the lyric (or verse) lines as the screen shows them, and the Latin lines that go with
 // them ('' when the mode is off, the language has no transliteration, or the text is Latin already). The remote puts the
 // Latin under the original, or in its place, by the mode. Both are cut to `max`. `owner` is the slide or verse the column

@@ -8,7 +8,7 @@ import { getThemePref, setThemePref } from './desktop.js';
 import { resetThemes, resetSettings } from './reset.js';
 import { openBibleDownloads } from './bible-library.js';
 import { createDiagnosticsSection } from './error-log.js';
-import { createOutputSettings, updateDisplay } from './display.js';
+import { createOutputSettings, updateDisplay, CHORD_SIZES, CHORD_COLORS, CHORD_WEIGHTS } from './display.js';
 import { createFontSelect } from './components/font-select.js';
 import { languageName } from './components/form.js';
 import { SCRIPT_OF, sampleText } from './fonts.js';
@@ -24,7 +24,7 @@ import { icon } from './icons.js';
 function resetSection(store, themeSelect) {
   const status = el('div', 'form-hint');
   const THEMES = 'All themes go back to the originals (Default, Boxed, Lower third, Lower third on green screen, Side panel). Custom themes and your edits are deleted, and events and run-sheet items that used a theme go back to the default theme.';
-  const SETTINGS = 'The default background, the background fade, the fonts by language, Live on select, the Chords toggle, light or dark mode, pane sizes, the languages you added, and which event was used last.';
+  const SETTINGS = 'The default background, the background fade, the fonts by language, Live on select, the Chords toggle and how chords look, light or dark mode, pane sizes, the languages you added, and which event was used last.';
   const KEPT = 'Songs, the Bible, events and run sheets, and imported media are never touched. Each item\'s own background, text color and transition stay as they are.';
 
   function entry(title, text, label, run, steps) {
@@ -167,11 +167,22 @@ function pageOutput(store) {
   const preview = createSelect({ label: 'Preview animation', onChange: (v) => setPref('previewAnimation', v === 'on' ? '1' : '0') });
   preview.setOptions([{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]);
   preview.setValue(previewAnimationOn() ? 'on' : 'off');
+  const chordPick = (label, options, key) => {
+    const sel = createSelect({ label, onChange: (v) => updateDisplay(store, { [key]: v }) });
+    sel.setOptions(options.map(([value, text]) => ({ value, label: text })));
+    sel.setValue(store.get().display[key]);
+    return settingRow(label, sel.el);
+  };
   return [
     el('div', 'form-section', 'Slides'),
     el('div', 'hint', 'Slide transition, speed and next-slide lines are set per theme, in the Themes tab.'),
     settingRow('Preview animation', preview.el),
     el('div', 'hint', 'Plays the slide transition in the small screen preview of the control window. Turn it off on a slow computer. The output screens are not affected.'),
+    el('div', 'form-section', 'Chords'),
+    el('div', 'hint', 'How the chords look above the lyrics in the control window, on the remote and on a screen set to show chords. The projector never shows them.'),
+    chordPick('Size', CHORD_SIZES, 'chordSize'),
+    chordPick('Color', CHORD_COLORS, 'chordColor'),
+    chordPick('Weight', CHORD_WEIGHTS, 'chordWeight'),
     el('div', 'form-section', 'Background'),
     createOutputSettings(store),
   ];

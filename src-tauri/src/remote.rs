@@ -134,6 +134,8 @@ struct Command {
     /// Which transliteration (`song` or `bible`) and how: `off`, `both` (with the original) or `only`.
     kind: Option<String>,
     mode: Option<String>,
+    /// For `key`: how many semitones from the song's own key, -5 to 6.
+    semitones: Option<i64>,
 }
 
 /// Only the commands the control window understands, with plain values.
@@ -150,6 +152,9 @@ fn valid(c: &Command) -> bool {
         "song_live" => ok(c.id, i64::MAX) && ok(c.slide, 10_000),
         "versions" => c.ids.as_ref().is_some_and(|v| (1..=3).contains(&v.len()) && v.iter().all(|s| !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'))),
         "translit" => matches!(c.kind.as_deref(), Some("song" | "bible")) && matches!(c.mode.as_deref(), Some("off" | "both" | "only")),
+        // A song's key: `scope` says which song (the one open in the Songs tab, or the one in the run sheet).
+        // `id` is the song the phone is showing, so a tap that arrives after another song was opened changes nothing.
+        "key" => matches!(c.scope.as_deref(), Some("songs" | "events")) && ok(c.id, i64::MAX) && c.semitones.is_some_and(|n| (-5..=6).contains(&n)),
         "chapter_open" => book && pos(c.chapter),
         "verse_live" => book && pos(c.chapter) && pos(c.verse),
         _ => false,
@@ -476,6 +481,10 @@ mod tests {
         assert!(valid(&versions(&["bsb"])) && valid(&versions(&["a", "b_1", "my_x"])) && !valid(&versions(&[])) && !valid(&versions(&["a", "b", "c", "d"])) && !valid(&versions(&["../x"])) && !valid(&versions(&["Upper"])));
         let translit = |kind: &str, mode: &str| Command { action: "translit".into(), kind: Some(kind.into()), mode: Some(mode.into()), ..Default::default() };
         assert!(valid(&translit("song", "both")) && valid(&translit("bible", "only")) && !valid(&translit("media", "off")) && !valid(&translit("song", "all")));
+        let key = |scope: &str, n: i64| Command { action: "key".into(), scope: Some(scope.into()), id: Some(7), semitones: Some(n), ..Default::default() };
+        assert!(valid(&key("songs", 0)) && valid(&key("events", -5)) && valid(&key("events", 6)));
+        assert!(!valid(&Command { id: None, ..key("songs", 1) }));
+        assert!(!valid(&key("bible", 1)) && !valid(&key("songs", 7)) && !valid(&key("songs", -6)));
         let verse = Command { action: "verse_live".into(), book: Some("GEN".into()), chapter: Some(1), verse: Some(3), ..Default::default() };
         assert!(!valid(&Command { chapter: Some(0), ..verse.clone() }) && !valid(&Command { verse: Some(0), ..verse.clone() }));
         assert!(valid(&verse) && !valid(&Command { book: Some("G E".into()), ..verse.clone() }) && !valid(&Command { verse: None, ..verse.clone() }));
