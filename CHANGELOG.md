@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-11-03
+
 ### Added
 
 - Search the web for a song that is not in your library: in the online song search, choose Search the web. A small window opens where you find the lyrics and send them to the song editor, and the window closes after sending.
