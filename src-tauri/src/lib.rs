@@ -192,7 +192,6 @@ async fn check_for_updates(app: tauri::AppHandle) -> Result<Option<updates::Stat
 
 /// Downloads the newer version, installs it and restarts the app. The download is checked against the public key in
 /// tauri.conf.json, so a file that was not signed by us is refused. Progress goes to the page as `update:progress`.
-#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 #[tauri::command]
 async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
     use tauri_plugin_updater::UpdaterExt;
@@ -998,7 +997,6 @@ pub fn run() {
             get_app_version,
             take_opened_files,
             check_for_updates,
-            #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
             install_update,
             search_online_songs,
             online_song,
