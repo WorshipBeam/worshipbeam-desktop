@@ -38,6 +38,33 @@ export async function startUpdates(store) {
   if (autoCheckOn() && Date.now() - Number(getPref('lastUpdateCheck', '0')) > DAY) checkForUpdates(store);
 }
 
+// "Update and restart": downloads the signed update, installs it and restarts. The app closes the output screens when it
+// restarts, so it is refused while presenting. A failure is shown in a pop-up, with the manual download as the fallback.
+let installing = false;
+export async function installUpdate(store) {
+  if (installing) return;
+  if (store.get().outputOpen) { showError('Stop presenting first. WorshipBeam restarts to finish the update, which would close the screens.'); return; }
+  const text = el('div', 'confirm-text', 'Downloading…');
+  const bar = el('div', 'progress');
+  const fill = el('div', 'progress-fill moving');
+  bar.append(fill);
+  const close = openModal({ title: 'Updating WorshipBeam', canClose: () => false, build(body) { body.append(text, bar, el('div', 'hint', 'WorshipBeam restarts when it is done. Your songs, events, themes and settings are kept.')); }, actions: [] });
+  installing = true;
+  let off = () => {};
+  try {
+    off = await api.listen('update:progress', (e) => {
+      const [done, total] = e.payload;
+      if (total) { fill.classList.remove('moving'); fill.style.transform = `scaleX(${Math.min(1, done / total)})`; text.textContent = `Downloading… ${Math.round((done / total) * 100)}%`; }
+    });
+    await api.installUpdate(); // restarts the app when it succeeds
+  } catch (e) {
+    off();
+    installing = false;
+    close();
+    showError(`${e}\n\nYou can still download the installer from worshipbeam.com/download.`, 'Update');
+  }
+}
+
 // A new version is announced once: a small dialog the first time it is found. Never while presenting (the dialog
 // would sit on the control window mid-service); it is offered again at the next start. Settings always shows it.
 export function announceUpdates(store) {
@@ -53,11 +80,12 @@ export function announceUpdates(store) {
       build(body) {
         body.append(el('div', 'confirm-text', `WorshipBeam ${found.version} is available. You have ${found.current}.`));
         if (found.notes) body.append(el('div', 'update-notes', found.notes));
-        body.append(el('div', 'hint', 'Close WorshipBeam, then open the downloaded installer. Your songs, events, themes and settings are kept.'));
+        body.append(el('div', 'hint', found.installable ? 'WorshipBeam downloads it, installs it and restarts. Your songs, events, themes and settings are kept.' : 'Close WorshipBeam, then open the downloaded installer. Your songs, events, themes and settings are kept.'));
       },
       actions: [
         { label: 'Later', onClick: (close) => close() },
-        ...((found.download ?? found.page) ? [{ label: 'Download', primary: true, onClick: (close) => { api.openDownload(found.download ?? found.page).catch(() => {}); close(); } }] : []),
+        ...(found.installable ? [{ label: 'Update and restart', primary: true, onClick: (close) => { close(); installUpdate(store); } }]
+          : (found.download ?? found.page) ? [{ label: 'Download', primary: true, onClick: (close) => { api.openDownload(found.download ?? found.page).catch(() => {}); close(); } }] : []),
       ],
     });
   };

@@ -20,6 +20,7 @@ const COMMANDS: &[&str] = &[
     "export_design",
     "import_design",
     "check_for_updates",
+    "install_update",
     "search_online_songs",
     "online_song",
     "add_online_song",

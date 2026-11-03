@@ -190,6 +190,32 @@ async fn check_for_updates(app: tauri::AppHandle) -> Result<Option<updates::Stat
     tauri::async_runtime::spawn_blocking(move || updates::fetch(&current)).await.map_err(err)?
 }
 
+/// Downloads the newer version, installs it and restarts the app. The download is checked against the public key in
+/// tauri.conf.json, so a file that was not signed by us is refused. Progress goes to the page as `update:progress`.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri_plugin_updater::UpdaterExt;
+    // Restarting closes the output screens, so never do it in the middle of a service.
+    if app.webview_windows().keys().any(|label| label.starts_with("out-")) {
+        return Err("Stop presenting first. WorshipBeam restarts to finish the update, which would close the screens.".into());
+    }
+    let update = app.updater().map_err(err)?.check().await.map_err(err)?.ok_or("There is no newer version to install.")?;
+    let mut downloaded: u64 = 0;
+    let progress = app.clone();
+    update
+        .download_and_install(
+            move |chunk, total| {
+                downloaded += chunk as u64;
+                let _ = progress.emit("update:progress", (downloaded, total));
+            },
+            || {},
+        )
+        .await
+        .map_err(err)?;
+    app.restart()
+}
+
 /// Opens a download page or file from worshipbeam.com in the browser. Only our own links are opened.
 #[tauri::command]
 async fn open_download(url: String) -> Result<(), String> {
@@ -868,6 +894,9 @@ pub fn run() {
             let _ = w.set_focus();
         }
     }));
+    // Installing a new version from inside the app: the files are checked against the public key in tauri.conf.json.
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     builder
         .manage(OpenedFiles(Mutex::new(launched_with)))
         .plugin(tauri_plugin_dialog::init())
@@ -969,6 +998,8 @@ pub fn run() {
             get_app_version,
             take_opened_files,
             check_for_updates,
+            #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+            install_update,
             search_online_songs,
             online_song,
             add_online_song,

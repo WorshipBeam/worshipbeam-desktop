@@ -15,7 +15,7 @@ import { SCRIPT_OF, sampleText } from './fonts.js';
 import { openLanguagePicker } from './components/language-select.js';
 import { getJson, setJson, previewAnimationOn, setPref } from './prefs.js';
 import * as api from './api.js';
-import { autoCheckOn, setAutoCheck, checkForUpdates } from './updates.js';
+import { autoCheckOn, setAutoCheck, checkForUpdates, installUpdate } from './updates.js';
 import { renderLines, setLanguageStyles } from './render.js';
 import { showError } from './components/error-dialog.js';
 import { icon } from './icons.js';
@@ -90,9 +90,14 @@ function updatesSection(store) {
       const box = el('div', 'update-box');
       box.append(el('strong', '', `Version ${found.version} is available`), found.released ? el('span', 'hint', ` (${found.released})`) : '');
       if (found.notes) box.append(el('div', 'update-notes', found.notes));
-      box.append(el('div', 'hint', 'Close WorshipBeam, then open the downloaded installer. Your songs, events, themes and settings are kept.'));
+      box.append(el('div', 'hint', found.installable ? 'WorshipBeam downloads it, installs it and restarts. Your songs, events, themes and settings are kept.' : 'Close WorshipBeam, then open the downloaded installer. Your songs, events, themes and settings are kept.'));
       const link = found.download ?? found.page;
-      if (link) {
+      if (found.installable) {
+        const go = el('button', 'btn primary', 'Update and restart');
+        go.type = 'button';
+        go.addEventListener('click', () => installUpdate(store));
+        box.append(go);
+      } else if (link) {
         const go = el('button', 'btn primary', 'Download');
         go.type = 'button';
         go.addEventListener('click', () => api.openDownload(link).catch(() => {}));
@@ -117,7 +122,7 @@ function updatesSection(store) {
     el('div', 'form-section', 'Updates'),
     settingRow('Version', version),
     settingRow('Automatic check', auto.el),
-    el('div', 'hint', 'Reads one small file from worshipbeam.com, once a day when the app starts, and tells you if a newer version is out. Nothing else is sent, and nothing is installed without you.'),
+    el('div', 'hint', 'Reads one small file from worshipbeam.com, once a day when the app starts, and tells you if a newer version is out. Nothing else is sent, and nothing is installed until you click Update.'),
     check,
     status,
   ];

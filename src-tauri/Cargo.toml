@@ -24,6 +24,7 @@ ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] 
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = "2"
+tauri-plugin-updater = "2"
 
 # Debug information for the libraries is most of the build folder and is only useful when debugging them.
 # Our own crate keeps full debug information.

@@ -10,6 +10,7 @@
     "dialog:allow-open",
     "dialog:allow-save",
     "allow-add-event-item",
+    "allow-install-update",
     "allow-import-bible",
     "allow-remote-start",
     "allow-remote-stop",

@@ -1,9 +1,11 @@
-//! Tells the user when a newer version of the app has been published. It reads one small file from worshipbeam.com
-//! and never installs anything: the user downloads the installer from the link, as they did the first time.
+//! Tells the user when a newer version of the app has been published. It reads one small file from worshipbeam.com.
+//! Nothing is installed unless the user asks: they either use "Update and restart" (the signed update file named in
+//! `platforms`, installed by the updater plugin, see `install_update` in lib.rs) or download the installer from the link.
 //!
 //! The file (`https://worshipbeam.com/updates/latest.json`):
 //! `{ "version": "1.1.0", "released": "2026-11-01", "notes": "What is new.", "page": "https://worshipbeam.com/download",
 //!    "downloads": { "macos": "https://worshipbeam.com/downloads/...dmg", "windows": "https://worshipbeam.com/downloads/...exe" } }`
+//! The same file also carries the updater plugin's `"platforms": { "darwin-aarch64": { "signature", "url" }, "darwin-x86_64": {...}, "windows-x86_64": {...} }`.
 //! Every link must be on worshipbeam.com over HTTPS; anything else is ignored.
 
 use serde::{Deserialize, Serialize};
@@ -31,6 +33,8 @@ struct Latest {
     notes: String,
     page: String,
     downloads: Downloads,
+    /// The part for the in-app updater (signed files per system). Only its presence for this system is read here.
+    platforms: serde_json::Map<String, serde_json::Value>,
 }
 
 /// What the app shows. `download` is the link for this computer's system, if the file has one.
@@ -43,6 +47,8 @@ pub struct Status {
     pub notes: String,
     pub download: Option<String>,
     pub page: Option<String>,
+    /// The file has a signed update for this system, so the app can install it by itself.
+    pub installable: bool,
 }
 
 /// An HTTPS link on one of our own hosts, with nothing in it that a program launcher could misread.
@@ -71,6 +77,15 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
     }
 }
 
+/// The updater plugin looks for `<os>-<arch>` (a universal Mac build is listed under both `darwin-aarch64` and
+/// `darwin-x86_64`), so the app offers the in-app update only when the file has exactly that key for this computer.
+fn installable_here(platforms: &serde_json::Map<String, serde_json::Value>) -> bool {
+    let os = if cfg!(target_os = "macos") { "darwin" } else if cfg!(windows) { "windows" } else { "linux" };
+    let arch = if cfg!(target_arch = "aarch64") { "aarch64" } else if cfg!(target_arch = "x86_64") { "x86_64" } else { return false };
+    let key = format!("{os}-{arch}");
+    platforms.contains_key(&key) || platforms.keys().any(|k| k.strip_prefix(&key).is_some_and(|rest| rest.starts_with('-')))
+}
+
 fn clean(text: &str, max: usize) -> String {
     text.chars().filter(|c| !c.is_control() || *c == '\n').take(max).collect::<String>().trim().to_string()
 }
@@ -93,7 +108,9 @@ pub fn parse(body: &str, current: &str) -> Result<Status, String> {
     } else {
         &latest.downloads.linux
     };
+    let installable = installable_here(&latest.platforms);
     Ok(Status {
+        installable,
         current: current.to_string(),
         newer: is_newer(&version, current),
         version,
@@ -197,6 +214,13 @@ mod tests {
         assert!(!parse(FILE, "1.2.0").unwrap().newer);
         assert!(parse("not json", "1.0.0").is_err());
         assert!(parse(r#"{"version":"soon"}"#, "1.0.0").is_err());
+        // The in-app update is offered only when the file has a signed update for this system.
+        assert!(!s.installable);
+        let with = parse(r#"{"version":"1.1.0","platforms":{"darwin-aarch64":{"signature":"x","url":"u"},"darwin-x86_64":{"signature":"x","url":"u"},"windows-x86_64":{"signature":"x","url":"u"}}}"#, "1.0.0").unwrap();
+        assert_eq!(with.installable, cfg!(any(target_os = "macos", windows)));
+        // A key that is not for this computer's exact system does not count.
+        let wrong = parse(r#"{"version":"1.1.0","platforms":{"darwin-universal":{"signature":"x","url":"u"},"windows-arm":{"signature":"x","url":"u"}}}"#, "1.0.0").unwrap();
+        assert!(!wrong.installable);
         // Missing parts are fine: no notes, no links.
         let bare = parse(r#"{"version":"1.1.0"}"#, "1.0.0").unwrap();
         assert!(bare.newer && bare.download.is_none() && bare.page.is_none() && bare.notes.is_empty());

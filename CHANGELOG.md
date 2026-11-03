@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Update from inside the app: when a newer version is out, Update and restart downloads it, checks it and installs it. Versions before this one still install by hand once.
 - Search the web for a song that is not in your library: in the online song search, choose Search the web. A small window opens where you find the lyrics and send them to the song editor, and the window closes after sending.
 - The song editor's text view has Label and Transliteration buttons for the selected lines: mark them as a Verse, Chorus, Bridge and so on, or as a transliteration.
 - Scrolling text layers for themes, over your own text or the lyrics on the screen, with the direction you choose. Put one behind the lyrics and lower its opacity for a background effect.

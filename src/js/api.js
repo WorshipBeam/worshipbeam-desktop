@@ -58,6 +58,7 @@ export const searchOnlineSongs = (query, lang) => invoke('search_online_songs', 
 export const onlineSong = (id) => invoke('online_song', { id });
 export const addOnlineSong = (id, searchExtra) => invoke('add_online_song', { id, searchExtra });
 export const openWebBrowser = (query) => invoke('open_web_browser', { query });
+export const installUpdate = () => invoke('install_update');
 export const openDownload = (url) => invoke('open_download', { url });
 export const createTheme = (name, theme) => invoke('create_theme', { name, theme });
 export const updateTheme = (id, name, theme) => invoke('update_theme', { id, name, theme });
