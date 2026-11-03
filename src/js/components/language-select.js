@@ -11,6 +11,9 @@ const MORE_LANGS = [
 ];
 const OTHER = '__other';
 
+// Every language the app offers by name, as codes.
+export const ALL_LANGUAGE_CODES = [...new Set([...COMMON_LANGS, ...MORE_LANGS])];
+
 function savedLanguages() {
   return getJson('customLangs', []);
 }

@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Import a Bible from a Zefania XML file, or a plain book, chapter and verse XML file, with Import files in the Bibles dialog or by dropping the files there. A preview lets you change the name, abbreviation and language first, and a progress popup shows the import. Books beyond the 66 are kept, and imported Bibles can be in any language the app knows.
+- The Bibles dialog has Installed and Available online tabs, a search box and language filter, Download, Update and Remove buttons on each row, and Update all. Every Bible version list ends with Manage Bibles.
+- Direction and alignment for each language on the Fonts page. Arabic, Persian, Hebrew and Urdu text runs right to left by default.
+
+### Changed
+
+- Bible files are smaller: the unused HTML copy of each verse is removed from downloaded and imported Bibles. Bibles already downloaded are slimmed once, the first time the app starts.
+
 ## [0.1.5] - 2026-10-27
 
 ### Added

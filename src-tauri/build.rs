@@ -38,6 +38,8 @@ const COMMANDS: &[&str] = &[
     "get_app_version",
     "get_song",
     "identify_screens",
+    "import_bible",
+    "preview_bible_files",
     "import_media_paths",
     "import_songs",
     "import_theme",

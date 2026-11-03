@@ -213,6 +213,8 @@ function pageFonts(store, versions) {
       settingRow('Font', font.el),
       settingRow('Weight', pick(`${name} weight`, [['', 'Same as theme'], ['400', 'Regular'], ['500', 'Medium'], ['700', 'Bold']], String(s.weight ?? ''), (v) => save({ weight: v === '' ? null : Number(v) }))),
       settingRow('Line spacing', pick(`${name} line spacing`, [['', 'Same as theme'], ['1.2', 'Tight'], ['1.5', 'Normal'], ['1.75', 'Loose'], ['2', 'Very loose'], ['2.25', 'Extra loose']], String(s.line_height ?? ''), (v) => save({ line_height: v === '' ? null : Number(v) }))),
+      settingRow('Direction', pick(`${name} direction`, [['', 'Automatic'], ['ltr', 'Left to right'], ['rtl', 'Right to left']], s.dir ?? '', (v) => save({ dir: v === '' ? null : v }))),
+      settingRow('Alignment', pick(`${name} alignment`, [['', 'Same as theme'], ['left', 'Left'], ['center', 'Center'], ['right', 'Right']], s.align ?? '', (v) => save({ align: v === '' ? null : v }))),
       settingRow('Size', pick(`${name} size`, [['80', '80%'], ['90', '90%'], ['100', '100% (normal)'], ['110', '110%'], ['120', '120%'], ['135', '135%'], ['150', '150%']], String(s.scale ?? 100), (v) => save({ scale: Number(v) }))),
     );
     draw();

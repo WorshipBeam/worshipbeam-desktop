@@ -23,12 +23,14 @@ const JOINED = new RegExp('[' + [
 ].map((s) => `\\p{Script=${s}}`).join('') + '\\u0964\\u0965]', 'u'); // plus the danda marks, which belong to no one script
 export const canSpace = (text) => !JOINED.test(text);
 
-// Per-language text styles from the Fonts page: { ml: { font, weight, line_height, scale } }. A line in that
+// Per-language text styles from the Fonts page: { ml: { font, weight, line_height, scale, align, dir } }. A line in that
 // language gets them instead of the theme's font and spacing.
 let languageStyles = {};
 export function setLanguageStyles(map) {
   languageStyles = map ?? {};
 }
+// Languages written right to left. Lines in them run right to left unless the Fonts page says otherwise.
+const RTL_LANGUAGES = new Set(['ar', 'fa', 'he', 'ur', 'ps', 'sd', 'yi', 'ug', 'ckb', 'dv']);
 export const languageStylesKey = () => JSON.stringify(languageStyles);
 
 // Used when no theme is given (matches the "Default" theme).
@@ -82,8 +84,12 @@ export function renderLines(container, lines, { preview = false } = {}) {
     el.className = line.first ? 'line tl tl-first' : line.tl ? 'line tl' : 'line';
     el.lang = line.lang;
     el.textContent = line.text;
-    const s = languageStyles[String(line.lang ?? '').split('-')[0]];
+    const code = String(line.lang ?? '').split('-')[0];
+    const s = languageStyles[code];
+    const dir = s?.dir ?? (RTL_LANGUAGES.has(code) ? 'rtl' : null);
+    if (dir) el.dir = dir;
     if (s) {
+      if (!preview && s.align) el.style.textAlign = s.align;
       if (s.font) el.style.fontFamily = fontStack(s.font);
       if (s.weight) el.style.fontWeight = String(s.weight);
       if (!preview && s.line_height) el.style.lineHeight = String(s.line_height);

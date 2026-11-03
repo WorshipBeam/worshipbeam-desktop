@@ -6,7 +6,8 @@ import { placePopup } from './popup.js';
 // Single mode: value is a string. Multi mode: value is an array in selection order (min 1, max `max`).
 // options: [{ value, label, short?, sub?, lang? }]
 // searchable: a search box above the list narrows it as you type (for long lists, such as the installed fonts).
-export function createSelect({ label, multi = false, max = 2, placeholder = '', searchable = false, onChange = () => {} }) {
+// action: { label, onClick } adds a last row that runs onClick instead of choosing a value (e.g. "Manage Bibles…").
+export function createSelect({ label, multi = false, max = 2, placeholder = '', searchable = false, action = null, onChange = () => {} }) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'select-btn';
@@ -25,6 +26,8 @@ export function createSelect({ label, multi = false, max = 2, placeholder = '', 
   let list = null;
   let offEscape = () => {};
 
+  const actionOption = action && { value: '__action', label: action.label, action: true };
+  const withAction = (list) => (action ? [...list, actionOption] : list);
   const find = (v) => options.find((o) => o.value === v);
   const isOn = (o) => (multi ? value.includes(o.value) : value === o.value);
 
@@ -50,6 +53,11 @@ export function createSelect({ label, multi = false, max = 2, placeholder = '', 
   }
 
   function choose(o) {
+    if (o.action) {
+      close();
+      action.onClick();
+      return;
+    }
     if (multi) {
       const on = value.includes(o.value);
       if (on && value.length === 1) return;
@@ -71,6 +79,11 @@ export function createSelect({ label, multi = false, max = 2, placeholder = '', 
     list = createListbox({
       label,
       renderRow(row, o) {
+        if (o.action) {
+          row.classList.add('action-row');
+          row.append(Object.assign(document.createElement('span'), { className: 'grow', textContent: o.label }));
+          return;
+        }
         if (multi) {
           const c = document.createElement('span');
           c.className = 'check' + (isOn(o) ? ' on' : '');
@@ -98,7 +111,7 @@ export function createSelect({ label, multi = false, max = 2, placeholder = '', 
     const r = btn.getBoundingClientRect();
     popup.style.minWidth = `${Math.max(r.width, 200)}px`;
     document.body.append(popup);
-    shown = options;
+    shown = withAction(options);
     list.setItems(shown);
     if (searchable) {
       search = document.createElement('input');
@@ -135,7 +148,7 @@ export function createSelect({ label, multi = false, max = 2, placeholder = '', 
   // Narrows the open list to the options whose label holds what was typed (case does not matter).
   function applySearch() {
     const q = search.value.normalize('NFC').trim().toLowerCase();
-    shown = q ? options.filter((o) => o.label.normalize('NFC').toLowerCase().includes(q)) : options;
+    shown = q ? options.filter((o) => o.label.normalize('NFC').toLowerCase().includes(q)) : withAction(options); // the action row is not a search result
     list.setItems(shown);
     const at = shown.findIndex(isOn);
     if (shown.length) list.select(q || at < 0 ? 0 : at, { notify: false });
@@ -152,7 +165,7 @@ export function createSelect({ label, multi = false, max = 2, placeholder = '', 
     setOptions(next) {
       options = next;
       renderButton();
-      if (list) { if (search) applySearch(); else { shown = options; list.setItems(shown, { keepSelection: true }); } } // a list that is open when the options arrive (the installed fonts) fills in
+      if (list) { if (search) applySearch(); else { shown = withAction(options); list.setItems(shown, { keepSelection: true }); } } // a list that is open when the options arrive (the installed fonts) fills in
     },
     setValue(v) { value = v; renderButton(); },
     get value() { return multi ? [...value] : value; },

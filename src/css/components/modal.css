@@ -107,3 +107,21 @@
 .online-slide { margin-top: 10px; }
 .online-label { color: var(--text-dim); font-size: 12px; }
 .online-text { white-space: pre-wrap; font-size: 15px; line-height: 1.7; }
+
+/* Bibles dialog */
+.bible-manager .tabs { margin-bottom: 6px; }
+.bible-toolbar { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+.bible-toolbar .input { flex: 1; min-width: 0; }
+.bible-toolbar .select-btn { min-width: 150px; }
+.bible-list { height: 320px; }
+.bible-actions .grow { flex: 1; }
+.row-acts { display: flex; gap: 4px; flex: none; min-width: 0; }
+.row-acts:empty { display: none; }
+.row.action-row { border-top: 1px solid var(--border); color: var(--accent); }
+.listbox:focus .row.action-row[aria-selected="true"] { color: inherit; }
+.import-card { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-alt); }
+.import-file { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.import-error { margin-top: 4px; color: var(--live); }
+.import-fields { display: grid; grid-template-columns: 1fr 120px 150px; gap: 10px; margin-top: 8px; }
+.import-fields .field { margin-bottom: 0; }
+.import-fields .select-btn { width: 100%; }

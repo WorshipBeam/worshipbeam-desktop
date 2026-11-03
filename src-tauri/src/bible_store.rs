@@ -137,7 +137,7 @@ fn download(app: &AppHandle, id: &str, url: &str, part: &std::path::Path) -> Res
 }
 
 /// A downloaded file must be a whole Bible: the expected tables, some verses, and an intact database.
-fn check_bible_file(path: &std::path::Path) -> Result<(), String> {
+pub(crate) fn check_bible_file(path: &std::path::Path) -> Result<(), String> {
     let bad = || "The downloaded file is not a valid Bible".to_string();
     let (_, conn) = open_bible(path, true).ok_or_else(bad)?;
     let conn = conn.lock().map_err(err)?;
@@ -153,6 +153,18 @@ fn check_bible_file(path: &std::path::Path) -> Result<(), String> {
         return Err(bad());
     }
     Ok(())
+}
+
+/// Online Bibles carry an HTML copy of every verse (`versecontents`) that the app never reads. This removes it and
+/// gives the space back. Returns whether the file was changed; a file without that column is left alone.
+pub(crate) fn slim(path: &std::path::Path) -> rusqlite::Result<bool> {
+    let conn = rusqlite::Connection::open(path)?;
+    let has: i64 = conn.query_row("SELECT count(*) FROM pragma_table_info('verses') WHERE name='versecontents'", [], |r| r.get(0))?;
+    if has == 0 {
+        return Ok(false);
+    }
+    conn.execute_batch("PRAGMA journal_mode=DELETE; ALTER TABLE verses DROP COLUMN versecontents; VACUUM;")?;
+    Ok(true)
 }
 
 /// Leftovers of downloads that were interrupted (the app closed or crashed part way).
@@ -195,7 +207,7 @@ fn register(s: &Dbs, id: &str, version: crate::BibleVersion, conn: crate::BibleC
 
 /// Swaps the downloaded file in for the old copy. If anything goes wrong the old copy comes back, so a failed
 /// update never loses a Bible (on Windows a file that is still open cannot be replaced).
-fn install(s: &Dbs, id: &str, part: &std::path::Path) -> Result<(), String> {
+pub(crate) fn install(s: &Dbs, id: &str, part: &std::path::Path) -> Result<(), String> {
     let target = s.bible_dir.join(format!("{id}.sqlite"));
     let backup = s.bible_dir.join(format!("{id}.sqlite.old"));
     s.bibles.write().map_err(err)?.remove(id);
@@ -239,6 +251,7 @@ pub async fn download_bible(app: AppHandle, s: State<'_, Dbs>, id: String) -> Re
         let url = catalog.iter().find_map(|r| downloadable(r).filter(|(rid, _)| *rid == id2).map(|(_, u)| u.to_string())).ok_or("That Bible is not in the catalog")?;
         std::fs::create_dir_all(&dir2).map_err(err)?;
         download(&app, &id2, &url, &part2)?;
+        let _ = slim(&part2); // only saves space: a file that cannot be slimmed still works
         check_bible_file(&part2)
     })
     .await
@@ -336,6 +349,22 @@ mod safety_tests {
         assert!(!trusted("http://cdn.testamentbible.com/bibles/a.sqlite"));
         assert!(!trusted("https://cdn.testamentbible.com.evil.example/a.sqlite"));
         assert!(!trusted("https://evil.example/https://cdn.testamentbible.com/"));
+    }
+
+    #[test]
+    fn the_html_copy_of_the_verses_is_removed_once() {
+        let dir = temp("slim");
+        let path = dir.join("a.sqlite");
+        let c = rusqlite::Connection::open(&path).unwrap();
+        c.execute_batch("CREATE TABLE verses (canon_order VARCHAR(16) PRIMARY KEY, verseid TEXT, versecontents TEXT NOT NULL, versetexts TEXT);
+                         INSERT INTO verses VALUES ('01001001','GEN.1.1','<b>x</b>','x');").unwrap();
+        drop(c);
+        assert!(slim(&path).unwrap());
+        assert!(!slim(&path).unwrap());
+        let c = rusqlite::Connection::open(&path).unwrap();
+        let text: String = c.query_row("SELECT versetexts FROM verses WHERE verseid='GEN.1.1'", [], |r| r.get(0)).unwrap();
+        assert_eq!(text, "x");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

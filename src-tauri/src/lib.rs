@@ -1,5 +1,6 @@
 mod app_menu;
 mod bible;
+mod bible_import;
 mod bible_search;
 mod bible_store;
 mod browser_output;
@@ -60,16 +61,7 @@ struct Dbs {
 }
 
 fn lang_code(name: &str) -> &'static str {
-    match name.to_lowercase().as_str() {
-        "malayalam" => "ml",
-        "english" => "en",
-        "tamil" => "ta",
-        "telugu" => "te",
-        "kannada" => "kn",
-        "hindi" => "hi",
-        "bengali" => "bn",
-        _ => "",
-    }
+    bible_import::language_code(name)
 }
 
 /// Opens one `<id>.sqlite` Bible; None when it is not a valid Bible file.
@@ -94,6 +86,9 @@ fn discover_bibles(bundled: &std::path::Path, downloaded: &std::path::Path) -> (
         for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
             if entry.path().extension().and_then(|e| e.to_str()) != Some("sqlite") {
                 continue;
+            }
+            if removable {
+                let _ = bible_store::slim(&entry.path()); // older downloads: drop the unused HTML copy of the verses (once)
             }
             let Some((v, conn)) = open_bible(&entry.path(), removable) else { continue };
             if bibles.contains_key(&v.id) {
@@ -944,6 +939,8 @@ pub fn run() {
             windows::open_stream_window,
             web_browser::open_web_browser,
             bible_store::remote_bibles,
+            bible_import::import_bible,
+            bible_import::preview_bible_files,
             bible_store::download_bible,
             bible_store::remove_bible,
             song_languages,

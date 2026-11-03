@@ -11,7 +11,7 @@ export const DEFAULT_DISPLAY = {
   bgDim: 0,              // 0-80: how much to darken an image or video
   bgFit: 'cover',        // 'cover' | 'contain' | 'stretch'
   themeId: null,         // the default theme (null: the first one)
-  langFonts: {},         // per-language text style: { ml: { font, weight, line_height, scale } }
+  langFonts: {},         // per-language text style: { ml: { font, weight, line_height, scale, align, dir } }
   showVersion: 'show',   // 'show' | 'hide': the Bible version after a reference, such as John 3:16 (KJV)
   hideNumbers: 'show',   // 'show' | 'hide': the number in front of a song line, such as "1."
   hideRepeats: 'show',   // 'show' | 'hide': repeat marks at the end of a song line, such as (2) or x2

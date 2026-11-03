@@ -87,6 +87,8 @@ export const { emitTo } = window.__TAURI__.event;
 export const remoteBibles = () => invoke('remote_bibles');
 export const downloadBible = (id) => invoke('download_bible', { id });
 export const removeBible = (id) => invoke('remove_bible', { id });
+export const importBible = (path, choices) => invoke('import_bible', { path, choices: choices ?? null });
+export const previewBibleFiles = (paths) => invoke('preview_bible_files', { paths });
 export const openStreamWindow = () => invoke('open_stream_window');
 export const browserOutputStart = (port, lan) => invoke('browser_output_start', { port, lan });
 export const browserOutputStop = () => invoke('browser_output_stop');

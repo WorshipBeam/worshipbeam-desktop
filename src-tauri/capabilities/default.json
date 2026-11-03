@@ -10,6 +10,8 @@
     "dialog:allow-open",
     "dialog:allow-save",
     "allow-add-event-item",
+    "allow-import-bible",
+    "allow-preview-bible-files",
     "allow-bible-books",
     "allow-bible-chapter",
     "allow-bible-passage",
