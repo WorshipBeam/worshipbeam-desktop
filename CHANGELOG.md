@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- A design can have several slides. In the Designs tab, add, duplicate, delete and reorder the slides of a design, and each slide has its own background and layers. In an event, a design shows one card per slide and the next and previous keys step through them. Designs with several slides export as `.wbslide` files that older versions refuse as newer.
+- Import several theme or design files at once, or drop `.wbtheme` and `.wbslide` files on the window from any tab. Files that cannot be added are listed together at the end.
+- Resizable lists in the Themes and Designs tabs: the list, the slides of a design, and the layers.
+
+### Fixed
+
+- The Media tab grid squeezed its pictures instead of scrolling when the library was large.
+
 ## [0.1.6] - 2026-11-03
 
 ### Added

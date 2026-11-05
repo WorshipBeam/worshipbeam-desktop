@@ -30,8 +30,8 @@ export const addEventItem = (eventId, item) => invoke('add_event_item', { eventI
 export const updateEventItem = (id, item) => invoke('update_event_item', { id, item });
 export const removeEventItem = (id) => invoke('remove_event_item', { id });
 export const listDesigns = () => invoke('list_designs');
-export const createDesign = (name, theme) => invoke('create_design', { name, theme });
-export const updateDesign = (id, name, theme) => invoke('update_design', { id, name, theme });
+export const createDesign = (name, slides) => invoke('create_design', { name, slides });
+export const updateDesign = (id, name, slides) => invoke('update_design', { id, name, slides });
 export const exportDesign = (id, path) => invoke('export_design', { id, path });
 export const importDesign = (path) => invoke('import_design', { path });
 export const deleteDesign = (id) => invoke('delete_design', { id });

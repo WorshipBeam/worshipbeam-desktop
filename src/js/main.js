@@ -29,7 +29,7 @@ import { createMediaView } from './media-view.js';
 import { createScreens } from './screens.js';
 import { loadServiceTimer, timerWidget, createServiceTimerSection } from './service-timer.js';
 import { loadThemes, loadDesigns, resolveTheme, enrichTheme, designOf } from './theme.js';
-import { loadMedia, initFileDrop } from './media.js';
+import { loadMedia, initFileDrop, pushDropHandler } from './media.js';
 import { resolveBackground } from './background.js';
 import { renderSlideRow, fromSongSlide, slidesHaveChords, stanzaMarks } from './slide-view.js';
 import { renderSlideCard, cardable, slidesAsGrid, onSlideView, watchSlideView, redrawCards } from './slide-cards.js';
@@ -783,6 +783,18 @@ initSplitter($('split-b1'), { container: root, variable: '--w-list', ...widths['
 initSplitter($('split-xrefs'), { container: root, variable: '--h-xrefs', min: 60, max: () => Math.max(120, $('verses-body').parentElement.clientHeight - 160), storageKey: 'h-xrefs', axis: 'y', invert: true });
 initSplitter($('split-hist'), { container: root, variable: '--h-history', min: 60, max: () => Math.max(120, $('books-body').parentElement.clientHeight - 200), storageKey: 'h-history', axis: 'y', invert: true });
 initSplitter($('split-b2'), { container: root, variable: '--w-right', ...widths['--w-right'] });
+// The Themes and Designs panes: the list at the top, then (Designs) the slides of the design, then the layers, which take the rest.
+// The bar under the list resizes the list; the bar under the slides resizes the slides list.
+// The most a bar may grow its area to: what is left of the pane after `reserve()` pixels for the rest. A pane that is not on
+// screen has no height yet, so a saved size must not be cut down by it.
+const roomIn = (id, reserve) => () => {
+  const h = $(id).closest('.pane').clientHeight;
+  return h ? Math.max(120, h - reserve()) : 4000;
+};
+const heightOf = (find) => () => find().getBoundingClientRect().height;
+initSplitter($('split-th-list'), { container: root, variable: '--h-theme-list', min: 80, max: roomIn('themes-list-body', () => 260), storageKey: 'h-theme-list', axis: 'y', measure: heightOf(() => $('themes-list-body')) });
+initSplitter($('dz-split-list'), { container: root, variable: '--h-dz-list', min: 80, max: roomIn('dz-themes-list-body', () => $('dz-slides-host').offsetHeight + 260), storageKey: 'h-dz-list', axis: 'y', measure: heightOf(() => $('dz-themes-list-body')) });
+initSplitter($('dz-split-slides'), { container: root, variable: '--h-dz-slides', min: 48, max: roomIn('dz-themes-list-body', () => $('dz-themes-list-body').offsetHeight + 260), storageKey: 'h-dz-slides', axis: 'y', measure: heightOf(() => document.querySelector('#dz-slides-host .slides-list')) });
 
 // ---------- Service timer (right pane) ----------
 for (const slot of document.querySelectorAll('.timer-slot')) slot.append(createServiceTimerSection(store));
@@ -910,28 +922,43 @@ function openDesignView() {
 // imported yet, and the message says so.
 async function openOpenedFiles() {
   const paths = await api.takeOpenedFiles();
-  const themes = paths.filter((p) => p.toLowerCase().endsWith('.wbtheme'));
-  const slides = paths.filter((p) => p.toLowerCase().endsWith('.wbslide'));
-  if (paths.length > themes.length + slides.length) {
+  if (paths.some((p) => !isThemeFile(p))) {
     openModal({
       title: 'Songs file',
       build: (body) => body.append(el('div', 'confirm-text', 'Adding songs from a file is not available in this version.')),
       actions: [{ label: 'OK', primary: true, onClick: (close) => close() }],
     });
   }
+  await openThemeFiles(paths);
+}
+
+// Adds the theme and design files among `paths` and shows them in their tabs. Returns whether there were any.
+const isThemeFile = (p) => /\.(wbtheme|wbslide)$/i.test(p);
+async function openThemeFiles(paths) {
+  const themes = paths.filter((p) => p.toLowerCase().endsWith('.wbtheme'));
+  const slides = paths.filter((p) => p.toLowerCase().endsWith('.wbslide'));
   if (themes.length) {
     switchTab('themes');
     openThemeView();
     const view = await themeViewLoading;
-    for (const path of themes) await view.importPath(path);
+    await view.importPaths(themes);
   }
   if (slides.length) {
     switchTab('designs');
     openDesignView();
     const view = await designViewLoading;
-    for (const path of slides) await view.importPath(path);
+    await view.importPaths(slides);
   }
+  return themes.length + slides.length > 0;
 }
+// Theme and design files dropped on the window are added from any tab. Anything else is passed on (the Media tab and the
+// pickers take their own files).
+pushDropHandler((paths) => {
+  const found = paths.filter(isThemeFile);
+  if (!found.length) return false;
+  openThemeFiles(found);
+  return true;
+});
 eventsView = createEventsView({ store, setLive, versions, defaultTranslations: bibleVersionIds ? [bibleVersionIds] : [], editSong: editSongById });
 const remoteControl = initRemote({
   store,

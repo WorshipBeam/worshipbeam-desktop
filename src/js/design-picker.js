@@ -11,7 +11,7 @@ export function openDesignPicker({ store, selectedId = null, title = 'Add slide'
   const list = createListbox({
     label: 'Slides',
     getLabel: (d) => d.name,
-    renderRow: (row, d) => row.append(el('span', 'grow', d.name)),
+    renderRow: (row, d) => row.append(el('span', 'grow', d.name), ...(d.slides.length > 1 ? [el('span', 'dim', `${d.slides.length} slides`)] : [])),
     onActivate: (d) => pick(d),
   });
   async function pick(design) {

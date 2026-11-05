@@ -79,6 +79,7 @@ const TEXT_KINDS = ['lyrics', 'translit', 'reference', 'title', 'next', 'key', '
 // The layers a designed slide can have: the others show a song or a verse.
 const DESIGN_KINDS = ['group', 'clock', 'timer', 'text', 'image', 'shape'];
 const MAX_LAYERS = 60;
+const MAX_SLIDES = 50; // a design (the same limit as the Rust side)
 const MAX_CHILDREN = 8;
 
 const ADD_OPTIONS = [
@@ -138,9 +139,12 @@ export function createThemeView({ store, mode = 'theme' }) {
   const rows = () => store.get()[listKey];
   const byId = () => store.get()[mapKey];
   const load = design ? loadDesigns : loadThemes;
-  const noun = design ? 'slide' : 'theme';
+  const noun = design ? 'slide' : 'theme';     // as the .wbslide and .wbtheme files call them
+  const listNoun = design ? 'design' : 'theme'; // what the list on the left holds
   let currentId = null;
-  let draft = null;           // the theme being edited
+  let draft = null;           // the theme being edited: the slide `slideAt` of `deck`
+  let deck = [];              // every slide of the design being edited (a theme has just one)
+  let slideAt = 0;
   let name = '';
   let selected = null;        // the id of the main selected layer
   let picks = new Set();      // every selected layer (a click selects one; Shift or Ctrl/Cmd+click adds more)
@@ -159,7 +163,7 @@ export function createThemeView({ store, mode = 'theme' }) {
   // ----- theme list -----
   let themePicks = new Set(); // several themes selected (Shift or Ctrl/Cmd+click), for deleting them together
   const themeList = createListbox({
-    label: design ? 'Slides' : 'Themes',
+    label: design ? 'Designs' : 'Themes',
     getLabel: (t) => t.name,
     renderRow(r, t) {
       r.classList.toggle('multi', themePicks.size > 1 && themePicks.has(t.id));
@@ -293,6 +297,10 @@ export function createThemeView({ store, mode = 'theme' }) {
 
   // Nothing to edit (the last slide was deleted): the canvas and the panels are emptied.
   function showNone() {
+    deck = [];
+    slideAt = 0;
+    draft = null;
+    renderSlides();
     selected = null;
     picks = new Set();
     history = [];
@@ -367,17 +375,17 @@ export function createThemeView({ store, mode = 'theme' }) {
     dirty = false;
     syncSave();
     const id = currentId;
-    const snapshot = clone(draft);
+    const snapshot = clone(deck);
     const title = name;
     saving = saving.then(async () => {
       try {
-        await (design ? api.updateDesign : api.updateTheme)(id, title, snapshot);
+        await (design ? api.updateDesign : api.updateTheme)(id, title, design ? snapshot : snapshot[0]);
         note('');
         // The live output follows if this theme is on screen. Only this theme changed, so there is no need to
         // fetch every theme again.
         const map = byId();
         if (map[id]) {
-          const row = { ...map[id], name: title, theme: snapshot };
+          const row = design ? { ...map[id], name: title, slides: snapshot } : { ...map[id], name: title, theme: snapshot[0] };
           store.set({ [mapKey]: { ...map, [id]: row }, [listKey]: rows().map((t) => (t.id === id ? row : t)) });
         }
       } catch (e) {
@@ -410,7 +418,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     });
   }
 
-  const snapshotKey = () => JSON.stringify({ name, draft });
+  const snapshotKey = () => JSON.stringify({ name, deck, at: slideAt });
 
   function pushHistory() {
     const key = snapshotKey();
@@ -425,12 +433,16 @@ export function createThemeView({ store, mode = 'theme' }) {
   function commit() {
     pushHistory();
     save();
+    renderSlides();
   }
 
   function restore(key) {
     const s = JSON.parse(key);
     name = s.name;
-    draft = s.draft;
+    deck = s.deck;
+    slideAt = Math.min(s.at, deck.length - 1);
+    draft = deck[slideAt];
+    renderSlides();
     if (selected && !find(selected)) selected = firstId();
     picks = new Set(selected ? [selected] : []);
     renderPanel();
@@ -545,6 +557,139 @@ export function createThemeView({ store, mode = 'theme' }) {
     b.addEventListener('click', onClick);
     return b;
   };
+
+  // ----- the slides of a design -----
+  // A design is one or more slides, each with its own background and layers. `deck` holds them all and `draft` is the one on
+  // the canvas. Undo and redo cover the whole design, so adding or moving a slide can be undone too.
+  const slidesHost = design ? $('slides-host') : null;
+  let slideList = null;
+  const slideButtons = {};
+  const firstTextOf = (slide) => {
+    const walk = (layers) => {
+      for (const l of layers) {
+        if (l.kind === 'text' && l.text.trim()) return l.text.trim().split('\n')[0];
+        const inner = walk(l.children ?? []);
+        if (inner) return inner;
+      }
+      return '';
+    };
+    return walk([...slide.layers].reverse()); // the top layer is last in the list
+  };
+  if (design) {
+    slidesHost.append(el('div', 'layers-head', 'Slides in this design'));
+    const tools = el('div', 'layers-tools');
+    Object.assign(slideButtons, {
+      add: button('Add', () => addSlide(), { title: 'Add a slide after this one, with the same background' }),
+      duplicate: button('Duplicate', () => duplicateSlide(), { title: 'Duplicate this slide' }),
+      remove: button('Delete', () => removeSlide(), { title: 'Delete this slide' }),
+      up: button('Up', () => stepSlide(-1), { title: 'Move this slide earlier' }),
+      down: button('Down', () => stepSlide(1), { title: 'Move this slide later' }),
+    });
+    tools.append(...Object.values(slideButtons));
+    slidesHost.append(tools);
+    slideList = createListbox({
+      label: 'Slides in this design',
+      pageKeys: false,
+      getLabel: (s) => firstTextOf(s),
+      renderRow(r, s, i) {
+        const text = firstTextOf(s);
+        const line = el('span', 'slide-row');
+        line.append(el('span', 'slide-num', String(i + 1)), el('span', `slide-text${text ? '' : ' dim'}`, text || '(no text)'));
+        r.append(line);
+      },
+      onSelect: (_, i) => { if (i !== slideAt) selectSlide(i); },
+      onReorder: (from, to) => moveSlide(from, to),
+    });
+    const box = el('div', 'slides-list');
+    box.append(slideList.el);
+    slidesHost.append(box);
+  }
+
+  function renderSlides() {
+    if (!design) return;
+    slidesHost.hidden = !deck.length;
+    $('split-slides').hidden = !deck.length;
+    slideList.setItems(deck, { keepSelection: true });
+    if (deck.length) slideList.select(slideAt, { notify: false });
+    syncSlideTools();
+  }
+
+  function syncSlideTools() {
+    if (!design) return;
+    slideButtons.add.disabled = !draft || deck.length >= MAX_SLIDES;
+    slideButtons.duplicate.disabled = !draft || deck.length >= MAX_SLIDES;
+    slideButtons.remove.disabled = deck.length < 2;
+    slideButtons.up.disabled = slideAt <= 0;
+    slideButtons.down.disabled = slideAt >= deck.length - 1;
+  }
+
+  // Shows another slide of the design on the canvas.
+  function selectSlide(i) {
+    if (i < 0 || i >= deck.length) return;
+    slideAt = i;
+    draft = deck[i];
+    editingId = null;
+    selected = firstId();
+    picks = new Set(selected ? [selected] : []);
+    cursor = null;
+    renderSlides();
+    renderLayers();
+    renderPanel();
+    drawPreview();
+    canvas.refresh();
+    syncTools();
+  }
+
+  function addSlide() {
+    if (!draft) return;
+    if (deck.length >= MAX_SLIDES) { note(`A design can have at most ${MAX_SLIDES} slides.`, true); return; }
+    deck.splice(slideAt + 1, 0, { ...clone(draft), layers: [] }); // the same background, ready for new layers
+    slideAt += 1;
+    draft = deck[slideAt];
+    afterSlideChange();
+  }
+
+  function duplicateSlide() {
+    if (!draft) return;
+    if (deck.length >= MAX_SLIDES) { note(`A design can have at most ${MAX_SLIDES} slides.`, true); return; }
+    deck.splice(slideAt + 1, 0, clone(draft));
+    slideAt += 1;
+    draft = deck[slideAt];
+    afterSlideChange();
+  }
+
+  function removeSlide() {
+    if (deck.length < 2) return;
+    deck.splice(slideAt, 1);
+    slideAt = Math.min(slideAt, deck.length - 1);
+    draft = deck[slideAt];
+    afterSlideChange();
+  }
+
+  function moveSlide(from, to) {
+    if (from === to || to < 0 || to >= deck.length) return;
+    const [moved] = deck.splice(from, 1);
+    deck.splice(to, 0, moved);
+    slideAt = to;
+    draft = deck[slideAt];
+    afterSlideChange();
+  }
+  const stepSlide = (by) => moveSlide(slideAt, slideAt + by);
+
+  // After slides were added, removed or moved: the new current slide is shown, and the change can be undone.
+  function afterSlideChange() {
+    editingId = null;
+    selected = firstId();
+    picks = new Set(selected ? [selected] : []);
+    cursor = null;
+    renderLayers();
+    renderPanel();
+    drawPreview();
+    canvas.refresh();
+    commit();
+    syncTools();
+    slideList.focus();
+  }
 
   // ----- the layers list -----
   const layersHost = $('layers-host');
@@ -1536,6 +1681,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     toolButtons.up.disabled = !l || picks.size > 1;
     toolButtons.down.disabled = !l || picks.size > 1;
     add.el.disabled = !draft;
+    syncSlideTools();
     $('btn-undo').disabled = hIndex <= 0;
     $('btn-redo').disabled = hIndex >= history.length - 1;
     const several = themePicks.size > 1;
@@ -1561,11 +1707,14 @@ export function createThemeView({ store, mode = 'theme' }) {
     if (themePicks.size) { themePicks.clear(); markThemes(); }
     currentId = id;
     name = t.name;
-    draft = clone(t.theme);
+    deck = design ? clone(t.slides) : [clone(t.theme)];
+    slideAt = 0;
+    draft = deck[0];
     selected = firstId();
     history = [];
     hIndex = -1;
     pushHistory();
+    renderSlides();
     renderLayers();
     renderPanel();
     drawPreview();
@@ -1586,11 +1735,11 @@ export function createThemeView({ store, mode = 'theme' }) {
     if (!draft) return;
     // The copy takes the draft as it is on screen, unsaved changes included; the original keeps its saved version.
     openNameDialog({
-      title: 'Duplicate theme',
+      title: `Duplicate ${listNoun}`,
       value: `${name} copy`,
       confirmLabel: 'Duplicate',
       onSubmit: async (copyName) => {
-        const id = await (design ? api.createDesign : api.createTheme)(copyName.trim(), draft);
+        const id = await (design ? api.createDesign : api.createTheme)(copyName.trim(), design ? deck : draft);
         await load(store);
         renderThemes(id);
         choose(id);
@@ -1604,12 +1753,12 @@ export function createThemeView({ store, mode = 'theme' }) {
     const themes = byId();
     const ok = await confirmDialog({
       openModal,
-      title: ids.length > 1 ? `Delete ${noun}s` : `Delete ${noun}`,
+      title: ids.length > 1 ? `Delete ${listNoun}s` : `Delete ${listNoun}`,
       confirmLabel: 'Delete',
       build(body) {
         const p = el('div', 'confirm-text');
         const after = design ? 'Run-sheet items that use it show as missing.' : 'Events and items that use it go back to the default theme.';
-        if (ids.length > 1) p.append('Delete ', el('strong', '', `${ids.length} ${noun}s`), `? ${design ? 'Run-sheet items that use them show as missing.' : 'Events and items that use them go back to the default theme.'}`);
+        if (ids.length > 1) p.append('Delete ', el('strong', '', `${ids.length} ${listNoun}s`), `? ${design ? 'Run-sheet items that use them show as missing.' : 'Events and items that use them go back to the default theme.'}`);
         else p.append('Delete ', el('strong', '', themes[ids[0]].name), `? ${after}`);
         body.append(p);
       },
@@ -1624,6 +1773,7 @@ export function createThemeView({ store, mode = 'theme' }) {
       if (wasDefault) updateDisplay(store, { themeId: null });
       currentId = null;
       draft = null;
+      deck = [];
       await load(store);
       const next = renderThemes(null);
       if (next) choose(next.id); else showNone();
@@ -1656,25 +1806,39 @@ export function createThemeView({ store, mode = 'theme' }) {
   async function importTheme() {
     if (!(await confirmLeave())) return;
     try {
-      const picked = await api.chooseFiles({ multiple: false, filters: THEME_FILES });
-      await importPath(Array.isArray(picked) ? picked[0] : picked, true);
+      const picked = await api.chooseFiles({ multiple: true, filters: THEME_FILES });
+      await importPaths(Array.isArray(picked) ? picked : picked ? [picked] : [], true);
     } catch (e) {
       note(String(e), true);
     }
   }
 
-  // Adds the theme in a .wbtheme file and opens it. Also used when a theme file is double-clicked.
-  async function importPath(path, leaveChecked = false) {
-    if (!path) return;
+  // Adds the themes in .wbtheme files (or the designs in .wbslide files) and opens the last one added. A file that cannot be
+  // added does not stop the others: what went wrong is listed once at the end. Also used when files are double-clicked.
+  async function importPaths(paths, leaveChecked = false) {
+    if (!paths.length) return;
     if (!leaveChecked && !(await confirmLeave())) return;
-    try {
-      const id = await (design ? api.importDesign : api.importTheme)(path);
-      await Promise.all([loadMedia(store), load(store)]); // the theme's pictures are new library items
-      renderThemes(id);
-      choose(id);
-      note(`Added "${byId()[id]?.name ?? `the ${noun}`}".`);
-    } catch (e) {
-      showError(e, String(e) === `This ${noun} is already in your list.` ? `${design ? 'Slide' : 'Theme'} already added` : `Could not add ${noun}`);
+    const added = [];
+    const failed = [];
+    for (const path of paths) {
+      try {
+        added.push(await (design ? api.importDesign : api.importTheme)(path));
+        await loadMedia(store); // the theme's pictures are new library items, which the next file may share
+      } catch (e) {
+        failed.push({ file: String(path).split(/[\\/]/).pop(), message: String(e) });
+      }
+    }
+    if (added.length) {
+      await load(store);
+      renderThemes(added.at(-1));
+      choose(added.at(-1));
+      note(added.length === 1 ? `Added "${byId()[added[0]]?.name ?? `the ${noun}`}".` : `Added ${added.length} ${listNoun}s.`);
+    }
+    if (failed.length === 1) {
+      const { message } = failed[0];
+      showError(message, message === `This ${noun} is already in your list.` ? `${design ? 'Slide' : 'Theme'} already added` : `Could not add ${noun}`);
+    } else if (failed.length) {
+      showError(failed.map((f) => `${f.file}: ${f.message}`).join('\n'), `Could not add ${failed.length} files`);
     }
   }
 
@@ -1692,8 +1856,8 @@ export function createThemeView({ store, mode = 'theme' }) {
     $('btn-theme-new').addEventListener('click', async () => {
       if (!(await confirmLeave())) return;
       openNameDialog({
-        title: 'New slide',
-        value: 'New slide',
+        title: 'New design',
+        value: 'New design',
         confirmLabel: 'Create',
         onSubmit: async (slideName) => {
           const id = await api.createDesign(slideName.trim(), null);
@@ -1793,7 +1957,7 @@ export function createThemeView({ store, mode = 'theme' }) {
   return {
     el: themeList.el,
     focus: () => themeList.focus(),
-    importPath,
+    importPaths,
     flush: () => flushSave(), // used when the app is closing: unsaved changes are saved rather than lost
     activate() {
       const first = renderThemes(currentId);

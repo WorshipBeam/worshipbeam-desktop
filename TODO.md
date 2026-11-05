@@ -9,7 +9,7 @@
 - [x] Crash and error log (file in the app data folder, shown in Settings)
 
 ## Presenting
-- [ ] Slide builder (own slides on the canvas editor: announcements, welcome, sermon title)
+- [ ] Slide builder (own slides on the canvas editor: announcements, welcome, sermon title). Designs can now hold several slides
 - [ ] Sermon notes and a scripture queue (several passages, next and previous verse)
 - [x] Lyrics display options (lines per slide, long stanzas split automatically, first line only for the next slide on stage screens)
 - [ ] Countdown to the service start, with a looping media playlist

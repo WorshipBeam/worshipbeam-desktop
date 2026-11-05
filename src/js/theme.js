@@ -18,14 +18,30 @@ export async function loadDesigns(store) {
 
 // The theme to draw with. `id` is the one chosen for the event or item (null: the default theme from the
 // right pane, else the first theme in the list).
-// The designed slide a theme reference points at, or undefined. A designed slide is written "d" and its id (see
-// events.js); one that was deleted gives undefined.
-export const designOf = (ref, store) => (typeof ref === 'string' && ref.startsWith('d') ? store.get().designs[Number(ref.slice(1))] : undefined);
+// A slide of a design is written "d" and the design's id, then "." and the slide's number when it is not the first
+// (see events.js): d12 is the first slide of design 12, d12.2 its third.
+export const designRef = (id, slide = 0) => (slide > 0 ? `d${id}.${slide}` : `d${id}`);
+const parseDesignRef = (ref) => {
+  const m = typeof ref === 'string' ? /^d(\d+)(?:\.(\d+))?$/.exec(ref) : null;
+  return m ? { id: Number(m[1]), slide: Number(m[2] ?? 0) } : null;
+};
+
+// The design a theme reference points at, or undefined; one that was deleted gives undefined.
+export const designOf = (ref, store) => {
+  const r = parseDesignRef(ref);
+  return r ? store.get().designs[r.id] : undefined;
+};
+
+// The theme of the slide a reference points at (the first slide when the design has fewer slides than that now).
+const designSlideOf = (ref, store) => {
+  const design = designOf(ref, store);
+  return design ? design.slides[parseDesignRef(ref).slide] ?? design.slides[0] : undefined;
+};
 
 export function resolveTheme(id, store) {
   const { themes, themeList, display } = store.get();
-  const design = designOf(id, store);
-  if (design) return enrichTheme(design.theme, store); // its own background and layers are the theme
+  const slide = designSlideOf(id, store);
+  if (slide) return enrichTheme(slide, store); // its own background and layers are the theme
   return enrichTheme((themes[id] ?? themes[display.themeId] ?? themeList[0])?.theme ?? FALLBACK_THEME, store);
 }
 

@@ -172,6 +172,7 @@
         <button id="btn-theme-import" class="btn small" title="Add a theme from a .wbtheme file">Import…</button>
         <button id="btn-theme-export" class="btn small" disabled title="Save this theme and its pictures as a .wbtheme file">Export…</button>
       </div>
+      <div id="split-th-list" class="splitter-h" aria-label="Resize theme list"></div>
       <div id="layers-host" class="layers-host"></div>
     </section>
     <div id="split-t1" class="splitter" aria-label="Resize theme list"></div>
@@ -200,16 +201,19 @@
     </section>
   </main>
   <main id="designs-panes" class="themes-panes" hidden>
-    <section class="pane" aria-label="Slides">
-      <div class="pane-head"><span class="title">Slides</span><span class="pane-actions"><button id="dz-btn-theme-new" class="btn small" title="Make a new slide">New</button><button id="dz-btn-theme-duplicate" class="btn small" disabled>Duplicate</button><button id="dz-btn-theme-delete" class="btn small" disabled>Delete</button></span></div>
+    <section class="pane" aria-label="Designs">
+      <div class="pane-head"><span class="title">Designs</span><span class="pane-actions"><button id="dz-btn-theme-new" class="btn small" title="Make a new design">New</button><button id="dz-btn-theme-duplicate" class="btn small" disabled>Duplicate</button><button id="dz-btn-theme-delete" class="btn small" disabled>Delete</button></span></div>
       <div id="dz-themes-list-body" class="pane-body theme-list-body"></div>
       <div class="canvas-tools theme-files">
-        <button id="dz-btn-theme-import" class="btn small" title="Add a slide from a .wbslide file">Import…</button>
-        <button id="dz-btn-theme-export" class="btn small" disabled title="Save this slide and its pictures as a .wbslide file">Export…</button>
+        <button id="dz-btn-theme-import" class="btn small" title="Add a design from a .wbslide file">Import…</button>
+        <button id="dz-btn-theme-export" class="btn small" disabled title="Save this design and its pictures as a .wbslide file">Export…</button>
       </div>
+      <div id="dz-split-list" class="splitter-h" aria-label="Resize design list"></div>
+      <div id="dz-slides-host" class="slides-host" hidden></div>
+      <div id="dz-split-slides" class="splitter-h" aria-label="Resize slides list" hidden></div>
       <div id="dz-layers-host" class="layers-host"></div>
     </section>
-    <div id="dz-split-t1" class="splitter" aria-label="Resize slide list"></div>
+    <div id="dz-split-t1" class="splitter" aria-label="Resize design list"></div>
     <section class="pane" aria-label="Canvas">
       <div class="pane-head"><span class="title">Canvas</span><span id="dz-theme-sample-slot" class="pane-actions"></span></div>
       <div class="canvas-tools">
@@ -221,7 +225,7 @@
         <span class="tool-spacer"></span>
         <span id="dz-theme-unsaved" class="hint" hidden>Unsaved changes</span>
         <button id="dz-btn-theme-revert" class="btn small" disabled title="Throw away the changes made since the last save">Revert</button>
-        <button id="dz-btn-theme-save" class="btn small primary" disabled title="Save the changes to this slide (Cmd/Ctrl+S)">Save</button>
+        <button id="dz-btn-theme-save" class="btn small primary" disabled title="Save the changes to this design (Cmd/Ctrl+S)">Save</button>
       </div>
       <div class="canvas-stage">
         <div class="canvas-bleed"><div id="dz-theme-canvas-wrap" class="canvas-wrap"><div id="dz-theme-preview" class="theme-monitor"></div></div></div>

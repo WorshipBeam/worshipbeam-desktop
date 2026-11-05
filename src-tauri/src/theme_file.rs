@@ -1,15 +1,19 @@
-//! The `.wbtheme` and `.wbslide` files: one theme (or one designed slide, which has the same shape) together with the
+//! The `.wbtheme` and `.wbslide` files: one theme (or a designed slide, which has the same shape) together with the
 //! pictures it uses, so it can be shared with another church. The two differ only in their first 8 bytes and the name
 //! of the format.
 //!
 //! Layout: the 8 bytes `WBTHEME1` (`WBSLIDE1` for a slide), the header length (4 bytes, little-endian), the header (JSON: the file
 //! format, the theme name, the theme itself and the size of each picture), then the bytes of each picture in order.
 //! A picture layer points at its picture by its position in the file, not by a library number.
+//!
+//! A design of several slides is a version 2 `.wbslide` file: `theme` is its first slide and `more_slides` holds the
+//! rest. A version 1 reader refuses it as a newer file. A design of one slide is still written as version 1.
 
 use crate::themes::Theme;
 use serde::{Deserialize, Serialize};
 
-const VERSION: u32 = 1;
+/// The newest version this app reads. Version 2 is a design of several slides.
+const VERSION: u32 = 2;
 
 /// Which of the two kinds of file.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -52,6 +56,9 @@ struct Header {
     version: u32,
     name: String,
     theme: Theme,
+    /// The second slide of a design and the ones after it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    more_slides: Vec<Theme>,
     pictures: Vec<Picture>,
 }
 
@@ -63,21 +70,26 @@ struct Picture {
 
 pub struct Unpacked {
     pub name: String,
-    /// Picture layers refer to `pictures` by position.
-    pub theme: Theme,
+    /// One for a theme, at least one for a design. Picture layers refer to `pictures` by position.
+    pub slides: Vec<Theme>,
     pub pictures: Vec<(String, Vec<u8>)>,
 }
 
-/// `theme` must already have its picture numbers replaced by positions in `pictures`.
-pub fn pack(kind: Kind, name: &str, theme: &Theme, pictures: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String> {
+/// `slides` must already have their picture numbers replaced by positions in `pictures`. A theme has one slide.
+pub fn pack(kind: Kind, name: &str, slides: &[Theme], pictures: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String> {
+    let Some((first, more)) = slides.split_first() else { return Err(format!("A {} file needs at least one slide.", kind.noun())) };
+    if kind == Kind::Theme && !more.is_empty() {
+        return Err("A theme file holds one theme.".into());
+    }
     if pictures.len() > MAX_PICTURES {
         return Err(format!("A {} file can hold at most {MAX_PICTURES} pictures.", kind.noun()));
     }
     let header = Header {
         format: kind.extension().into(),
-        version: VERSION,
+        version: if more.is_empty() { 1 } else { VERSION },
         name: name.into(),
-        theme: theme.clone(),
+        theme: first.clone(),
+        more_slides: more.to_vec(),
         pictures: pictures.iter().map(|(n, b)| Picture { name: n.clone(), bytes: b.len() as u64 }).collect(),
     };
     let json = serde_json::to_vec(&header).map_err(|e| e.to_string())?;
@@ -124,8 +136,14 @@ pub fn unpack(kind: Kind, data: &[u8]) -> Result<Unpacked, String> {
     if at != data.len() {
         return Err(bad());
     }
-    let theme = header.theme.validate()?;
-    Ok(Unpacked { name: header.name, theme, pictures })
+    if kind == Kind::Theme && !header.more_slides.is_empty() {
+        return Err(bad());
+    }
+    if header.more_slides.len() >= crate::designs::MAX_SLIDES {
+        return Err(bad());
+    }
+    let slides = std::iter::once(header.theme).chain(header.more_slides).map(Theme::validate).collect::<Result<Vec<_>, _>>()?;
+    Ok(Unpacked { name: header.name, slides, pictures })
 }
 
 #[cfg(test)]
@@ -141,19 +159,19 @@ mod tests {
     #[test]
     fn a_theme_and_its_pictures_make_the_round_trip() {
         let pictures = vec![("Logo".to_string(), vec![1u8, 2, 3, 4]), ("Cross".to_string(), vec![9u8; 100])];
-        let bytes = pack(Kind::Theme, "Easter", &theme(), &pictures).unwrap();
+        let bytes = pack(Kind::Theme, "Easter", &[theme()], &pictures).unwrap();
         assert_eq!(&bytes[..8], b"WBTHEME1");
         let back = unpack(Kind::Theme, &bytes).unwrap();
         assert_eq!(back.name, "Easter");
-        assert_eq!(back.theme, theme());
+        assert_eq!(back.slides, vec![theme()]);
         assert_eq!(back.pictures, pictures);
         // No pictures is fine.
-        assert!(unpack(Kind::Theme, &pack(Kind::Theme, "Plain", &Theme::default(), &[]).unwrap()).unwrap().pictures.is_empty());
+        assert!(unpack(Kind::Theme, &pack(Kind::Theme, "Plain", &[Theme::default()], &[]).unwrap()).unwrap().pictures.is_empty());
     }
 
     #[test]
     fn damaged_or_foreign_files_are_refused() {
-        let good = pack(Kind::Theme, "T", &theme(), &[("P".to_string(), vec![1, 2, 3])]).unwrap();
+        let good = pack(Kind::Theme, "T", &[theme()], &[("P".to_string(), vec![1, 2, 3])]).unwrap();
         let refused = |d: &[u8]| unpack(Kind::Theme, d).err().unwrap_or_default();
         assert_eq!(refused(b""), "This is not a valid theme file.");
         assert_eq!(refused(b"PK\x03\x04 not ours at all"), "This is not a valid theme file.");
@@ -172,7 +190,7 @@ mod tests {
     #[test]
     fn an_invalid_theme_inside_a_file_is_refused() {
         let bad = Theme { color: "nope".into(), ..Theme::default() };
-        assert_eq!(unpack(Kind::Theme, &pack(Kind::Theme, "T", &bad, &[]).unwrap()).err().unwrap(), "Choose a valid text color.");
+        assert_eq!(unpack(Kind::Theme, &pack(Kind::Theme, "T", &[bad], &[]).unwrap()).err().unwrap(), "Choose a valid text color.");
     }
 
     #[test]
@@ -183,19 +201,68 @@ mod tests {
         data.extend_from_slice(json);
         assert_eq!(unpack(Kind::Theme, &data).err().unwrap(), "This theme file was made by a newer version of the app.");
         let many: Vec<(String, Vec<u8>)> = (0..21).map(|i| (format!("p{i}"), vec![0u8])).collect();
-        assert!(pack(Kind::Theme, "T", &Theme::default(), &many).is_err());
+        assert!(pack(Kind::Theme, "T", &[Theme::default()], &many).is_err());
     }
 
     #[test]
     fn a_slide_file_is_its_own_kind() {
         let pictures = vec![("Logo".to_string(), vec![1u8, 2, 3])];
-        let bytes = pack(Kind::Slide, "Welcome", &theme(), &pictures).unwrap();
+        let bytes = pack(Kind::Slide, "Welcome", &[theme()], &pictures).unwrap();
         assert_eq!(&bytes[..8], b"WBSLIDE1");
         let back = unpack(Kind::Slide, &bytes).unwrap();
         assert_eq!((back.name.as_str(), back.pictures.len()), ("Welcome", 1));
         // A theme is not a slide, and a slide is not a theme.
         assert_eq!(unpack(Kind::Theme, &bytes).err().unwrap(), "This is not a valid theme file.");
-        let theme_bytes = pack(Kind::Theme, "T", &theme(), &[]).unwrap();
+        let theme_bytes = pack(Kind::Theme, "T", &[theme()], &[]).unwrap();
         assert_eq!(unpack(Kind::Slide, &theme_bytes).err().unwrap(), "This is not a valid slide file.");
+    }
+
+    fn deck() -> Vec<Theme> {
+        let say = |text: &str| Theme { layers: vec![Layer { id: "a".into(), kind: "text".into(), text: text.into(), ..Layer::default() }], ..Theme::default() };
+        vec![say("സ്വാഗതം"), say("வரவேற்பு"), say("Offering")]
+    }
+
+    #[test]
+    fn a_design_of_several_slides_is_a_version_2_file_that_comes_back_in_order() {
+        let bytes = pack(Kind::Slide, "Announcements", &deck(), &[]).unwrap();
+        let back = unpack(Kind::Slide, &bytes).unwrap();
+        assert_eq!(back.slides, deck());
+        let header_len = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+        let header: serde_json::Value = serde_json::from_slice(&bytes[12..12 + header_len]).unwrap();
+        assert_eq!(header["version"], 2);
+    }
+
+    #[test]
+    fn a_design_of_one_slide_stays_a_version_1_file() {
+        let bytes = pack(Kind::Slide, "Welcome", &deck()[..1], &[]).unwrap();
+        let header_len = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+        let header: serde_json::Value = serde_json::from_slice(&bytes[12..12 + header_len]).unwrap();
+        assert_eq!(header["version"], 1);
+        assert!(header.get("more_slides").is_none());
+        assert_eq!(unpack(Kind::Slide, &bytes).unwrap().slides.len(), 1);
+    }
+
+    #[test]
+    fn a_version_1_reader_refuses_a_multi_slide_file_as_newer() {
+        // What the released app does: read the header, then refuse any version above its own (1).
+        #[derive(Deserialize)]
+        struct OldHeader {
+            version: u32,
+            #[allow(dead_code)]
+            theme: Theme,
+        }
+        let bytes = pack(Kind::Slide, "Announcements", &deck(), &[]).unwrap();
+        let header_len = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+        let old: OldHeader = serde_json::from_slice(&bytes[12..12 + header_len]).unwrap();
+        assert!(old.version > 1);
+    }
+
+    #[test]
+    fn a_theme_file_holds_one_theme_and_a_slide_file_one_to_fifty_slides() {
+        assert!(pack(Kind::Theme, "T", &deck(), &[]).is_err());
+        assert!(pack(Kind::Slide, "S", &[], &[]).is_err());
+        let many = vec![Theme::default(); crate::designs::MAX_SLIDES + 1];
+        let bytes = pack(Kind::Slide, "S", &many, &[]).unwrap();
+        assert_eq!(unpack(Kind::Slide, &bytes).err().unwrap(), "This is not a valid slide file.");
     }
 }

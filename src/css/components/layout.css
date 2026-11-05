@@ -46,7 +46,7 @@
 .pane-head .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane-body { flex: 1; min-height: 0; position: relative; }
 /* Absolute fill: the list always gets a definite height, so it scrolls instead of being clipped. */
-.pane-body > .listbox { position: absolute; inset: 0; height: auto; }
+.pane-body > .listbox, .pane-body > .grid { position: absolute; inset: 0; height: auto; }
 
 .splitter { background: var(--border); position: relative; z-index: 2; }
 .splitter:hover, .splitter.dragging { background: var(--accent); }
@@ -347,9 +347,19 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .media-name .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Layers panel (under the theme list) */
-.theme-list-body { flex: 0 0 34%; min-height: 120px; }
+.theme-list-body { flex: 0 0 var(--h-theme-list, 34%); min-height: 80px; }
+#dz-themes-list-body { flex-basis: var(--h-dz-list, 34%); }
 .theme-files { border-top: 1px solid var(--border); border-bottom: 0; }
-.layers-host { flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.slides-host { flex: none; display: flex; flex-direction: column; }
+.slides-host[hidden] { display: none; }
+.slides-list { position: relative; height: var(--h-dz-slides, 132px); min-height: 48px; margin: 0 10px 8px; border: 1px solid var(--border); border-radius: var(--radius); }
+.slides-list .listbox { position: absolute; inset: 0; height: auto; }
+.slide-row { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.slide-row .slide-num { flex: none; min-width: 1.5em; color: var(--text-dim); text-align: right; }
+.slide-row .slide-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slides-list .row.drop-above { box-shadow: inset 0 2px 0 var(--accent); }
+.slides-list .row.drop-below { box-shadow: inset 0 -2px 0 var(--accent); }
+.layers-host { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .layers-head { padding: 8px 10px 4px; font-weight: 700; }
 .layers-tools { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 10px 6px; }
 .layers-list { flex: 1; min-height: 80px; position: relative; margin: 0 10px 10px; border: 1px solid var(--border); border-radius: var(--radius); }

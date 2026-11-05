@@ -15,7 +15,7 @@ import { songOptions, getTranspose, keyChoices } from './transpose.js';
 import { toggleAudio, stopAudio, audioPlayingId, onPlayback, playingMediaIds, setPlaybackOrigin } from './media-player.js';
 import { openCameraItemDialog, cameraOf } from './camera-item-dialog.js';
 import { openMediaItemDialog } from './media-item-dialog.js';
-import { resolveTheme } from './theme.js';
+import { resolveTheme, designRef } from './theme.js';
 import { openDesignPicker } from './design-picker.js';
 import { remoteText, remoteChords, clip } from './columns.js';
 import { fromSongSlide, renderSlideRow, slidesHaveChords, stanzaMarks } from './slide-view.js';
@@ -105,7 +105,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       const n = slides[0]?.blank ? i - 1 : i; // the blank slide is not counted, so the first lyric slide is still 1
       const mark = stanzaMarks(slides)[i];
       if (slide.design) row.classList.add('single-card'); // one preview, not stretched across the row
-      if ((slide.design || slidesAsGrid()) && cardable(slide)) renderSlideCard(row, slide, n, { store, themeId: themeOf(item), bg: item?.eff ?? null, first: i === 0, title: item?.title, eventName: event?.name, eventDate: event?.date, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.key : null, mark });
+      if ((slide.design || slidesAsGrid()) && cardable(slide)) renderSlideCard(row, slide, n, { store, themeId: themeOf(item, i), bg: item?.eff ?? null, first: i === 0, title: item?.title, eventName: event?.name, eventDate: event?.date, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.key : null, mark });
       else renderSlideRow(row, slide, n, display, showChords, mark);
     },
     onPick: (_, i) => { if (store.get().autoLive && !slides[i]?.audio) goLive(i); }, // audio never starts by itself
@@ -309,7 +309,9 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     }
     if (item.kind === 'design') {
       const base = { tag: { text: 'Slide', kind: 'chorus' }, key: null, lang: 'en', song: null, columns: [], item };
-      return [item.missing ? { ...base, summary: 'This slide was deleted from the Designs tab.' } : { ...base, design: true }];
+      if (item.missing) return [{ ...base, summary: 'This slide was deleted from the Designs tab.' }];
+      const count = store.get().designs[item.design_id]?.slides.length ?? 1;
+      return Array.from({ length: count }, () => ({ ...base, design: true }));
     }
     if (item.kind === 'slide') {
       const parsed = await api.previewSlides(item.body);
@@ -345,8 +347,9 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     itemsChanged();
   }
 
-  // The theme an item is drawn with: a designed slide is its own theme, written "d" and its id.
-  const themeOf = (item) => (item?.kind === 'design' ? `d${item.design_id}` : item?.theme_eff ?? null);
+  // The theme an item is drawn with: a designed slide is its own theme, written "d" and its id (see theme.js). A design
+  // has a slide for each of its slides, so the slide's place picks which.
+  const themeOf = (item, slideIndex = 0) => (item?.kind === 'design' ? designRef(item.design_id, slideIndex) : item?.theme_eff ?? null);
 
   // What an item puts behind (or instead of) its text: an image or video item fills the screen with its file.
   const bgOf = (item) => item.kind === 'camera'
@@ -362,8 +365,8 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     const it = items.find((x) => live.key.startsWith(`${x.id}:`));
     const changed = JSON.stringify(live.bg ?? null) !== JSON.stringify(it ? bgOf(it) : null)
       || (live.transition ?? null) !== (it?.transition ?? null)
-      || (live.theme ?? null) !== (it ? themeOf(it) : null);
-    if (it && changed) setLive({ ...live, bg: bgOf(it), transition: it.transition ?? null, theme: themeOf(it) });
+      || (live.theme ?? null) !== (it ? themeOf(it, live.index) : null);
+    if (it && changed) setLive({ ...live, bg: bgOf(it), transition: it.transition ?? null, theme: themeOf(it, live.index) });
   }
 
   // The text of the next slide, for stage screens: in this item, else the first slide of the next item.
@@ -436,7 +439,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       next: upNext === undefined ? null : upNext,
       bg: bgOf(items[shown]),
       transition: items[shown].transition ?? null,
-      theme: themeOf(items[shown]),
+      theme: themeOf(items[shown], slideIndex),
       songKey: items[shown].kind === 'song' ? songMeta.get(items[shown].id)?.key ?? null : null,
       ...(slide.item && (slide.item.kind === 'clock' || slide.item.kind === 'timer') ? { widget: widgetOf(slide.item) } : {}),
     });
@@ -586,6 +589,8 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   let shownBlank = store.get().display.blankBeforeSong;
   store.subscribe((s, changed) => {
     if (changed.includes('live')) refreshMarks();
+    // A design gained or lost slides in the Designs tab: the item shows the new number of them.
+    if (changed.includes('designs') && items[shown]?.kind === 'design' && !items[shown].missing && slides.length !== (s.designs[items[shown].design_id]?.slides.length ?? 1)) refreshSlides();
     if (changed.includes('media') || (changed.includes('display') && (s.display.bgMode !== shownBg || s.display.bg !== shownBgColor || s.display.bgMedia !== shownBgMedia))) {
       shownBg = s.display.bgMode;
       shownBgColor = s.display.bg;

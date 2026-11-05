@@ -1321,7 +1321,7 @@ mod tests {
         let view = |c: &Connection| list_items(c, &songs_db(), &|_: &str, _: &str| None, ev).unwrap().remove(0);
         let v = view(&c);
         assert_eq!((v.title.as_str(), v.subtitle.as_str(), v.missing, v.design_id), ("Welcome", "Designed slide", false, Some(design)));
-        crate::designs::update(&c, design, "Greeting", crate::designs::starting_design()).unwrap();
+        crate::designs::update(&c, design, "Greeting", vec![crate::designs::starting_design()]).unwrap();
         assert_eq!(view(&c).title, "Greeting"); // renaming the design renames the item
         crate::designs::delete(&c, design).unwrap();
         let v = view(&c);

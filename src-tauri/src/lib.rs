@@ -534,15 +534,15 @@ async fn list_designs(s: State<'_, Dbs>) -> Result<Vec<designs::DesignRow>, Stri
 }
 
 #[tauri::command]
-async fn create_design(s: State<'_, Dbs>, name: String, theme: Option<themes::Theme>) -> Result<i64, String> {
+async fn create_design(s: State<'_, Dbs>, name: String, slides: Option<Vec<themes::Theme>>) -> Result<i64, String> {
     let c = s.events.lock().map_err(err)?;
-    designs::create(&c, &name, theme)
+    designs::create(&c, &name, slides)
 }
 
 #[tauri::command]
-async fn update_design(s: State<'_, Dbs>, id: i64, name: String, theme: themes::Theme) -> Result<(), String> {
+async fn update_design(s: State<'_, Dbs>, id: i64, name: String, slides: Vec<themes::Theme>) -> Result<(), String> {
     let c = s.events.lock().map_err(err)?;
-    designs::update(&c, id, &name, theme)
+    designs::update(&c, id, &name, slides)
 }
 
 #[tauri::command]
@@ -627,18 +627,24 @@ fn export_theme_file(app: &tauri::AppHandle, kind: theme_file::Kind, id: i64, pa
     let target = theme_file_path(path, kind)?;
     let s = app.state::<Dbs>();
     // Only the quick database reads are done under the lock; the picture files are read after it is released.
-    let (name, mut theme, found, videos) = {
+    let (name, mut slides, found, videos) = {
         let c = s.events.lock().map_err(err)?;
-        let (name, theme) = match kind {
-            theme_file::Kind::Theme => themes::list(&c).map_err(err)?.into_iter().find(|t| t.id == id).map(|t| (t.name, t.theme)),
-            theme_file::Kind::Slide => designs::list(&c).map_err(err)?.into_iter().find(|t| t.id == id).map(|t| (t.name, t.theme)),
+        let (name, slides) = match kind {
+            theme_file::Kind::Theme => themes::list(&c).map_err(err)?.into_iter().find(|t| t.id == id).map(|t| (t.name, vec![t.theme])),
+            theme_file::Kind::Slide => designs::list(&c).map_err(err)?.into_iter().find(|t| t.id == id).map(|t| (t.name, t.slides)),
         }
         .ok_or_else(|| format!("{} not found", kind.noun()))?;
-        // A picture that was deleted from the library is simply left out.
-        let items: Vec<(i64, media::MediaItem)> = theme.media_ids().into_iter().filter_map(|mid| media::get(&c, &s.media_dir, mid).ok().map(|item| (mid, item))).collect();
+        // A picture that was deleted from the library is simply left out. A picture used on several slides goes in once.
+        let mut used: Vec<i64> = Vec::new();
+        for m in slides.iter().flat_map(themes::Theme::media_ids) {
+            if !used.contains(&m) {
+                used.push(m);
+            }
+        }
+        let items: Vec<(i64, media::MediaItem)> = used.into_iter().filter_map(|mid| media::get(&c, &s.media_dir, mid).ok().map(|item| (mid, item))).collect();
         let videos: Vec<String> = items.iter().filter(|(_, item)| item.kind == "video").map(|(_, item)| item.name.clone()).collect();
         let found: Vec<(i64, media::MediaItem)> = items.into_iter().filter(|(_, item)| item.kind == "image").collect();
-        (name, theme, found, videos)
+        (name, slides, found, videos)
     };
     let mut pictures: Vec<(String, Vec<u8>)> = Vec::new();
     let mut ids = Vec::new();
@@ -647,8 +653,10 @@ fn export_theme_file(app: &tauri::AppHandle, kind: theme_file::Kind, id: i64, pa
         pictures.push((item.name, bytes));
         ids.push(mid);
     }
-    theme.remap_media(|m| ids.iter().position(|x| *x == m).map(|i| i as i64));
-    let data = theme_file::pack(kind, &name, &theme, &pictures)?;
+    for slide in &mut slides {
+        slide.remap_media(|m| ids.iter().position(|x| *x == m).map(|i| i as i64));
+    }
+    let data = theme_file::pack(kind, &name, &slides, &pictures)?;
     std::fs::write(target, data).map_err(err)?;
     Ok((!videos.is_empty()).then(|| format!("The file was saved without the video background \"{}\": videos are too large to put in a {} file. Whoever opens it will see the event's background instead.", videos.join("\", \""), kind.noun())))
 }
@@ -664,19 +672,21 @@ fn import_theme_file(app: &tauri::AppHandle, kind: theme_file::Kind, path: &str)
     let data = std::fs::read(source).map_err(|_| "Could not read that file.".to_string())?;
     let mut file = theme_file::unpack(kind, &data)?;
     if kind == theme_file::Kind::Slide {
-        designs::check(file.theme.clone())?; // before any picture is added to the library
+        designs::check_slides(file.slides.clone())?; // before any picture is added to the library
     }
     let s = app.state::<Dbs>();
     // Pictures the library already has are reused, not added again.
     let found: Vec<Option<i64>> = file.pictures.iter().map(|(_, bytes)| media::find_same_bytes(&s.events, &s.media_dir, bytes).map(|m| m.id)).collect();
     // When every picture is already there, the file can match one in the list: refuse it before adding anything.
     if found.iter().all(Option::is_some) {
-        let mut same = file.theme.clone();
-        same.remap_media(|i| usize::try_from(i).ok().and_then(|i| found.get(i).copied().flatten()));
+        let mut same = file.slides.clone();
+        for slide in &mut same {
+            slide.remap_media(|i| usize::try_from(i).ok().and_then(|i| found.get(i).copied().flatten()));
+        }
         let c = s.events.lock().map_err(err)?;
         let already = match kind {
-            theme_file::Kind::Theme => themes::list(&c).map_err(err)?.iter().any(|t| t.name == file.name && t.theme == same),
-            theme_file::Kind::Slide => designs::list(&c).map_err(err)?.iter().any(|t| t.name == file.name && t.theme == same),
+            theme_file::Kind::Theme => themes::list(&c).map_err(err)?.iter().any(|t| t.name == file.name && [&t.theme] == same.iter().collect::<Vec<_>>()[..]),
+            theme_file::Kind::Slide => designs::list(&c).map_err(err)?.iter().any(|t| t.name == file.name && t.slides == same),
         };
         if already {
             return Err(format!("This {noun} is already in your list."));
@@ -703,11 +713,13 @@ fn import_theme_file(app: &tauri::AppHandle, kind: theme_file::Kind, path: &str)
         let _ = media::rename(&c, item.id, name);
         new_ids.push(Some(item.id));
     }
-    file.theme.remap_media(|i| usize::try_from(i).ok().and_then(|i| new_ids.get(i).copied().flatten()));
+    for slide in &mut file.slides {
+        slide.remap_media(|i| usize::try_from(i).ok().and_then(|i| new_ids.get(i).copied().flatten()));
+    }
     let c = s.events.lock().map_err(err)?;
     match kind {
-        theme_file::Kind::Theme => themes::create(&c, &file.name, file.theme),
-        theme_file::Kind::Slide => designs::create(&c, &file.name, Some(file.theme)),
+        theme_file::Kind::Theme => themes::create(&c, &file.name, file.slides.remove(0)),
+        theme_file::Kind::Slide => designs::create(&c, &file.name, Some(file.slides)),
     }
 }
 
