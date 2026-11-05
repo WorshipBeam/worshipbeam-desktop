@@ -30,6 +30,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
   align-content: start;
+  grid-auto-rows: max-content; /* rows keep the height of their cards: with a fixed height, automatic rows would shrink to fit instead of scrolling */
   gap: 8px;
   height: 100%;
   padding: 8px;
