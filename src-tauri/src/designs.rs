@@ -67,15 +67,18 @@ fn to_json(slides: &[Theme]) -> Result<String, String> {
     .map_err(|e| e.to_string())
 }
 
-/// The slides in a `json` column, in either shape. A damaged row becomes one empty slide instead of breaking the list.
+/// The slides in a `json` column, in either shape. A slide that cannot be read or fails the checks is dropped, so one
+/// damaged slide does not cost the others; a row with nothing usable becomes one empty slide.
 fn from_json(json: &str) -> Vec<Theme> {
-    let damaged = || vec![Theme::default()];
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else { return damaged() };
-    let slides: Vec<Theme> = match value.get("slides") {
-        Some(list) => serde_json::from_value(list.clone()).unwrap_or_default(),
-        None => serde_json::from_value(value).map(|t| vec![t]).unwrap_or_default(),
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else { return vec![Theme::default()] };
+    let items = match value.get("slides") {
+        Some(serde_json::Value::Array(list)) => list.clone(),
+        Some(_) => Vec::new(),
+        None => vec![value],
     };
-    check_slides(slides).unwrap_or_else(|_| damaged())
+    let mut slides: Vec<Theme> = items.into_iter().filter_map(|v| serde_json::from_value(v).ok()).filter_map(|t| check(t).ok()).collect();
+    slides.truncate(MAX_SLIDES);
+    if slides.is_empty() { vec![Theme::default()] } else { slides }
 }
 
 /// What a new design starts as: a dark screen with one line of text to replace.
@@ -228,6 +231,15 @@ mod tests {
         c.execute("INSERT INTO designs (name, json) VALUES ('Old', ?1)", [old]).unwrap();
         let row = &list(&c).unwrap()[0];
         assert_eq!((row.slides.len(), row.slides[0].layers[0].text.as_str()), (1, "Old"));
+    }
+
+    #[test]
+    fn a_damaged_slide_does_not_cost_the_others() {
+        let c = db();
+        let good = serde_json::to_string(&slide_saying("Keep")).unwrap();
+        let json = format!(r#"{{"slides":[{good},{{"layers":"x"}},{good}]}}"#);
+        c.execute("INSERT INTO designs (name, json) VALUES ('Mixed', ?1)", [json]).unwrap();
+        assert_eq!(list(&c).unwrap()[0].slides.len(), 2);
     }
 
     #[test]

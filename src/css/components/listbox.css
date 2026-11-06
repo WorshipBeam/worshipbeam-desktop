@@ -58,3 +58,6 @@
 .cell-badge { position: absolute; right: 4px; bottom: 4px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: rgba(0, 0, 0, 0.6); color: #fff; }
 .cell-badge .icon { fill: currentColor; }
 .cell-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; text-align: center; }
+
+/* The text box a row turns into while it is renamed. */
+.row .input.row-edit { flex: 1; min-width: 0; height: 20px; padding: 0 4px; }

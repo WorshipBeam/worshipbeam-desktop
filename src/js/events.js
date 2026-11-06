@@ -20,6 +20,7 @@ import { openDesignPicker } from './design-picker.js';
 import { remoteText, remoteChords, clip } from './columns.js';
 import { fromSongSlide, renderSlideRow, slidesHaveChords, stanzaMarks } from './slide-view.js';
 import { renderSlideCard, cardable, slidesAsGrid, onSlideView } from './slide-cards.js';
+import { renameInList } from './components/inline-rename.js';
 import { openEventDialog, openNameDialog, today, confirmDeleteEvent, openSongPicker, openBibleDialog, openTextDialog, openClockDialog, openTimerDialog } from './event-dialogs.js';
 import { createTabs } from './components/tabs.js';
 import { openRunSheetExport } from './run-sheet-export.js';
@@ -105,7 +106,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       const n = slides[0]?.blank ? i - 1 : i; // the blank slide is not counted, so the first lyric slide is still 1
       const mark = stanzaMarks(slides)[i];
       if (slide.design) row.classList.add('single-card'); // one preview, not stretched across the row
-      if ((slide.design || slidesAsGrid()) && cardable(slide)) renderSlideCard(row, slide, n, { store, themeId: themeOf(item, i), bg: item?.eff ?? null, first: i === 0, title: item?.title, eventName: event?.name, eventDate: event?.date, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.key : null, mark });
+      if ((slide.design || slidesAsGrid()) && cardable(slide)) renderSlideCard(row, slide, n, { store, themeId: themeOf(item, i), bg: item?.eff ?? null, first: i === 0 || !!slide.design, title: item?.title, eventName: event?.name, eventDate: event?.date, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.key : null, mark });
       else renderSlideRow(row, slide, n, display, showChords, mark);
     },
     onPick: (_, i) => { if (store.get().autoLive && !slides[i]?.audio) goLive(i); }, // audio never starts by itself
@@ -140,7 +141,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     $('events-empty').textContent = showingTemplates
       ? 'No templates yet. Open an event, choose Edit event and then Save as template.'
       : 'No events yet. Create one to plan your service.';
-    $('btn-event-new').hidden = showingTemplates;
+    $('btn-event-new').hidden = $('btn-event-duplicate').hidden = showingTemplates;
     $('btn-template-use').hidden = !showingTemplates;
     const i = events.findIndex((e) => e.id === selectId);
     const pick = i >= 0 ? i : events.length ? 0 : -1;
@@ -645,6 +646,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   function syncButtons() {
     const it = selectedItem();
     $('btn-event-edit').disabled = !event;
+    $('btn-event-duplicate').disabled = !event;
     $('btn-event-export').disabled = !event || !items.length;
     addMenu.el.disabled = !event;
     $('btn-item-up').disabled = !it || runList.selectedIndex === 0;
@@ -777,23 +779,53 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     });
   }
 
+  // Copies the event and its run sheet, then asks for the copy's name in the list.
+  async function duplicateEvent() {
+    if (!event || showingTemplates) return;
+    try {
+      const id = await api.copyEvent(event.id, `${event.name} (copy)`, false);
+      await loadEvents(id);
+      renameEvent();
+    } catch (e) {
+      showError(e, 'Could not duplicate event');
+    }
+  }
+
+  // The name of the selected event or template is typed in the list. Enter or leaving the box keeps it, Escape keeps the old one.
+  function renameEvent() {
+    const current = event;
+    if (!current) return;
+    renameInList({
+      list: eventsList,
+      index: events.findIndex((e) => e.id === current.id),
+      value: current.name,
+      label: showingTemplates ? 'Template name' : 'Event name',
+      onDone: async (name) => {
+        if (!name) return;
+        try {
+          await api.updateEvent(current.id, { name });
+          await loadEvents(current.id);
+        } catch (e) {
+          showError(e, 'Could not rename');
+        }
+      },
+    });
+  }
+  eventsList.el.addEventListener('dblclick', (ev) => {
+    const rowEl = ev.target.closest('.row');
+    const item = rowEl && eventsList.items[Number(rowEl.dataset.index)];
+    if (item && item.id === event?.id && !ev.shiftKey && !ev.metaKey && !ev.ctrlKey) renameEvent();
+  });
+  eventsList.el.addEventListener('keydown', (ev) => {
+    if (ev.key === 'F2' && event && !ev.shiftKey && !ev.metaKey && !ev.ctrlKey && !ev.altKey) { ev.preventDefault(); renameEvent(); }
+  });
+
   function editEvent() {
     if (!event) return;
     openEventDialog({
       store,
       event,
       onSaved: (id) => loadEvents(id),
-      onDuplicate: (ev, closeEditor) => openNameDialog({
-        title: 'Duplicate event',
-        label: 'Name of the copy',
-        value: `${ev.name} (copy)`,
-        confirmLabel: 'Duplicate',
-        async onSubmit(name) {
-          const id = await api.copyEvent(ev.id, name, false);
-          closeEditor();
-          await loadEvents(id);
-        },
-      }),
       onSaveTemplate: (ev, closeEditor) => openNameDialog({
         title: 'Save as template',
         label: 'Template name',
@@ -820,6 +852,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   }
 
   $('btn-event-edit').addEventListener('click', editEvent);
+  $('btn-event-duplicate').addEventListener('click', duplicateEvent);
   $('btn-event-export').addEventListener('click', () => event && items.length && openRunSheetExport({ event, items }));
   $('btn-template-use').addEventListener('click', () => event && useTemplate(event));
   $('btn-event-new').addEventListener('click', newEvent);

@@ -258,6 +258,7 @@ export function createListbox({
     get length() { return items.length; },
     get items() { return items; },
     setGrid(on) { gridOn = on; el.classList.toggle('as-grid', on); },
+    rowEl: (i) => rows.get(i) ?? null,
     markRow(i, cls, on) { rows.get(i)?.classList.toggle(cls, on); },
     destroy() { ro?.disconnect(); },
   };

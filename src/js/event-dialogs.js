@@ -43,9 +43,9 @@ export function openNameDialog({ title, label = 'Name', value, confirmLabel, onS
   });
 }
 
-// templates: the saved templates a new event can start from. onDuplicate / onSaveTemplate / onUseTemplate(event, close)
-// add buttons to the edit dialog (an event can be duplicated or saved as a template; a template can be used).
-export function openEventDialog({ store, event = null, templates = [], onSaved, onDelete = null, onDuplicate = null, onSaveTemplate = null, onUseTemplate = null }) {
+// templates: the saved templates a new event can start from. onSaveTemplate / onUseTemplate(event, close)
+// add buttons to the edit dialog (an event can be saved as a template; a template can be used).
+export function openEventDialog({ store, event = null, templates = [], onSaved, onDelete = null, onSaveTemplate = null, onUseTemplate = null }) {
   // A new event is named after today's date until you type something else.
   const name = input('event-name', event ? event.name : today(), 'e.g. Sunday service');
   let closeDialog = () => {};
@@ -124,7 +124,6 @@ export function openEventDialog({ store, event = null, templates = [], onSaved, 
     },
     actions: [
       ...(event && onDelete ? [{ label: 'Delete', danger: true, left: true, onClick: () => onDelete(event, closeDialog) }] : []),
-      ...(event && !event.template && onDuplicate ? [{ label: 'Duplicate', left: true, onClick: () => onDuplicate(event, closeDialog) }] : []),
       ...(event && !event.template && onSaveTemplate ? [{ label: 'Save as template', left: true, onClick: () => onSaveTemplate(event, closeDialog) }] : []),
       ...(event?.template && onUseTemplate ? [{ label: 'Use template', left: true, onClick: () => onUseTemplate(event, closeDialog) }] : []),
       { label: 'Cancel', onClick: (close) => close() },

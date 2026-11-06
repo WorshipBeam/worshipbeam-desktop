@@ -13,11 +13,11 @@ import { resolveBackground } from './background.js';
 import { loadThemes, loadDesigns, enrichTheme } from './theme.js';
 import { loadMedia } from './media.js';
 import { getJson, setJson } from './prefs.js';
-import { openNameDialog } from './event-dialogs.js';
 import { openMediaPicker } from './media-picker.js';
 import { updateDisplay, TRANSITIONS } from './display.js';
 import { blankLayer, fontStack, canSpace } from './render.js';
 import { showError } from './components/error-dialog.js';
+import { renameInList } from './components/inline-rename.js';
 
 const SAMPLES = {
   song: {
@@ -79,6 +79,7 @@ const TEXT_KINDS = ['lyrics', 'translit', 'reference', 'title', 'next', 'key', '
 // The layers a designed slide can have: the others show a song or a verse.
 const DESIGN_KINDS = ['group', 'clock', 'timer', 'text', 'image', 'shape'];
 const MAX_LAYERS = 60;
+const HISTORY_CHARS = 4_000_000;
 const MAX_SLIDES = 50; // a design (the same limit as the Rust side)
 const MAX_CHILDREN = 8;
 
@@ -425,7 +426,9 @@ export function createThemeView({ store, mode = 'theme' }) {
     if (history[hIndex] === key) return;
     history = history.slice(0, hIndex + 1);
     history.push(key);
-    if (history.length > 100) history.shift();
+    // A design keeps every slide in each entry, so the history is also capped by size (about 8 MB of text).
+    let size = history.reduce((n, k) => n + k.length, 0);
+    while (history.length > 2 && (history.length > 100 || size > HISTORY_CHARS)) size -= history.shift().length;
     hIndex = history.length - 1;
     syncTools();
   }
@@ -994,7 +997,7 @@ export function createThemeView({ store, mode = 'theme' }) {
 
   const modeBar = el('div', 'props-mode tabs');
   const modeButtons = {};
-  for (const [key, label] of [['layer', 'Selected layer'], ['theme', 'Whole theme']]) {
+  for (const [key, label] of [['layer', 'Selected layer'], ['theme', design ? 'This slide' : 'Whole theme']]) {
     const b = el('button', 'tab', label);
     b.type = 'button';
     b.addEventListener('click', () => { panelMode = key; renderPanel(); });
@@ -1331,11 +1334,9 @@ export function createThemeView({ store, mode = 'theme' }) {
     return rows;
   }
 
-  // Settings that belong to the theme as a whole.
+  // Settings that belong to the theme as a whole (for a design: to the slide on the canvas). The name is changed in the list.
   function themeRows() {
     const T = () => draft;
-    const nameField = input(`${design ? 'dz-' : ''}theme-name`, name);
-    nameField.addEventListener('change', () => { name = nameField.value.trim() || name; nameField.value = name; renderThemes(currentId); commit(); });
     const others = rows().filter((t) => t.id !== currentId);
     const copy = createSelect({ label: 'Copy layers from', placeholder: 'Choose a theme' });
     copy.setOptions(others.map((t) => ({ value: String(t.id), label: t.name })));
@@ -1365,7 +1366,6 @@ export function createThemeView({ store, mode = 'theme' }) {
     const copyWrap = el('div', 'theme-row');
     copyWrap.append(copy.el, copyBtn);
     return [
-      row('Name', nameField),
       ...(design ? [] : [row('Start from', copyWrap), hint('Starting points: copy the layers of another theme, then change them.')]),
       section('Text style'),
       hint('Every layer starts from this style. A single layer can override it.'),
@@ -1441,7 +1441,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     tabBar.hidden = !f;
     if (!layerMode) { form.append(...themeRows()); return; }
     if (!f) {
-      form.append(hint('Click a layer on the canvas, or choose it in the Layers list. To change the whole theme, use "Whole theme".'));
+      form.append(hint(`Click a layer on the canvas, or choose it in the Layers list. To change ${design ? 'the background or text style of this slide' : 'the whole theme'}, use "${design ? 'This slide' : 'Whole theme'}".`));
       return;
     }
     const L = () => layerOf(selected);
@@ -1734,18 +1734,56 @@ export function createThemeView({ store, mode = 'theme' }) {
   async function duplicateTheme() {
     if (!draft) return;
     // The copy takes the draft as it is on screen, unsaved changes included; the original keeps its saved version.
-    openNameDialog({
-      title: `Duplicate ${listNoun}`,
-      value: `${name} copy`,
-      confirmLabel: 'Duplicate',
-      onSubmit: async (copyName) => {
-        const id = await (design ? api.createDesign : api.createTheme)(copyName.trim(), design ? deck : draft);
-        await load(store);
-        renderThemes(id);
-        choose(id);
-      },
+    try {
+      const id = await (design ? api.createDesign : api.createTheme)(`${name} copy`, design ? deck : draft);
+      await load(store);
+      renderThemes(id);
+      choose(id);
+      renameCurrent(); // the copy's name is typed in the list, like a new file in Finder
+    } catch (e) {
+      showError(e, `Could not duplicate ${listNoun}`);
+    }
+  }
+
+  // ----- renaming in the list -----
+  // A rename is saved at once, apart from the unsaved edits on the canvas, which stay unsaved.
+  function renameCurrent() {
+    const id = currentId;
+    if (!id) return;
+    renameInList({
+      list: themeList,
+      index: rows().findIndex((t) => t.id === id),
+      value: byId()[id].name,
+      label: `${design ? 'Design' : 'Theme'} name`,
+      onDone: (value) => { if (value) applyRename(id, value); },
     });
   }
+  async function applyRename(id, value) {
+    const row = byId()[id];
+    if (!row || value === row.name) return;
+    try {
+      await saving; // after a save that is still running, so the two do not cross
+      await (design ? api.updateDesign(id, value, row.slides) : api.updateTheme(id, value, row.theme));
+      if (id === currentId) name = value; // the next Save keeps the new name
+      const map = byId();
+      const renamed = { ...map[id], name: value };
+      store.set({ [mapKey]: { ...map, [id]: renamed }, [listKey]: rows().map((t) => (t.id === id ? renamed : t)) });
+    } catch (e) {
+      showError(e, `Could not rename ${listNoun}`);
+    }
+  }
+
+  themeList.el.addEventListener('dblclick', (ev) => {
+    const rowEl = ev.target.closest('.row');
+    const item = rowEl && themeList.items[Number(rowEl.dataset.index)];
+    if (item && item.id === currentId && !ev.shiftKey && !ev.metaKey && !ev.ctrlKey) renameCurrent();
+  });
+  themeList.el.addEventListener('keydown', (ev) => {
+    if ((ev.key === 'F2' || ev.key === 'Enter') && currentId && !ev.shiftKey && !ev.metaKey && !ev.ctrlKey && !ev.altKey && themePicks.size < 2) {
+      ev.preventDefault();
+      renameCurrent();
+    }
+  });
 
   async function removeTheme() {
     if (!currentId) return;
@@ -1855,17 +1893,15 @@ export function createThemeView({ store, mode = 'theme' }) {
   if (design) {
     $('btn-theme-new').addEventListener('click', async () => {
       if (!(await confirmLeave())) return;
-      openNameDialog({
-        title: 'New design',
-        value: 'New design',
-        confirmLabel: 'Create',
-        onSubmit: async (slideName) => {
-          const id = await api.createDesign(slideName.trim(), null);
-          await load(store);
-          renderThemes(id);
-          choose(id);
-        },
-      });
+      try {
+        const id = await api.createDesign('New design', null);
+        await load(store);
+        renderThemes(id);
+        choose(id);
+        renameCurrent();
+      } catch (e) {
+        showError(e, 'Could not create design');
+      }
     });
   } else {
     $('btn-theme-default').addEventListener('click', () => {
