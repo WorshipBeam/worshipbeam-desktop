@@ -1,4 +1,5 @@
 import * as api from './api.js';
+import { attachContextMenu } from './components/context-menu.js';
 import { el, input, field, languageName, confirmDialog } from './components/form.js';
 import { openModal } from './components/modal.js';
 import { createListbox } from './components/listbox.js';
@@ -316,6 +317,18 @@ function createBibleSettings(versions) {
       render();
     }
   }
+
+  // Right-click (or the Menu key) on a Bible: the same actions as the buttons in its row.
+  attachContextMenu(list, {
+    build(b) {
+      if (downloads.busy === b.id || downloads.queued.includes(b.id)) return null;
+      const items = [];
+      if (!b.local) items.push({ label: 'Download', onClick: () => startDownload(b) });
+      else if (b.update) items.push({ label: 'Update', onClick: () => startDownload(b) });
+      if (b.local?.removable) items.push({ label: 'Remove…', onClick: () => remove(b) });
+      return items;
+    },
+  });
 
   list.el.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-act]');

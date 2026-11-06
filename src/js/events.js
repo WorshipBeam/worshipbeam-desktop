@@ -21,6 +21,7 @@ import { remoteText, remoteChords, clip } from './columns.js';
 import { fromSongSlide, renderSlideRow, slidesHaveChords, stanzaMarks } from './slide-view.js';
 import { renderSlideCard, cardable, slidesAsGrid, onSlideView } from './slide-cards.js';
 import { renameInList } from './components/inline-rename.js';
+import { attachContextMenu } from './components/context-menu.js';
 import { openEventDialog, openNameDialog, today, confirmDeleteEvent, openSongPicker, openBibleDialog, openTextDialog, openClockDialog, openTimerDialog } from './event-dialogs.js';
 import { createTabs } from './components/tabs.js';
 import { openRunSheetExport } from './run-sheet-export.js';
@@ -92,6 +93,21 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   });
   $('runsheet-body').append(runList.el);
 
+  // Right-click (or the Menu key) on a run-sheet item. The actions work on the item that was clicked; the item that is open
+  // stays open (Go live has to open it, to have slides to show).
+  attachContextMenu(runList, {
+    select: false,
+    build: (it, i) => [
+      { label: 'Go live', disabled: it.missing, onClick: async () => { await showItem(i); goLive(0); } },
+      { label: 'Edit…', disabled: it.missing, onClick: () => editItem(it) },
+      'separator',
+      { label: 'Move up', keys: 'Alt+Up', disabled: i === 0, onClick: () => moveItem(-1, it) },
+      { label: 'Move down', keys: 'Alt+Down', disabled: i === items.length - 1, onClick: () => moveItem(1, it) },
+      'separator',
+      { label: 'Remove', keys: 'Delete', onClick: () => removeItem(it) },
+    ],
+  });
+
   const slidesList = createListbox({
     label: 'Slides of this item',
     pageKeys: false,
@@ -141,7 +157,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     $('events-empty').textContent = showingTemplates
       ? 'No templates yet. Open an event, choose Edit event and then Save as template.'
       : 'No events yet. Create one to plan your service.';
-    $('btn-event-new').hidden = $('btn-event-duplicate').hidden = showingTemplates;
+    $('btn-event-new').hidden = showingTemplates;
     $('btn-template-use').hidden = !showingTemplates;
     const i = events.findIndex((e) => e.id === selectId);
     const pick = i >= 0 ? i : events.length ? 0 : -1;
@@ -646,13 +662,9 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   function syncButtons() {
     const it = selectedItem();
     $('btn-event-edit').disabled = !event;
-    $('btn-event-duplicate').disabled = !event;
     $('btn-event-export').disabled = !event || !items.length;
     addMenu.el.disabled = !event;
-    $('btn-item-up').disabled = !it || runList.selectedIndex === 0;
-    $('btn-item-down').disabled = !it || runList.selectedIndex === items.length - 1;
     $('btn-item-edit').disabled = !it || it.missing;
-    $('btn-item-remove').disabled = !it;
     notifyBackground();
   }
 
@@ -673,13 +685,14 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     else openTextDialog({ onSave: add });
   }
 
-  function editItem() {
-    const it = selectedItem();
+  // Edits an item of the run sheet: the selected one, or the one that was right-clicked (the selection stays where it is).
+  function editItem(it = selectedItem()) {
     if (!it) return;
+    const stay = selectedItem()?.id ?? it.id;
     const save = async (payload) => {
       await api.updateEventItem(it.id, payload);
       timers.delete(it.id); // changed settings start the timer afresh
-      await loadItems(it.id);
+      await loadItems(stay, stay === it.id ? 0 : slidesList.selectedIndex);
     };
     if (it.kind === 'song') {
       // Edit the lyrics themselves; keep what is on screen in step if this song is live.
@@ -688,8 +701,8 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       const at = live?.index ?? 0;
       editSong(it.song_id, async () => {
         await loadEvents(event.id);
-        await loadItems(it.id);
-        if (wasLive) (slides.length ? goLive(Math.min(at, slides.length - 1)) : setLive(null));
+        await loadItems(stay);
+        if (wasLive && stay === it.id) (slides.length ? goLive(Math.min(at, slides.length - 1)) : setLive(null));
       });
     } else if (it.kind === 'bible') openBibleDialog({ versions, defaultTranslations, item: it, onSave: save });
     else if (it.kind === 'slide') openTextDialog({ item: it, onSave: save });
@@ -700,18 +713,18 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     else openMediaItemDialog({ store, kind: it.kind, item: it, onSave: save });
   }
 
-  async function removeItem() {
-    const it = selectedItem();
+  async function removeItem(it = selectedItem()) {
     if (!it) return;
-    const at = runList.selectedIndex;
+    const at = items.indexOf(it);
+    const stay = selectedItem()?.id ?? null; // another item may be open: it stays open
     await api.removeEventItem(it.id);
     timers.delete(it.id);
     if (it.kind === 'audio' && audioPlayingId() === it.media_id) stopAudio();
     const { live } = store.get();
     if (live?.kind === 'event' && live.key.startsWith(`${it.id}:`)) setLive(null);
     await loadEvents(event.id);
-    const after = items[Math.min(at, items.length - 1)];
-    await loadItems(after?.id ?? null);
+    const after = stay === it.id || stay === null ? items[Math.min(at, items.length - 1)]?.id ?? null : stay;
+    await loadItems(after, after === stay && stay !== it.id ? slidesList.selectedIndex : 0);
     runList.focus();
   }
 
@@ -722,11 +735,11 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     runList.focus();
   }
 
-  async function moveItem(delta) {
-    const it = selectedItem();
+  async function moveItem(delta, it = selectedItem()) {
     if (!it) return false;
+    const stay = selectedItem()?.id ?? it.id;
     await api.moveEventItem(it.id, delta);
-    await loadItems(it.id);
+    await loadItems(stay, stay === it.id ? 0 : slidesList.selectedIndex);
     runList.focus();
   }
 
@@ -780,10 +793,10 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   }
 
   // Copies the event and its run sheet, then asks for the copy's name in the list.
-  async function duplicateEvent() {
-    if (!event || showingTemplates) return;
+  async function duplicateEvent(source = event) {
+    if (!source || showingTemplates) return;
     try {
-      const id = await api.copyEvent(event.id, `${event.name} (copy)`, false);
+      const id = await api.copyEvent(source.id, `${source.name} (copy)`, false);
       await loadEvents(id);
       renameEvent();
     } catch (e) {
@@ -792,8 +805,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   }
 
   // The name of the selected event or template is typed in the list. Enter or leaving the box keeps it, Escape keeps the old one.
-  function renameEvent() {
-    const current = event;
+  function renameEvent(current = event) {
     if (!current) return;
     renameInList({
       list: eventsList,
@@ -804,7 +816,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
         if (!name) return;
         try {
           await api.updateEvent(current.id, { name });
-          await loadEvents(current.id);
+          await loadEvents(event?.id ?? current.id, keepOpen()); // the event that is open stays open
         } catch (e) {
           showError(e, 'Could not rename');
         }
@@ -820,46 +832,76 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     if (ev.key === 'F2' && event && !ev.shiftKey && !ev.metaKey && !ev.ctrlKey && !ev.altKey) { ev.preventDefault(); renameEvent(); }
   });
 
-  function editEvent() {
-    if (!event) return;
+  function editEvent(target = event) {
+    if (!target) return;
     openEventDialog({
       store,
-      event,
-      onSaved: (id) => loadEvents(id),
-      onSaveTemplate: (ev, closeEditor) => openNameDialog({
-        title: 'Save as template',
-        label: 'Template name',
-        value: `${ev.name} template`,
-        confirmLabel: 'Save',
-        async onSubmit(name) {
-          const id = await api.copyEvent(ev.id, name, true);
-          closeEditor();
-          showList(true); // show where it went
-          await loadEvents(id);
-        },
-      }),
+      event: target,
+      onSaved: (id) => (target.id === event?.id ? loadEvents(id) : loadEvents(event?.id ?? id, keepOpen())),
+      onSaveTemplate: saveAsTemplate,
       onUseTemplate: (ev, closeEditor) => useTemplate(ev, closeEditor),
-      async onDelete(ev, closeEditor) {
-        if (!(await confirmDeleteEvent(ev))) return;
-        await api.deleteEvent(ev.id);
-        const { live } = store.get();
-        if (live?.kind === 'event') setLive(null);
-        event = null;
+      onDelete: deleteEvent,
+    });
+  }
+
+  function saveAsTemplate(ev, closeEditor = () => {}) {
+    openNameDialog({
+      title: 'Save as template',
+      label: 'Template name',
+      value: `${ev.name} template`,
+      confirmLabel: 'Save',
+      async onSubmit(name) {
+        const id = await api.copyEvent(ev.id, name, true);
         closeEditor();
-        await loadEvents(null);
+        showList(true); // show where it went
+        await loadEvents(id);
       },
     });
   }
 
-  $('btn-event-edit').addEventListener('click', editEvent);
-  $('btn-event-duplicate').addEventListener('click', duplicateEvent);
+  async function deleteEvent(ev, closeEditor = () => {}) {
+    if (!(await confirmDeleteEvent(ev))) return;
+    await api.deleteEvent(ev.id);
+    closeEditor();
+    if (ev.id !== event?.id) { await loadEvents(event?.id, keepOpen()); return; } // another one was open: it stays open
+    const { live } = store.get();
+    if (live?.kind === 'event') setLive(null);
+    event = null;
+    await loadEvents(null);
+  }
+
+  // What to keep when the list is reloaded around the event that is open: its run-sheet item and slide.
+  const keepOpen = () => ({ itemId: selectedItem()?.id ?? null, slide: slidesList.selectedIndex, quiet: true });
+
+  // Right-click (or the Menu key) on an event or template. The actions work on the one that was clicked; the event that is
+  // open stays open.
+  attachContextMenu(eventsList, {
+    select: false,
+    build: (ev) => (ev.template
+      ? [
+        { label: 'Use template', onClick: () => useTemplate(ev) },
+        { label: 'Edit…', onClick: () => editEvent(ev) },
+        { label: 'Rename', keys: 'F2', onClick: () => renameEvent(ev) },
+        'separator',
+        { label: 'Delete', onClick: () => deleteEvent(ev) },
+      ]
+      : [
+        { label: 'Edit…', onClick: () => editEvent(ev) },
+        { label: 'Rename', keys: 'F2', onClick: () => renameEvent(ev) },
+        { label: 'Duplicate', onClick: () => duplicateEvent(ev) },
+        { label: 'Save as template…', onClick: () => saveAsTemplate(ev) },
+        'separator',
+        { label: 'Print…', disabled: !ev.items, onClick: async () => openRunSheetExport({ event: ev, items: ev.id === event?.id ? items : await api.listEventItems(ev.id) }) },
+        'separator',
+        { label: 'Delete', onClick: () => deleteEvent(ev) },
+      ]),
+  });
+
+  $('btn-event-edit').addEventListener('click', () => editEvent());
   $('btn-event-export').addEventListener('click', () => event && items.length && openRunSheetExport({ event, items }));
   $('btn-template-use').addEventListener('click', () => event && useTemplate(event));
   $('btn-event-new').addEventListener('click', newEvent);
-  $('btn-item-up').addEventListener('click', () => moveItem(-1));
-  $('btn-item-down').addEventListener('click', () => moveItem(1));
-  $('btn-item-edit').addEventListener('click', editItem);
-  $('btn-item-remove').addEventListener('click', removeItem);
+  $('btn-item-edit').addEventListener('click', () => editItem());
   $('btn-timer-toggle').addEventListener('click', toggleTimer);
   $('btn-timer-reset').addEventListener('click', resetTimer);
   on('item.delete', () => (document.activeElement === runList.el ? removeItem() : false));

@@ -1,6 +1,7 @@
 import { el } from './components/form.js';
 import { createListbox } from './components/listbox.js';
 import { getJson, setJson, getPref, setPref } from './prefs.js';
+import { attachContextMenu } from './components/context-menu.js';
 
 // The passages put live from the Bible tab, newest first, kept between sessions.
 const KEY = 'bibleHistory';
@@ -34,6 +35,14 @@ export function createHistoryPanel({ versions, onPick }) {
     onActivate: onPick,
   });
   $('history-body').append(list.el);
+  attachContextMenu(list, {
+    build: (e) => [
+      { label: 'Open', onClick: () => onPick(e) },
+      'separator',
+      { label: 'Remove from history', onClick: () => { setJson(KEY, loadHistory().filter((x) => !same(x, e))); sync(); } },
+      { label: 'Clear history', onClick: () => { setJson(KEY, []); sync(); } },
+    ],
+  });
 
   function sync() {
     const entries = loadHistory();

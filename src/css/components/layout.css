@@ -181,7 +181,6 @@
 .splitter-h:focus-visible { outline: 0; background: var(--focus-ring); }
 .splitter-h::after { content: ""; position: absolute; inset: -4px 0; cursor: row-resize; }
 .add-status { font-size: 12px; }
-.item-tools { display: flex; gap: 6px; padding: 5px 8px; border-bottom: 1px solid var(--border); background: var(--panel-alt); }
 .empty-state { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px; text-align: center; color: var(--text-dim); }
 .empty-state[hidden] { display: none; }
 .row.run-item { gap: 8px; }

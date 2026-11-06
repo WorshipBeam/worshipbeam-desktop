@@ -18,6 +18,7 @@ import { updateDisplay, TRANSITIONS } from './display.js';
 import { blankLayer, fontStack, canSpace } from './render.js';
 import { showError } from './components/error-dialog.js';
 import { renameInList } from './components/inline-rename.js';
+import { attachContextMenu } from './components/context-menu.js';
 
 const SAMPLES = {
   song: {
@@ -412,7 +413,7 @@ export function createThemeView({ store, mode = 'theme' }) {
         onClose: () => { if (!answered) resolve(false); },
         actions: [
           { label: 'Cancel', onClick: (close) => answer(false, close) },
-          { label: 'Discard', danger: true, onClick: (close) => answer(true, close) },
+          { label: 'Discard', onClick: (close) => answer(true, close) },
           { label: 'Save', primary: true, onClick: (close) => { flushSave().then(() => answer(true, close)); } },
         ],
       });
@@ -583,10 +584,6 @@ export function createThemeView({ store, mode = 'theme' }) {
     const tools = el('div', 'layers-tools');
     Object.assign(slideButtons, {
       add: button('Add', () => addSlide(), { title: 'Add a slide after this one, with the same background' }),
-      duplicate: button('Duplicate', () => duplicateSlide(), { title: 'Duplicate this slide' }),
-      remove: button('Delete', () => removeSlide(), { title: 'Delete this slide' }),
-      up: button('Up', () => stepSlide(-1), { title: 'Move this slide earlier' }),
-      down: button('Down', () => stepSlide(1), { title: 'Move this slide later' }),
     });
     tools.append(...Object.values(slideButtons));
     slidesHost.append(tools);
@@ -602,6 +599,17 @@ export function createThemeView({ store, mode = 'theme' }) {
       },
       onSelect: (_, i) => { if (i !== slideAt) selectSlide(i); },
       onReorder: (from, to) => moveSlide(from, to),
+    });
+    attachContextMenu(slideList, {
+      build: (_, i) => [
+        { label: 'Add slide', disabled: deck.length >= MAX_SLIDES, onClick: addSlide },
+        { label: 'Duplicate', disabled: deck.length >= MAX_SLIDES, onClick: duplicateSlide },
+        'separator',
+        { label: 'Move up', disabled: i === 0, onClick: () => stepSlide(-1) },
+        { label: 'Move down', disabled: i === deck.length - 1, onClick: () => stepSlide(1) },
+        'separator',
+        { label: 'Delete', disabled: deck.length < 2, onClick: removeSlide },
+      ],
     });
     const box = el('div', 'slides-list');
     box.append(slideList.el);
@@ -620,10 +628,6 @@ export function createThemeView({ store, mode = 'theme' }) {
   function syncSlideTools() {
     if (!design) return;
     slideButtons.add.disabled = !draft || deck.length >= MAX_SLIDES;
-    slideButtons.duplicate.disabled = !draft || deck.length >= MAX_SLIDES;
-    slideButtons.remove.disabled = deck.length < 2;
-    slideButtons.up.disabled = slideAt <= 0;
-    slideButtons.down.disabled = slideAt >= deck.length - 1;
   }
 
   // Shows another slide of the design on the canvas.
@@ -701,10 +705,6 @@ export function createThemeView({ store, mode = 'theme' }) {
   const toolButtons = {
     group: button('Group', () => groupLayer(selected), { title: 'Put the selected layers in one new group' }),
     ungroup: button('Ungroup', () => ungroupLayer(selected), { title: 'Dissolve the group, or take the selected layer out of it' }),
-    duplicate: button('Duplicate', () => duplicateLayer(selected), { title: 'Duplicate (Cmd/Ctrl+D)' }),
-    remove: button('Delete', () => removeLayer(selected), { title: 'Delete (Delete key)' }),
-    up: button('Up', () => stepLayer(selected, -1), { title: 'Move up the list (Alt+Up)' }),
-    down: button('Down', () => stepLayer(selected, 1), { title: 'Move down the list (Alt+Down)' }),
   };
   layerTools.append(...Object.values(toolButtons));
   layersHost.append(layerTools);
@@ -865,6 +865,38 @@ export function createThemeView({ store, mode = 'theme' }) {
       ev.preventDefault();
       pasteLayers();
     }
+  });
+
+  // Right-click (or the Menu key) on a layer: the same actions as the buttons and shortcuts, for every selected layer.
+  function setLayerFlag(id, key, value) {
+    for (const x of targetsOf(id)) layerOf(x)[key] = value;
+    changed();
+    renderPanel();
+  }
+  attachContextMenu(layerList, {
+    keep: (e) => picks.size > 1 && picks.has(e.id),
+    build(e) {
+      if (!draft) return null;
+      const id = e.id;
+      const l = layerOf(id);
+      const one = picks.size < 2;
+      return [
+        { label: 'Copy', keys: 'Mod+C', onClick: () => copyLayers(id) },
+        { label: 'Paste', keys: 'Mod+V', disabled: !layerClipboard.length, onClick: () => pasteLayers() },
+        { label: 'Duplicate', keys: 'Mod+D', onClick: () => duplicateLayer(id) },
+        'separator',
+        { label: l.visible ? 'Hide' : 'Show', onClick: () => setLayerFlag(id, 'visible', !l.visible) },
+        { label: l.locked ? 'Unlock' : 'Lock', onClick: () => setLayerFlag(id, 'locked', !l.locked) },
+        'separator',
+        { label: 'Group', disabled: toolButtons.group.disabled, onClick: () => groupLayer(id) },
+        { label: 'Ungroup', disabled: toolButtons.ungroup.disabled, onClick: () => ungroupLayer(id) },
+        'separator',
+        { label: 'Move up', keys: 'Alt+Up', disabled: !one, onClick: () => stepLayer(id, -1) },
+        { label: 'Move down', keys: 'Alt+Down', disabled: !one, onClick: () => stepLayer(id, 1) },
+        'separator',
+        { label: 'Delete', keys: 'Delete', onClick: () => removeLayer(id) },
+      ];
+    },
   });
 
   // Dragging a row moves it (and every other selected layer) to where it is dropped: between layers, into a group
@@ -1676,20 +1708,11 @@ export function createThemeView({ store, mode = 'theme' }) {
     const picked = [...picks].map(find).filter(Boolean);
     toolButtons.group.disabled = !picked.some((p) => !p.parent && p.layer.kind !== 'group');
     toolButtons.ungroup.disabled = !picked.some((p) => p.parent || p.layer.kind === 'group');
-    toolButtons.duplicate.disabled = !l;
-    toolButtons.remove.disabled = !l;
-    toolButtons.up.disabled = !l || picks.size > 1;
-    toolButtons.down.disabled = !l || picks.size > 1;
     add.el.disabled = !draft;
     syncSlideTools();
     $('btn-undo').disabled = hIndex <= 0;
     $('btn-redo').disabled = hIndex >= history.length - 1;
-    const several = themePicks.size > 1;
-    $('btn-theme-delete').disabled = !currentId;
-    $('btn-theme-delete').textContent = several ? `Delete ${themePicks.size}` : 'Delete';
-    if (!design) $('btn-theme-default').disabled = !currentId || several || currentId === defaultId();
-    $('btn-theme-export').disabled = !currentId || several;
-    $('btn-theme-duplicate').disabled = !currentId || several;
+    $('btn-theme-duplicate').disabled = !currentId || themePicks.size > 1;
   }
 
   const add = createSelect({ label: 'Add a layer', placeholder: 'Add layer', onChange: (value) => { add.setValue(''); addLayer(value); } });
@@ -1783,6 +1806,31 @@ export function createThemeView({ store, mode = 'theme' }) {
       ev.preventDefault();
       renameCurrent();
     }
+  });
+
+  function setDefaultTheme() {
+    updateDisplay(store, { themeId: currentId });
+    renderThemes();
+    syncTools();
+  }
+
+  // Right-click (or the Menu key) on a theme or design. The actions work on the one being edited, so they only run while
+  // the row that was clicked is still that one. With several selected, only Delete applies.
+  attachContextMenu(themeList, {
+    keep: (t) => themePicks.size > 1 && themePicks.has(t.id),
+    build(t) {
+      const several = themePicks.size > 1;
+      const act = (fn) => () => { if (several || t.id === currentId) fn(); };
+      return [
+        { label: 'Rename', keys: 'F2', disabled: several, onClick: act(renameCurrent) },
+        { label: 'Duplicate', disabled: several, onClick: act(duplicateTheme) },
+        ...(design ? [] : [{ label: 'Use as default', disabled: several || t.id === defaultId(), onClick: act(setDefaultTheme) }]),
+        'separator',
+        { label: 'Export…', disabled: several, onClick: act(exportTheme) },
+        'separator',
+        { label: several ? `Delete ${themePicks.size} ${listNoun}s` : 'Delete', onClick: act(removeTheme) },
+      ];
+    },
   });
 
   async function removeTheme() {
@@ -1887,8 +1935,6 @@ export function createThemeView({ store, mode = 'theme' }) {
     flushSave();
   });
   $('btn-theme-duplicate').addEventListener('click', duplicateTheme);
-  $('btn-theme-delete').addEventListener('click', removeTheme);
-  $('btn-theme-export').addEventListener('click', exportTheme);
   $('btn-theme-import').addEventListener('click', importTheme);
   if (design) {
     $('btn-theme-new').addEventListener('click', async () => {
@@ -1904,11 +1950,6 @@ export function createThemeView({ store, mode = 'theme' }) {
       }
     });
   } else {
-    $('btn-theme-default').addEventListener('click', () => {
-      updateDisplay(store, { themeId: currentId });
-      renderThemes();
-      syncTools();
-    });
     const sampleSel = createSelect({ label: 'Preview content', onChange: (v) => { sample = v; drawPreview(); } });
     sampleSel.setOptions(Object.entries(SAMPLES).map(([value, s]) => ({ value, label: s.label })));
     sampleSel.setValue(sample);

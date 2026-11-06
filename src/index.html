@@ -40,7 +40,7 @@
   </header>
   <main id="events-panes" class="panes">
     <section id="pane-events" class="pane" aria-label="Events and run sheet">
-      <div class="pane-head"><span class="title">Events</span><span class="pane-actions"><span id="events-count" class="hint"></span><button id="btn-event-new" class="btn small" title="New event (Cmd/Ctrl+Shift+N)">New</button><button id="btn-event-duplicate" class="btn small" disabled title="Copy this event and its run sheet">Duplicate</button></span></div>
+      <div class="pane-head"><span class="title">Events</span><span class="pane-actions"><span id="events-count" class="hint"></span><button id="btn-event-new" class="btn small" title="New event (Cmd/Ctrl+Shift+N)">New</button></span></div>
       <div id="events-tabs-slot" class="media-tabs-row"></div>
       <div id="events-list-body" class="pane-body events-top">
         <div id="events-empty" class="empty-state" hidden>No events yet. Create one to plan your service.</div>
@@ -49,11 +49,6 @@
       <div class="pane-head">
         <span id="runsheet-title" class="title">Run sheet</span>
         <span class="pane-actions"><button id="btn-template-use" class="btn small primary" title="Start a new event from this template" hidden>Use template</button><button id="btn-event-export" class="btn small" title="Print the run sheet or save it as a PDF or text file" disabled>Print</button><button id="btn-event-edit" class="btn small" disabled>Edit event</button><span id="add-item-slot"></span></span>
-      </div>
-      <div class="item-tools">
-        <button id="btn-item-up" class="btn small" disabled title="Move up (Alt+Up)">Up</button>
-        <button id="btn-item-down" class="btn small" disabled title="Move down (Alt+Down)">Down</button>
-        <button id="btn-item-remove" class="btn small" disabled title="Remove from run sheet (Delete)">Remove</button>
       </div>
       <div id="runsheet-body" class="pane-body">
         <div id="runsheet-empty" class="empty-state" hidden><span id="runsheet-empty-text"></span></div>
@@ -145,7 +140,7 @@
     </section>
     <div id="split-m1" class="splitter" aria-label="Resize media list"></div>
     <section class="pane" aria-label="Preview">
-      <div class="pane-head"><span id="media-title" class="title">Preview</span><span class="pane-actions"><button id="btn-media-rename" class="btn small" disabled>Rename</button><button id="btn-media-delete" class="btn small" disabled>Delete</button></span></div>
+      <div class="pane-head"><span id="media-title" class="title">Preview</span><span class="pane-actions"></span></div>
       <div id="media-preview" class="media-preview"></div>
     </section>
   </main>
@@ -166,11 +161,10 @@
   </main>
   <main id="themes-panes" class="themes-panes" hidden>
     <section class="pane" aria-label="Themes">
-      <div class="pane-head"><span class="title">Themes</span><span class="pane-actions"><button id="btn-theme-default" class="btn small" disabled title="Songs, Bible and anything without its own theme use this one">Use as default</button><button id="btn-theme-duplicate" class="btn small" disabled>Duplicate</button><button id="btn-theme-delete" class="btn small" disabled>Delete</button></span></div>
+      <div class="pane-head"><span class="title">Themes</span><span class="pane-actions"><button id="btn-theme-duplicate" class="btn small" disabled title="Make a copy of this theme to change">Duplicate</button></span></div>
       <div id="themes-list-body" class="pane-body theme-list-body"></div>
       <div class="canvas-tools theme-files">
         <button id="btn-theme-import" class="btn small" title="Add a theme from a .wbtheme file">Import…</button>
-        <button id="btn-theme-export" class="btn small" disabled title="Save this theme and its pictures as a .wbtheme file">Export…</button>
       </div>
       <div id="split-th-list" class="splitter-h" aria-label="Resize theme list"></div>
       <div id="layers-host" class="layers-host"></div>
@@ -202,11 +196,10 @@
   </main>
   <main id="designs-panes" class="themes-panes" hidden>
     <section class="pane" aria-label="Designs">
-      <div class="pane-head"><span class="title">Designs</span><span class="pane-actions"><button id="dz-btn-theme-new" class="btn small" title="Make a new design">New</button><button id="dz-btn-theme-duplicate" class="btn small" disabled>Duplicate</button><button id="dz-btn-theme-delete" class="btn small" disabled>Delete</button></span></div>
+      <div class="pane-head"><span class="title">Designs</span><span class="pane-actions"><button id="dz-btn-theme-new" class="btn small" title="Make a new design">New</button><button id="dz-btn-theme-duplicate" class="btn small" disabled title="Make a copy of this design to change">Duplicate</button></span></div>
       <div id="dz-themes-list-body" class="pane-body theme-list-body"></div>
       <div class="canvas-tools theme-files">
         <button id="dz-btn-theme-import" class="btn small" title="Add a design from a .wbslide file">Import…</button>
-        <button id="dz-btn-theme-export" class="btn small" disabled title="Save this design and its pictures as a .wbslide file">Export…</button>
       </div>
       <div id="dz-split-list" class="splitter-h" aria-label="Resize design list"></div>
       <div id="dz-slides-host" class="slides-host" hidden></div>

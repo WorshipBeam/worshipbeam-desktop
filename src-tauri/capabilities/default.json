@@ -7,6 +7,9 @@
   ],
   "permissions": [
     "core:event:default",
+    "core:menu:allow-new",
+    "core:menu:allow-popup",
+    "core:resources:allow-close",
     "dialog:allow-open",
     "dialog:allow-save",
     "allow-add-event-item",

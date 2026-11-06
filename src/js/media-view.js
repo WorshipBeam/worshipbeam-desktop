@@ -12,6 +12,7 @@ import { updateDisplay } from './display.js';
 import { createAudioPlayer } from './media-player.js';
 import { renderMediaRow, renderMediaCell, importIntoLibrary, chooseAndImport } from './media-row.js';
 import { showError } from './components/error-dialog.js';
+import { attachContextMenu } from './components/context-menu.js';
 
 const TABS = [{ id: 'all', label: 'All' }, { id: 'image', label: 'Images' }, { id: 'video', label: 'Videos' }, { id: 'audio', label: 'Audio' }];
 const EMPTY = {
@@ -62,7 +63,6 @@ export function createMediaView({ store }) {
   function markPicks() {
     const widget = active();
     widget.items.forEach((m, n) => widget.markRow(n, 'multi', picks.size > 1 && picks.has(m.id)));
-    syncButtons();
   }
 
   // Shift+click selects a range, Ctrl/Cmd+click adds or removes one. The preview keeps showing the main selection.
@@ -85,13 +85,6 @@ export function createMediaView({ store }) {
       }
       markPicks();
     }, true);
-  }
-
-  function syncButtons() {
-    const several = picks.size > 1;
-    $('btn-media-rename').disabled = several || !current();
-    $('btn-media-delete').disabled = !current();
-    $('btn-media-delete').textContent = several ? `Delete ${picks.size}` : 'Delete';
   }
 
   // ----- tabs and the list / grid switch -----
@@ -141,9 +134,6 @@ export function createMediaView({ store }) {
   function showPreview(m) {
     releasePreview();
     $('media-title').textContent = m ? m.name : 'Preview';
-    $('btn-media-rename').disabled = !m;
-    $('btn-media-delete').disabled = !m;
-    $('btn-media-delete').textContent = 'Delete';
     // The preview is only built while the Media tab is on screen. A looping video in a hidden tab would keep
     // decoding (CPU, graphics and file reads) for as long as the app runs.
     if (!m || $('media-panes').hidden) return;
@@ -290,8 +280,21 @@ export function createMediaView({ store }) {
   // Files dropped on the window land here while the Media tab is showing.
   pushDropHandler((paths) => (store.get().tab === 'media' ? (importPaths(paths), true) : false));
   $('media-list-body').classList.add('drop-zone');
-  $('btn-media-rename').addEventListener('click', rename);
-  $('btn-media-delete').addEventListener('click', remove);
+  // Right-click (or the Menu key) on a picture, video or sound. With several selected, only Delete applies.
+  for (const widget of [list, grid]) {
+    attachContextMenu(widget, {
+      keep: (m) => picks.size > 1 && picks.has(m.id),
+      build(m) {
+        const several = picks.size > 1;
+        const act = (fn) => () => { if (several || selectedId === m.id) fn(); };
+        return [
+          { label: 'Rename…', disabled: several, onClick: act(rename) },
+          'separator',
+          { label: several ? `Delete ${picks.size} items…` : 'Delete…', onClick: act(remove) },
+        ];
+      },
+    });
+  }
   on('item.delete', (e) => (e.key === 'Delete' && (document.activeElement === list.el || document.activeElement === grid.el) ? remove() : false));
   store.subscribe((_, changed) => {
     if (changed.includes('mediaList')) render();

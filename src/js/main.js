@@ -38,6 +38,7 @@ import { createHistoryPanel } from './bible-history.js';
 import { startUpdates, announceUpdates, announceLibraryUpdate } from './updates.js';
 import { loadDisplay, createDisplayPanel, applyChordStyle } from './display.js';
 import { getPref, setPref, getJson, setJson } from './prefs.js';
+import { attachContextMenu, openContextMenu } from './components/context-menu.js';
 
 initTheme();
 initDesktopFeel();
@@ -88,6 +89,16 @@ const songs = createListbox({
   onActivate: () => focusSlides(),
 });
 $('songs-body').append(songs.el);
+// Right-click (or the Menu key) on a song. The actions work on the song that was clicked; the song that is open stays open.
+attachContextMenu(songs, {
+  select: false,
+  build: (s) => [
+    { label: 'Edit…', onClick: () => editSongById(s.id, () => {}) },
+    { label: 'Add to event…', onClick: () => addSongToEvent(s) },
+    'separator',
+    { label: 'Delete…', onClick: () => confirmDeleteSong(s) },
+  ],
+});
 
 // ---------- Slides ----------
 watchSlideView(store);
@@ -564,6 +575,23 @@ for (const [id, name] of [['btn-black', 'monitor-off'], ['btn-blank', 'type-off'
 $('btn-black').addEventListener('click', toggleBlack);
 $('btn-blank').addEventListener('click', toggleBlank);
 $('btn-clear').addEventListener('click', clearOutput);
+// Right-click on a live preview: the same three controls as the toolbar buttons.
+for (const monitor of document.querySelectorAll('.live-monitor')) {
+  monitor.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    const { black, blank } = store.get();
+    openContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        { label: black ? 'Show the screen' : 'Black screen', keys: 'Mod+B', onClick: toggleBlack },
+        { label: blank ? 'Show the text' : 'Hide the text', keys: 'Mod+Shift+B', onClick: toggleBlank },
+        'separator',
+        { label: 'Clear everything', keys: 'Mod+Backspace', onClick: clearOutput },
+      ],
+    });
+  });
+}
 $('btn-output').addEventListener('click', () => screens.toggle());
 $('btn-settings').addEventListener('click', () => showSettings({ store, versions }));
 // The window is closing: let the theme editor save an edit made in the last moment, then the app quits.
@@ -627,8 +655,7 @@ function announce(text) {
   if (text) setTimeout(() => announce(''), 4000);
 }
 
-function addSongToEvent() {
-  const { song } = store.get();
+function addSongToEvent(song = store.get().song) {
   if (!song) return;
   openEventChooser({
     store,
@@ -686,7 +713,7 @@ on('event.add', () => {
   if (tab === 'bible') return addPassageToEvent();
   return false;
 });
-$('btn-add-song-event').addEventListener('click', addSongToEvent);
+$('btn-add-song-event').addEventListener('click', () => addSongToEvent());
 $('btn-add-verse-event').addEventListener('click', addPassageToEvent);
 
 // File > New Event (native menu)
