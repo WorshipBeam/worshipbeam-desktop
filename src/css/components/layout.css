@@ -426,3 +426,8 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .listbox:focus .row.slide-card[aria-selected="true"] .card-label .num { color: inherit; }
 .listbox:focus .row.slide-card[aria-selected="true"] .card-label .key { color: inherit; border-color: rgba(255, 255, 255, 0.4); }
 .shape-size { width: 58px; text-align: right; }
+
+/* The dots that show a row can be dragged to a new place: faint at rest, clearer on the hovered and selected row. */
+.row-grip { flex: none; display: inline-flex; align-items: center; margin-left: -4px; color: var(--text-dim); opacity: 0.3; cursor: grab; }
+.row:hover .row-grip, .row[aria-selected="true"] .row-grip { opacity: 0.8; }
+.row.dragging .row-grip { cursor: grabbing; }

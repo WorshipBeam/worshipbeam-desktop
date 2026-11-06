@@ -3,7 +3,7 @@ import { on } from './shortcuts.js';
 import { createListbox } from './components/listbox.js';
 import { createSelect } from './components/select.js';
 import { el } from './components/form.js';
-import { icon } from './icons.js';
+import { icon, grip } from './icons.js';
 import { getPref, setPref } from './prefs.js';
 import { showError } from './components/error-dialog.js';
 import { openBackgroundPicker } from './background-picker.js';
@@ -68,6 +68,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       const [text, kind] = KIND_TAG[it.kind];
       row.classList.add('run-item');
       row.classList.toggle('missing', it.missing);
+      row.append(grip());
       row.append(el('span', `tag tag-${kind}`, text));
       const title = el('span', 'grow', it.title);
       if (it.lang) title.lang = it.lang;

@@ -6,7 +6,7 @@ import { colorControl, BG_PRESETS, FG_PRESETS } from './components/color-control
 import { createCanvasEditor } from './components/canvas-editor.js';
 import { openModal } from './components/modal.js';
 import { el, input, textarea, confirmDialog } from './components/form.js';
-import { icon } from './icons.js';
+import { icon, grip } from './icons.js';
 import { createFontSelect } from './components/font-select.js';
 import { createMonitor } from './monitor.js';
 import { resolveBackground } from './background.js';
@@ -594,7 +594,7 @@ export function createThemeView({ store, mode = 'theme' }) {
       renderRow(r, s, i) {
         const text = firstTextOf(s);
         const line = el('span', 'slide-row');
-        line.append(el('span', 'slide-num', String(i + 1)), el('span', `slide-text${text ? '' : ' dim'}`, text || '(no text)'));
+        line.append(grip(), el('span', 'slide-num', String(i + 1)), el('span', `slide-text${text ? '' : ' dim'}`, text || '(no text)'));
         r.append(line);
       },
       onSelect: (_, i) => { if (i !== slideAt) selectSlide(i); },
@@ -736,7 +736,7 @@ export function createThemeView({ store, mode = 'theme' }) {
       eye.append(icon(l.visible ? 'eye' : 'eye-off', 14));
       wrap.append(icon(iconOf(l), 14), label, lock, eye);
       wrap.classList.toggle('off', !l.visible);
-      r.append(wrap);
+      r.append(grip(), wrap);
     },
     onSelect: (e) => setSelected(e.id, false),
   });

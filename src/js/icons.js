@@ -37,6 +37,7 @@ const SHAPES = {
   folder: [['path', { d: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' }]],
   clock: [['circle', { cx: 12, cy: 12, r: 9 }], ['path', { d: 'M12 7v5l3 2' }]],
   timer: [['circle', { cx: 12, cy: 13, r: 8 }], ['path', { d: 'M12 9v4l2 2' }], ['path', { d: 'M9 2h6' }]],
+  'grip-vertical': [[ 'circle', { cx: 9, cy: 12, r: 1 }], ['circle', { cx: 9, cy: 5, r: 1 }], ['circle', { cx: 9, cy: 19, r: 1 }], ['circle', { cx: 15, cy: 12, r: 1 }], ['circle', { cx: 15, cy: 5, r: 1 }], ['circle', { cx: 15, cy: 19, r: 1 }]],
   'move-horizontal': [['path', { d: 'm18 8 4 4-4 4' }], ['path', { d: 'M2 12h20' }], ['path', { d: 'm6 8-4 4 4 4' }]],
   'skip-forward': [['path', { d: 'm5 4 10 8-10 8z' }], ['path', { d: 'M19 5v14' }]],
   book: [['path', { d: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20' }], ['path', { d: 'M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z' }]],
@@ -51,6 +52,14 @@ const SHAPES = {
 };
 
 const NS = 'http://www.w3.org/2000/svg';
+
+// The dots at the left of a row that can be dragged to a new place. The whole row drags; the dots only say so.
+export function grip() {
+  const g = document.createElement('span');
+  g.className = 'row-grip';
+  g.append(icon('grip-vertical', 12));
+  return g;
+}
 
 export function icon(name, size = 16) {
   const svg = document.createElementNS(NS, 'svg');
