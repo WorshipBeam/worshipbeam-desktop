@@ -1,5 +1,5 @@
 import { createStage } from './render.js';
-import { previewAnimationOn } from './prefs.js';
+import { livePreviewOn } from './prefs.js';
 
 const VIRTUAL_WIDTH = 1920;
 
@@ -8,16 +8,17 @@ const VIRTUAL_WIDTH = 1920;
 // options.playsVideoItems(): true while this preview should play a video item itself (when there is no output).
 // options.onVideo(state): reports that video's state, like an output window does.
 // options.scroll: true to let scrolling text move (only the theme editor's preview does; other previews show it at rest).
+// options.camera: true to open a camera or capture card (the live preview setting does).
 // options.video: true to play a background video (only the theme editor's preview does; other previews show its still frame).
 //   The video waits while the preview is out of sight (another tab, or the window is hidden).
-export function createMonitor(box, { playsVideoItems = () => false, onVideo = null, scroll = false, video = false } = {}) {
+export function createMonitor(box, { playsVideoItems = () => false, onVideo = null, scroll = false, video = false, camera = false } = {}) {
   const stageEl = document.createElement('div');
   stageEl.className = 'stage';
   const content = document.createElement('div');
   content.className = 'content';
   stageEl.append(content);
   box.append(stageEl);
-  const stage = createStage(stageEl, content, box, { video, playItems: playsVideoItems, onVideo, scroll });
+  const stage = createStage(stageEl, content, box, { video, camera, preview: true, playItems: playsVideoItems, onVideo, scroll });
   let aspect = 16 / 9;
 
   let laidOut = 0; // the width the stage was last laid out for
@@ -37,9 +38,9 @@ export function createMonitor(box, { playsVideoItems = () => false, onVideo = nu
   sight?.observe(box);
 
   return {
-    render: (state, { animate = previewAnimationOn() } = {}) => stage.render(state, { animate }),
+    render: (state, { animate = livePreviewOn() } = {}) => stage.render(state, { animate }),
     layout,
-    destroy() { resize.disconnect(); sight?.disconnect(); stageEl.remove(); },
+    destroy() { resize.disconnect(); sight?.disconnect(); stage.dispose(); stageEl.remove(); },
     control: (cmd) => stage.control(cmd),
     fittedSize: (id) => stage.fittedSize(id),
     visible: () => box.offsetParent !== null, // only the preview that is on screen is drawn

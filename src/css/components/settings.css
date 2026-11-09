@@ -61,8 +61,10 @@
 .input.hex { width: 76px; height: 22px; font-family: var(--font-ui); }
 
 /* Settings dialog: sections as tabs, with a page height that does not jump between them. */
-.settings-tabs { padding: 2px 0 8px; border-bottom: 1px solid var(--border); }
-.settings-page { min-height: 300px; padding-bottom: 8px; }
+/* The tabs are fixed at the top of the dialog; only the page under them scrolls. */
+.modal-body.settings-body { display: flex; flex-direction: column; overflow: hidden; }
+.settings-tabs { flex: none; padding: 2px 0 8px; border-bottom: 1px solid var(--border); }
+.settings-page { flex: 1 1 auto; min-height: 300px; padding-bottom: 8px; overflow: auto; }
 .settings-page .setting-row { grid-template-columns: 140px minmax(0, 1fr); }
 .settings-page .select-btn { max-width: 260px; }
 /* Roomier than the property panels: a section title stands out from its labels, and the footnote under a

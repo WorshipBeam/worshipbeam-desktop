@@ -37,7 +37,7 @@ import { setLanguageStyles } from './render.js';
 import { createHistoryPanel } from './bible-history.js';
 import { startUpdates, announceUpdates, announceLibraryUpdate } from './updates.js';
 import { loadDisplay, createDisplayPanel, applyChordStyle, applyCardSize } from './display.js';
-import { getPref, setPref, getJson, setJson } from './prefs.js';
+import { getPref, setPref, getJson, setJson, livePreviewOn } from './prefs.js';
 import { attachContextMenu, openContextMenu } from './components/context-menu.js';
 
 initTheme();
@@ -426,10 +426,23 @@ store.subscribe((s, changed) => {
 });
 
 // With no output open, a video item plays in the Live preview that is on screen; its buttons control that.
-const monitors = [...document.querySelectorAll('.live-monitor')].map((box, i) => createMonitor(box, {
-  playsVideoItems: () => !store.get().outputOpen && box.offsetParent !== null,
-  onVideo: (state) => reportVideo(`preview-${i}`, state),
-}));
+const makeMonitors = () => [...document.querySelectorAll('.live-monitor')].map((box, i) => {
+  const live = livePreviewOn();
+  const m = createMonitor(box, {
+    playsVideoItems: () => !store.get().outputOpen && box.offsetParent !== null,
+    onVideo: (state) => reportVideo(`preview-${i}`, state),
+    video: live, camera: live, scroll: live,
+  });
+  m.setAspect(store.get().outputAspect || 16 / 9);
+  return m;
+});
+let monitors = makeMonitors();
+// The Live preview setting changed: the screens are made again with or without moving content.
+window.addEventListener('live-preview-changed', () => {
+  for (const m of monitors) m.destroy();
+  monitors = makeMonitors();
+  renderLiveMonitor(store.get());
+});
 setVideoCommander((cmd) => { screens.sendVideo(cmd); for (const m of monitors) m.control(cmd); });
 
 function renderLiveMonitor(s) {

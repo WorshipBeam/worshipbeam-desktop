@@ -13,7 +13,7 @@ import { createFontSelect } from './components/font-select.js';
 import { languageName } from './components/form.js';
 import { SCRIPT_OF, sampleText } from './fonts.js';
 import { openLanguagePicker } from './components/language-select.js';
-import { getJson, setJson, previewAnimationOn, setPref } from './prefs.js';
+import { getJson, setJson, livePreviewOn, setPref } from './prefs.js';
 import * as api from './api.js';
 import { autoCheckOn, setAutoCheck, checkForUpdates, installUpdate } from './updates.js';
 import { renderLines, setLanguageStyles } from './render.js';
@@ -183,9 +183,9 @@ function pageGeneral(store) {
 }
 
 function pageOutput(store) {
-  const preview = createSelect({ label: 'Preview animation', onChange: (v) => setPref('previewAnimation', v === 'on' ? '1' : '0') });
-  preview.setOptions([{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]);
-  preview.setValue(previewAnimationOn() ? 'on' : 'off');
+  const live = createSelect({ label: 'Live preview', onChange: (v) => { setPref('livePreview', v === 'on' ? '1' : '0'); window.dispatchEvent(new Event('live-preview-changed')); } });
+  live.setOptions([{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]);
+  live.setValue(livePreviewOn() ? 'on' : 'off');
   const chordPick = (label, options, key) => {
     const sel = createSelect({ label, onChange: (v) => updateDisplay(store, { [key]: v }) });
     sel.setOptions(options.map(([value, text]) => ({ value, label: text })));
@@ -195,8 +195,8 @@ function pageOutput(store) {
   return [
     el('div', 'form-section', 'Slides'),
     el('div', 'hint', 'Slide transition, speed and next-slide lines are set per theme, in the Themes tab.'),
-    settingRow('Preview animation', preview.el),
-    el('div', 'hint', 'Plays the slide transition in the small screen preview of the control window. Turn it off on a slow computer. The output screens are not affected.'),
+    settingRow('Live preview', live.el),
+    el('div', 'hint', 'On: the preview shows what the projector shows, including video and live feeds. Off: a still preview that uses less CPU and memory.'),
     el('div', 'form-section', 'Chords'),
     el('div', 'hint', 'How the chords look above the lyrics in the control window, on the remote and on a screen set to show chords. The projector never shows them.'),
     chordPick('Size', CHORD_SIZES, 'chordSize'),
@@ -391,6 +391,7 @@ export function showSettings({ store, versions, page: first = 'general' }) {
       });
       tabs.el.classList.add('settings-tabs');
       show(first);
+      body.classList.add('settings-body');
       body.append(tabs.el, page);
     },
     actions: [{ label: 'Close', primary: true, onClick: (close) => close() }],

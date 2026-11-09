@@ -18,8 +18,14 @@ export function setPref(key, value) {
   }
 }
 
-// The slide transition in the control window's Live pane: on unless switched off in Settings.
-export const previewAnimationOn = () => getPref('previewAnimation') !== '0';
+
+// Live preview (Settings > Output). On: the control window's small screen shows what the projector shows (transitions,
+// background video, scrolling text, a camera feed). Off: a plain still preview, which costs the least. Whoever had
+// switched the old Preview animation off keeps a still preview.
+export const livePreviewOn = () => {
+  const v = getPref('livePreview');
+  return v == null ? getPref('previewAnimation') !== '0' : v === '1';
+};
 
 export function removePref(key) {
   try { localStorage.removeItem(key); } catch {}

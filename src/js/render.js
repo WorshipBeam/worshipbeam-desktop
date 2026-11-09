@@ -320,9 +320,10 @@ const ticks = (w) => w.type === 'clock' || w.mode === 'until' || w.running;
 //   backdrop: element behind the stage (shows pure black for "black screen")
 // state: { columns: [{ lines, ref }], black, display }
 // options.video: false for small previews, which show a video's still frame instead of playing it.
+// options.preview: a small copy in the control window. It plays a video item only when playItems() says so (with no output open), so the sound is not doubled.
 // options.scroll: false for previews, which show scrolling text at rest instead of moving.
 // options.playItems(): lets such a preview play a video item (not a looping background) while it returns true.
-export function createStage(stage, content, backdrop, { video = true, camera = false, onVideo = null, playItems = () => false, scroll = true } = {}) {
+export function createStage(stage, content, backdrop, { video = true, camera = false, preview = false, onVideo = null, playItems = () => false, scroll = true } = {}) {
   let current = null;
   let lastSignature = '';
   let lastShown = false; // whether the last draw had text on the screen (to know when something is leaving)
@@ -416,7 +417,8 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
   }
 
   function setBackground(bg, display) {
-    if (bg.kind === 'video' && !video && !(bg.once && playItems())) bg = { ...bg, kind: 'image', url: bg.poster };
+    const plays = bg.once ? !preview || playItems() : video; // a video item plays on the output; a preview plays it only when it stands in for the output
+    if (bg.kind === 'video' && !plays) bg = { ...bg, kind: 'image', url: bg.poster };
     // Neither the text color nor the playback options change the layer, so they must not trigger a fade or restart the video.
     const { text: _text, loop: _loop, autoplay: _autoplay, own: _own, ...look } = bg;
     const key = JSON.stringify(look);
@@ -1212,6 +1214,8 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
         v.muted = !!cmd.muted;
       }
     },
+    // Lets go of the videos and cameras, for a stage that is about to be thrown away.
+    dispose() { [...bgHost.children].forEach(release); },
     // Pauses (true) or resumes (false) the background videos, for a stage whose window or tab is out of sight.
     hold(on) {
       held = on;
