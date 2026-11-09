@@ -889,9 +889,11 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     const stay = selectedItem()?.id ?? it.id;
     openSongPicker({
       onPick: async (song) => {
+        const { live } = store.get();
+        const wasLive = live?.kind === 'event' && live.key.startsWith(`${it.id}:`);
         await api.updateEventItem(it.id, { kind: 'song', song_id: song.id });
-        await loadEvents(event.id);
         await loadItems(stay, stay === it.id ? 0 : slidesList.selectedIndex);
+        if (wasLive && stay === it.id) (slides.length ? goLive(0) : setLive(null)); // the output follows the new song
       },
     });
   }
