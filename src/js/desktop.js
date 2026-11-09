@@ -24,6 +24,7 @@ export function getThemePref() {
   return v === 'light' || v === 'dark' ? v : 'system';
 }
 
+// theme-boot.js repeats this choice, as a plain script that runs before the first paint; keep the two in step.
 function applyTheme() {
   const pref = getThemePref();
   document.documentElement.dataset.theme = pref === 'system' ? (systemDark.matches ? 'dark' : 'light') : pref;
