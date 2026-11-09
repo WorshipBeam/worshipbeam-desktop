@@ -17,6 +17,7 @@ export const DEFAULT_DISPLAY = {
   hideNumbers: 'show',   // 'show' | 'hide': the number in front of a song line, such as "1."
   hideRepeats: 'show',   // 'show' | 'hide': repeat marks at the end of a song line, such as (2) or x2
   slideView: 'list',     // 'list' | 'grid': the slides of a song or item, as rows or as a grid of previews
+  cardSize: 180,         // 120-360: the width of a slide card in the grid view, in px
   blankBeforeSong: 'no', // 'no' | 'yes': Events tab, a blank slide (the background only) before each song's first slide
   translit: 'off',     // 'off' | 'both' | 'only': for songs
   translitBible: 'off', // the same, for Bible verses
@@ -32,6 +33,14 @@ export { CHORD_SIZES, CHORD_COLORS, CHORD_WEIGHTS };
 
 // The chord style as three CSS variables, so the lyric rows only use var(--chord-...).
 export const applyChordStyle = (display, root = document.documentElement) => applyChordVars(root, display);
+
+// The grid's card width as a CSS variable, so the grid only uses var(--card-min).
+export const CARD_SIZE = { min: 120, max: 360 };
+export const applyCardSize = (display, root = document.documentElement) => {
+  const n = Number(display.cardSize);
+  const size = Math.min(CARD_SIZE.max, Math.max(CARD_SIZE.min, Number.isFinite(n) ? n : DEFAULT_DISPLAY.cardSize));
+  root.style.setProperty('--card-min', `${size}px`);
+};
 
 export function loadDisplay() {
   const saved = getJson('display', {});

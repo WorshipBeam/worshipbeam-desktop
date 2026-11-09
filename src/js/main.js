@@ -36,7 +36,7 @@ import { renderSlideCard, cardable, slidesAsGrid, onSlideView, watchSlideView, r
 import { setLanguageStyles } from './render.js';
 import { createHistoryPanel } from './bible-history.js';
 import { startUpdates, announceUpdates, announceLibraryUpdate } from './updates.js';
-import { loadDisplay, createDisplayPanel, applyChordStyle } from './display.js';
+import { loadDisplay, createDisplayPanel, applyChordStyle, applyCardSize } from './display.js';
 import { getPref, setPref, getJson, setJson } from './prefs.js';
 import { attachContextMenu, openContextMenu } from './components/context-menu.js';
 
@@ -359,6 +359,7 @@ let shownTranslit = store.get().display.translit;
 let shownFonts = JSON.stringify(store.get().display.langFonts);
 setLanguageStyles(store.get().display.langFonts);
 applyChordStyle(store.get().display);
+applyCardSize(store.get().display);
 function rerenderSlides() {
   const { song, display } = store.get();
   shownTranslit = display.translit;
@@ -387,6 +388,7 @@ store.subscribe((s, changed) => {
   if (changed.includes('display')) {
     setLanguageStyles(s.display.langFonts);
     applyChordStyle(s.display);
+    applyCardSize(s.display);
     pushOutput();
     renderLiveMonitor(s);
     const fonts = JSON.stringify(s.display.langFonts);

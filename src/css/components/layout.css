@@ -418,7 +418,7 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 
 /* Slides as a grid of previews (Songs and Events tabs). A card that is not a text slide (a picture, video or audio) keeps its row. */
 /* Cards keep a steady size and a wider pane gets more of them, so the labels never drift away from their previews. */
-.listbox.as-grid .listbox-inner { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 240px)); justify-content: start; align-content: start; gap: 10px; padding: 10px; }
+.listbox.as-grid .listbox-inner { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 180px), calc(var(--card-min, 180px) * 4 / 3))); justify-content: start; align-content: start; gap: 10px; padding: 10px; }
 .listbox.as-grid .row:not(.slide-card) { grid-column: 1 / -1; }
 /* A card is one tile: the preview on top, a label bar under it. Selection and live mark the whole tile. */
 .row.slide-card { display: grid; align-items: start; gap: 0; min-height: 0; padding: 0; overflow: hidden; background: var(--panel-alt); border: 1px solid var(--border); border-radius: 6px; content-visibility: auto; contain-intrinsic-size: auto 120px; }

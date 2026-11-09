@@ -8,7 +8,7 @@ import { getThemePref, setThemePref } from './desktop.js';
 import { resetThemes, resetSettings } from './reset.js';
 import { openBibleDownloads } from './bible-library.js';
 import { createDiagnosticsSection } from './error-log.js';
-import { createOutputSettings, updateDisplay, CHORD_SIZES, CHORD_COLORS, CHORD_WEIGHTS } from './display.js';
+import { createOutputSettings, updateDisplay, CARD_SIZE, CHORD_SIZES, CHORD_COLORS, CHORD_WEIGHTS } from './display.js';
 import { createFontSelect } from './components/font-select.js';
 import { languageName } from './components/form.js';
 import { SCRIPT_OF, sampleText } from './fonts.js';
@@ -155,14 +155,28 @@ function pageGeneral(store) {
     for (const [id, b] of Object.entries(viewButtons)) b.setAttribute('aria-pressed', String(store.get().display.slideView === id));
   };
   syncView();
+  // How big the cards of the grid are.
+  const size = el('input', 'audio-range card-size');
+  size.type = 'range';
+  size.min = String(CARD_SIZE.min);
+  size.max = String(CARD_SIZE.max);
+  size.step = '10';
+  size.setAttribute('aria-label', 'Card size');
+  const syncSize = () => {
+    size.value = String(store.get().display.cardSize);
+    size.style.setProperty('--fill', `${((size.value - CARD_SIZE.min) / (CARD_SIZE.max - CARD_SIZE.min)) * 100}%`);
+  };
+  size.addEventListener('input', () => { updateDisplay(store, { cardSize: Number(size.value) }); syncSize(); });
+  syncSize();
   return {
-    // After "Reset settings" both controls are put back to their saved values.
-    select: { setValue(v) { theme.setValue(v); syncView(); } },
+    // After "Reset settings" the controls are put back to their saved values.
+    select: { setValue(v) { theme.setValue(v); syncView(); syncSize(); } },
     nodes: [
       el('div', 'form-section', 'Appearance'),
       settingRow('Color mode', theme.el),
       el('div', 'hint', 'How the control window looks. The output screens use their theme.'),
       settingRow('Show slides as', view),
+      settingRow('Grid card size', size),
       ...updatesSection(store),
     ],
   };

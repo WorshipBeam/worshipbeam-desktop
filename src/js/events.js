@@ -811,6 +811,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     onChange: (v) => { addMenu.setValue(''); addItem(v); },
   });
   addMenu.setOptions([
+    { value: 'section', label: 'Section' },
     { value: 'song', label: 'Song' },
     { value: 'bible', label: 'Bible passage' },
     { value: 'slide', label: 'Text slide' },
@@ -821,7 +822,6 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     { value: 'video', label: 'Video' },
     { value: 'audio', label: 'Audio' },
     { value: 'camera', label: 'Live video' },
-    { value: 'section', label: 'Section' },
   ]);
   $('add-item-slot').append(addMenu.el);
 
