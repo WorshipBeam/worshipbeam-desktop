@@ -8,7 +8,7 @@ import { getThemePref, setThemePref } from './desktop.js';
 import { resetThemes, resetSettings } from './reset.js';
 import { openBibleDownloads } from './bible-library.js';
 import { createDiagnosticsSection } from './error-log.js';
-import { createOutputSettings, updateDisplay, CARD_SIZE, CHORD_SIZES, CHORD_COLORS, CHORD_WEIGHTS } from './display.js';
+import { createOutputSettings, updateDisplay, CARD_SIZE, applyCardSize, CHORD_SIZES, CHORD_COLORS, CHORD_WEIGHTS } from './display.js';
 import { createFontSelect } from './components/font-select.js';
 import { languageName } from './components/form.js';
 import { SCRIPT_OF, sampleText } from './fonts.js';
@@ -166,7 +166,12 @@ function pageGeneral(store) {
     size.value = String(store.get().display.cardSize);
     size.style.setProperty('--fill', `${((size.value - CARD_SIZE.min) / (CARD_SIZE.max - CARD_SIZE.min)) * 100}%`);
   };
-  size.addEventListener('input', () => { updateDisplay(store, { cardSize: Number(size.value) }); syncSize(); });
+  // Dragging only resizes the cards; the setting is saved when the slider is let go.
+  size.addEventListener('input', () => {
+    applyCardSize({ cardSize: Number(size.value) });
+    size.style.setProperty('--fill', `${((size.value - CARD_SIZE.min) / (CARD_SIZE.max - CARD_SIZE.min)) * 100}%`);
+  });
+  size.addEventListener('change', () => { updateDisplay(store, { cardSize: Number(size.value) }); syncSize(); });
   syncSize();
   return {
     // After "Reset settings" the controls are put back to their saved values.
@@ -186,6 +191,7 @@ function pageOutput(store) {
   const live = createSelect({ label: 'Live preview', onChange: (v) => { setPref('livePreview', v === 'on' ? '1' : '0'); window.dispatchEvent(new Event('live-preview-changed')); } });
   live.setOptions([{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]);
   live.setValue(livePreviewOn() ? 'on' : 'off');
+  window.addEventListener('live-preview-changed', () => live.setValue(livePreviewOn() ? 'on' : 'off')); // after Reset settings
   const chordPick = (label, options, key) => {
     const sel = createSelect({ label, onChange: (v) => updateDisplay(store, { [key]: v }) });
     sel.setOptions(options.map(([value, text]) => ({ value, label: text })));

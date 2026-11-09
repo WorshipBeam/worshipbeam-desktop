@@ -386,7 +386,8 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       }
     }
   };
-  document.addEventListener('visibilitychange', () => { syncVideo(!!current?.black); scheduleLive(!!current?.black); });
+  const onVisibility = () => { syncVideo(!!current?.black); scheduleLive(!!current?.black); };
+  document.addEventListener('visibilitychange', onVisibility);
 
   // A camera or capture card, drawn full screen. Only the output windows open it; previews show a plain frame.
   function liveVideoLayer(layer, bg) {
@@ -1214,8 +1215,6 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
         v.muted = !!cmd.muted;
       }
     },
-    // Lets go of the videos and cameras, for a stage that is about to be thrown away.
-    dispose() { [...bgHost.children].forEach(release); },
     // Pauses (true) or resumes (false) the background videos, for a stage whose window or tab is out of sight.
     hold(on) {
       held = on;
@@ -1236,10 +1235,14 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     },
   };
   // A font that finishes loading changes the width of the words, so scrolling text (whose loop is measured) is drawn again.
-  if (scroll) {
-    document.fonts?.addEventListener('loadingdone', () => {
-      if (current && (theme.layers ?? []).some((l) => l.kind === 'marquee')) { lastLayerKey = null; stageApi.render(current, { animate: false }); }
-    });
-  }
+  const onFonts = () => {
+    if (current && (theme.layers ?? []).some((l) => l.kind === 'marquee')) { lastLayerKey = null; stageApi.render(current, { animate: false }); }
+  };
+  if (scroll) document.fonts?.addEventListener('loadingdone', onFonts);
+  stageApi.dispose = () => {
+    [...bgHost.children].forEach(release);
+    document.removeEventListener('visibilitychange', onVisibility);
+    document.fonts?.removeEventListener('loadingdone', onFonts);
+  };
   return stageApi;
 }
