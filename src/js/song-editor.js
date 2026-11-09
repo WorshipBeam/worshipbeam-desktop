@@ -159,7 +159,7 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
   }
 
   // ----- cards -----
-  const labelOf = (c) => KINDS.find(([k]) => k === c.kind)?.[2] ?? (c.kind === 'custom' ? c.custom.trim() || null : null);
+  const labelOf = (c) => KINDS.find(([k]) => k === c.kind)?.[2] ?? (c.kind === 'custom' ? c.custom.value.trim() || null : null);
   const stanzas = () => cards.map((c) => ({ label: labelOf(c), key: c.hotkey.value.trim() || null, lyrics: c.lyrics.value, translit: c.tlText.value || null }));
 
   function renumber() {
