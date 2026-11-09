@@ -8,6 +8,9 @@
 //! The same file also carries the updater plugin's `"platforms": { "darwin-aarch64": { "signature", "url" }, "darwin-x86_64": {...}, "windows-x86_64": {...} }`.
 //! Every link must be on worshipbeam.com over HTTPS; anything else is ignored.
 //!
+//! Build number: the file may also carry `"build": 7`. The same version with a higher build counts as newer, so a beta and
+//! the stable release of one version can be told apart. A file without it counts as build 0.
+//!
 //! Beta channel: a user who opts in also reads `https://worshipbeam.com/updates/beta.json` (same format) and is offered
 //! the higher of the two versions, so a stable release reaches them without touching the beta file. A beta is the next
 //! plain number; promoting it to stable means pointing `latest.json` at the same installer.
@@ -34,6 +37,8 @@ struct Downloads {
 #[serde(default)]
 struct Latest {
     version: String,
+    /// A number; anything else (text, a negative number) counts as build 0 instead of spoiling the whole file.
+    build: serde_json::Value,
     released: String,
     notes: String,
     page: String,
@@ -54,6 +59,9 @@ pub struct Status {
     pub page: Option<String>,
     /// The file has a signed update for this system, so the app can install it by itself.
     pub installable: bool,
+    /// The build number of the offered version, and of the running app.
+    pub build: u64,
+    pub current_build: u64,
     /// Which file this came from: "stable" or "beta". The in-app install reads the same file.
     pub channel: &'static str,
 }
@@ -75,6 +83,20 @@ fn parse_version(v: &str) -> Option<(u64, u64, u64, bool)> {
     let mut parts = core.split('.').map(|p| p.parse::<u64>().ok());
     let (a, b, c) = (parts.next()??, parts.next()??, parts.next()??);
     parts.next().is_none().then_some((a, b, c, pre))
+}
+
+/// The build number of this app (see build-number.txt).
+pub fn current_build() -> u64 {
+    env!("WB_BUILD").parse().unwrap_or(0)
+}
+
+fn same_version(a: &str, b: &str) -> bool {
+    matches!((parse_version(a), parse_version(b)), (Some(a), Some(b)) if a == b)
+}
+
+/// `a` is ahead of `b`: a higher version, or the same version with a higher build.
+fn ahead(a: &Status, b: &Status) -> bool {
+    is_newer(&a.version, &b.version) || (same_version(&a.version, &b.version) && a.build > b.build)
 }
 
 pub fn is_newer(latest: &str, current: &str) -> bool {
@@ -103,6 +125,10 @@ fn link(text: &str) -> Option<String> {
 
 /// Turns the downloaded file into what the app shows. Errors mean the file is not a usable update note.
 pub fn parse(body: &str, current: &str) -> Result<Status, String> {
+    parse_build(body, current, current_build())
+}
+
+fn parse_build(body: &str, current: &str, current_build: u64) -> Result<Status, String> {
     let latest: Latest = serde_json::from_str(body).map_err(|_| "The update file is not valid.".to_string())?;
     let version = latest.version.trim().trim_start_matches('v').to_string();
     if parse_version(&version).is_none() {
@@ -116,11 +142,14 @@ pub fn parse(body: &str, current: &str) -> Result<Status, String> {
         &latest.downloads.linux
     };
     let installable = installable_here(&latest.platforms);
+    let build = latest.build.as_u64().unwrap_or(0);
     Ok(Status {
         installable,
         channel: "stable",
+        build,
+        current_build,
         current: current.to_string(),
-        newer: is_newer(&version, current),
+        newer: is_newer(&version, current) || (same_version(&version, current) && build > current_build),
         version,
         released: clean(&latest.released, 20),
         notes: clean(&latest.notes, 600),
@@ -148,7 +177,7 @@ pub fn fetch(current: &str, beta: bool) -> Result<Option<Status>, String> {
 /// The higher version of the stable and beta files. A file that is missing or cannot be read does not hide the other.
 fn pick(stable: Result<Option<Status>, String>, beta: Result<Option<Status>, String>) -> Result<Option<Status>, String> {
     match (stable, beta) {
-        (Ok(Some(s)), Ok(Some(b))) => Ok(Some(if is_newer(&b.version, &s.version) { b } else { s })),
+        (Ok(Some(s)), Ok(Some(b))) => Ok(Some(if ahead(&b, &s) { b } else { s })),
         (Ok(s), Ok(b)) => Ok(s.or(b)),
         (Ok(Some(s)), Err(_)) => Ok(Some(s)),
         (Err(_), Ok(Some(b))) => Ok(Some(b)),
@@ -221,6 +250,29 @@ mod tests {
         assert_eq!(pair(pick(Ok(None), Ok(Some(beta("0.1.8"))))), want("0.1.8", "beta"));
         assert!(pick(Err("x".into()), Ok(None)).is_err());
         assert_eq!(pair(pick(Ok(None), Ok(None))), None);
+    }
+
+    #[test]
+    fn the_same_version_with_a_higher_build_is_newer() {
+        let body = |v: &str, b: u64| format!(r#"{{"version":"{v}","build":{b}}}"#);
+        // A build that is not a number counts as 0 and does not spoil the file.
+        for odd in [r#""7""#, "-3", "2.5", "null"] {
+            let s = parse_build(&format!(r#"{{"version":"1.0.1","build":{odd}}}"#), "1.0.0", 1).unwrap();
+            assert!(s.newer && s.build == 0, "{odd}");
+        }
+        assert!(parse_build(&body("1.0.0", 5), "1.0.0", 4).unwrap().newer);
+        assert!(!parse_build(&body("1.0.0", 4), "1.0.0", 4).unwrap().newer);
+        assert!(!parse_build(&body("1.0.0", 3), "1.0.0", 4).unwrap().newer);
+        // A file without a build number counts as build 0; a higher version wins whatever the builds are.
+        assert!(!parse_build(r#"{"version":"1.0.0"}"#, "1.0.0", 1).unwrap().newer);
+        assert!(parse_build(&body("1.0.1", 0), "1.0.0", 9).unwrap().newer);
+        assert!(!parse_build(&body("0.9.0", 99), "1.0.0", 1).unwrap().newer);
+        // Beta and stable of one version: the higher build is offered.
+        let status = |b: u64, c: &'static str| Status { channel: c, ..parse_build(&body("1.0.0", b), "1.0.0", 1).unwrap() };
+        let picked = pick(Ok(Some(status(1, "stable"))), Ok(Some(status(2, "beta")))).unwrap().unwrap();
+        assert_eq!((picked.build, picked.channel), (2, "beta"));
+        let picked = pick(Ok(Some(status(3, "stable"))), Ok(Some(status(2, "beta")))).unwrap().unwrap();
+        assert_eq!((picked.build, picked.channel), (3, "stable"));
     }
 
     #[test]

@@ -156,6 +156,12 @@ fn get_app_version(app: tauri::AppHandle) -> String {
     app.package_info().version.to_string()
 }
 
+/// The build number of the app that is running: it tells apart two builds of the same version.
+#[tauri::command]
+fn get_app_build() -> u64 {
+    updates::current_build()
+}
+
 /// Searches the online song catalog. Only runs when the user asks.
 #[tauri::command]
 async fn search_online_songs(app: tauri::AppHandle, query: String, lang: Option<String>) -> Result<online_songs::OnlineHits, String> {
@@ -203,7 +209,7 @@ async fn install_update(app: tauri::AppHandle, channel: Option<String>) -> Resul
     // The file the update was found in: the beta file only when that is where the newer version came from.
     let feed = if channel.as_deref() == Some("beta") { updates::BETA_URL } else { updates::LATEST_URL };
     let feed = tauri::Url::parse(feed).map_err(err)?;
-    let update = app.updater_builder().endpoints(vec![feed]).map_err(err)?.build().map_err(err)?.check().await.map_err(err)?.ok_or("There is no newer version to install.")?;
+    let update = app.updater_builder().endpoints(vec![feed]).map_err(err)?.version_comparator(|current, release| release.version >= current).build().map_err(err)?.check().await.map_err(err)?.ok_or("There is no newer version to install.")?;
     let mut downloaded: u64 = 0;
     let progress = app.clone();
     update
@@ -1011,6 +1017,7 @@ pub fn run() {
             set_item_transition,
             list_themes,
             get_app_version,
+            get_app_build,
             take_opened_files,
             check_for_updates,
             install_update,

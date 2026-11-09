@@ -40,7 +40,8 @@ export async function checkForUpdates(store) {
 export async function startUpdates(store) {
   try {
     const saved = JSON.parse(getPref('updateInfo', '') || 'null');
-    if (saved && saved.current === (await api.getAppVersion()) && (saved.channel !== 'beta' || betaOn())) store.set({ update: saved }); // a beta found earlier is dropped once Beta is off
+    const [version, build] = await Promise.all([api.getAppVersion(), api.getAppBuild()]);
+    if (saved && saved.current === version && saved.current_build === build && (saved.channel !== 'beta' || betaOn())) store.set({ update: saved }); // a beta found earlier is dropped once Beta is off
   } catch { /* a damaged note is simply ignored */ }
   if (autoCheckOn() && Date.now() - Number(getPref('lastUpdateCheck', '0')) > DAY) checkForUpdates(store);
 }
@@ -72,20 +73,24 @@ export async function installUpdate(store) {
   }
 }
 
+// "1.0.0 (14)": the version with its build number, which tells two builds of one version apart.
+export const shownVersion = (version, build) => (build ? `${version} (${build})` : version);
+const announceKey = (found) => `${found.version}+${found.build ?? 0}`;
+
 // A new version is announced once: a small dialog the first time it is found. Never while presenting (the dialog
 // would sit on the control window mid-service); it is offered again at the next start. Settings always shows it.
 export function announceUpdates(store) {
   let open = false;
   const maybe = () => {
     const found = store.get().update;
-    if (!found || open || store.get().outputOpen || document.querySelector('.modal-backdrop') || getPref('updateAnnounced') === found.version) return;
+    if (!found || open || store.get().outputOpen || document.querySelector('.modal-backdrop') || getPref('updateAnnounced') === announceKey(found)) return;
     open = true;
-    setPref('updateAnnounced', found.version);
+    setPref('updateAnnounced', announceKey(found));
     openModal({
       title: 'Update available',
       onClose: () => { open = false; },
       build(body) {
-        body.append(el('div', 'confirm-text', `WorshipBeam ${found.version} is available. You have ${found.current}.`));
+        body.append(el('div', 'confirm-text', `WorshipBeam ${shownVersion(found.version, found.build)} is available. You have ${shownVersion(found.current, found.current_build)}.`));
         if (found.notes) body.append(el('div', 'update-notes', found.notes));
         body.append(el('div', 'hint', found.installable ? 'WorshipBeam downloads it, installs it and restarts. Your songs, events, themes and settings are kept.' : 'Close WorshipBeam, then open the downloaded installer. Your songs, events, themes and settings are kept.'));
       },

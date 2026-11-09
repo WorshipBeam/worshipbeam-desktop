@@ -3,12 +3,12 @@
 use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
 use tauri::AppHandle;
 
-/// The macOS "About" item names the app after the Cargo package; show the product name and version instead.
+/// The macOS "About" item names the app after the Cargo package; show the product name, the version and the build number, as "Version 1.0.0 (1)".
 #[cfg(target_os = "macos")]
 fn rename_about(app: &AppHandle, menu: &Menu<tauri::Wry>) -> tauri::Result<()> {
     use tauri::menu::AboutMetadata;
     if let Some(MenuItemKind::Submenu(sub)) = menu.items()?.into_iter().next() {
-        let meta = AboutMetadata { name: Some("WorshipBeam".into()), version: Some(app.package_info().version.to_string()), ..Default::default() };
+        let meta = AboutMetadata { name: Some("WorshipBeam".into()), version: Some(app.package_info().version.to_string()), short_version: Some(crate::updates::current_build().to_string()), ..Default::default() };
         let about = PredefinedMenuItem::about(app, Some("About WorshipBeam"), Some(meta))?;
         if let Some(old) = sub.items()?.first() {
             sub.remove(old)?;

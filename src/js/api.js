@@ -54,6 +54,7 @@ export const setEventBackground = (id, background) => invoke('set_event_backgrou
 export const listThemes = () => invoke('list_themes');
 export const listSystemFonts = () => invoke('list_system_fonts');
 export const getAppVersion = () => invoke('get_app_version');
+export const getAppBuild = () => invoke('get_app_build');
 export const checkForUpdates = (beta = false) => invoke('check_for_updates', { beta });
 export const searchOnlineSongs = (query, lang) => invoke('search_online_songs', { query, lang });
 export const onlineSong = (id) => invoke('online_song', { id });

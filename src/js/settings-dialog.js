@@ -15,7 +15,7 @@ import { SCRIPT_OF, sampleText } from './fonts.js';
 import { openLanguagePicker } from './components/language-select.js';
 import { getJson, setJson, livePreviewOn, setPref } from './prefs.js';
 import * as api from './api.js';
-import { autoCheckOn, setAutoCheck, betaOn, setBeta, checkForUpdates, installUpdate } from './updates.js';
+import { autoCheckOn, setAutoCheck, betaOn, setBeta, checkForUpdates, installUpdate, shownVersion } from './updates.js';
 import { renderLines, setLanguageStyles } from './render.js';
 import { showError } from './components/error-dialog.js';
 import { icon } from './icons.js';
@@ -77,7 +77,7 @@ function settingRow(label, control) {
 // The running version, a check button, the automatic check, and a newer version if one was found.
 function updatesSection(store) {
   const version = el('span', 'hint', '');
-  api.getAppVersion().then((v) => { version.textContent = `WorshipBeam ${v}`; }).catch(() => {});
+  Promise.all([api.getAppVersion(), api.getAppBuild().catch(() => 0)]).then(([v, b]) => { version.textContent = `WorshipBeam ${shownVersion(v, b)}`; }).catch(() => {});
   const status = el('div', 'update-status');
   const show = (result) => {
     status.replaceChildren();
@@ -87,14 +87,14 @@ function updatesSection(store) {
       row.append(icon(name, 16), el('span', '', text));
       return row;
     };
-    if (result?.state === 'current') status.append(line('ok', 'circle-check', `You are up to date (version ${info.current}).`));
+    if (result?.state === 'current') status.append(line('ok', 'circle-check', `You are up to date (version ${shownVersion(info.current, info.current_build)}).`));
     else if (result?.state === 'none') status.append(line('info', 'info', 'No update has been published yet.'));
     else if (result?.state === 'offline') status.append(line('warn', 'triangle-alert', 'Could not reach worshipbeam.com. Check the internet connection and try again.'));
     const found = store.get().update;
     if (found) {
       const box = el('div', 'update-box');
       const head = el('div', 'update-head');
-      head.append(icon('download', 16), el('strong', '', `Version ${found.version}${found.channel === 'beta' ? ' (beta)' : ''} is available`), found.released ? el('span', 'hint', `(${found.released})`) : '');
+      head.append(icon('download', 16), el('strong', '', `Version ${shownVersion(found.version, found.build)}${found.channel === 'beta' ? ' (beta)' : ''} is available`), found.released ? el('span', 'hint', `(${found.released})`) : '');
       box.append(head);
       if (found.notes) box.append(el('div', 'update-notes', found.notes));
       if (found.channel === 'beta') {

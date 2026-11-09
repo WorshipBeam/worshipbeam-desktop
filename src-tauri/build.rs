@@ -37,6 +37,7 @@ const COMMANDS: &[&str] = &[
     "export_songs",
     "export_theme",
     "get_app_version",
+    "get_app_build",
     "get_song",
     "identify_screens",
     "import_bible",
@@ -94,6 +95,11 @@ const COMMANDS: &[&str] = &[
 ];
 
 fn main() {
+    // The build number (src-tauri/build-number.txt) tells two builds of the same version apart. Raise it for each build.
+    println!("cargo:rerun-if-changed=build-number.txt");
+    let build = std::fs::read_to_string("build-number.txt").ok().and_then(|t| t.trim().parse::<u64>().ok())
+        .expect("src-tauri/build-number.txt must hold the build number, such as 13");
+    println!("cargo:rustc-env=WB_BUILD={build}");
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)))
         .expect("failed to run tauri-build");
 }
