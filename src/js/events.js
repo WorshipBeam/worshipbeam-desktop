@@ -136,7 +136,8 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       ]
       : [
         { label: 'Go live', disabled: it.missing, onClick: async () => { await showItem(i); goLive(0); } },
-        { label: 'Edit…', disabled: it.missing, onClick: () => editItem(it) },
+        { label: it.kind === 'song' ? 'Edit lyrics…' : 'Edit…', disabled: it.missing, onClick: () => editItem(it) },
+        ...(it.kind === 'song' ? [{ label: 'Change song…', onClick: () => changeSong(it) }] : []),
         'separator',
         { label: 'Add section above', onClick: () => addSection(i) },
         'separator',
@@ -832,6 +833,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     $('btn-event-export').disabled = !event || !items.length;
     addMenu.el.disabled = !event;
     $('btn-item-edit').disabled = !it || it.missing;
+    $('btn-song-change').hidden = it?.kind !== 'song';
     notifyBackground();
   }
 
@@ -880,6 +882,18 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     else if (it.kind === 'camera') openCameraItemDialog({ item: it, onSave: save });
     else if (it.kind === 'design') openDesignPicker({ store, selectedId: it.design_id, title: 'Change slide', confirmLabel: 'Use this slide', onPick: (d) => save({ kind: 'design', design_id: d.id, title: it.custom_title }) });
     else openMediaItemDialog({ store, kind: it.kind, item: it, onSave: save });
+  }
+
+  // Swaps the song of an item for another one; the item keeps its place in the run sheet.
+  function changeSong(it) {
+    const stay = selectedItem()?.id ?? it.id;
+    openSongPicker({
+      onPick: async (song) => {
+        await api.updateEventItem(it.id, { kind: 'song', song_id: song.id });
+        await loadEvents(event.id);
+        await loadItems(stay, stay === it.id ? 0 : slidesList.selectedIndex);
+      },
+    });
   }
 
   async function removeItem(it = selectedItem()) {
@@ -1072,6 +1086,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   $('btn-template-use').addEventListener('click', () => event && useTemplate(event));
   $('btn-event-new').addEventListener('click', newEvent);
   $('btn-item-edit').addEventListener('click', () => editItem());
+  $('btn-song-change').addEventListener('click', () => { const it = selectedItem(); if (it) changeSong(it); });
   $('btn-timer-toggle').addEventListener('click', toggleTimer);
   $('btn-timer-reset').addEventListener('click', resetTimer);
   on('item.delete', () => (document.activeElement === runList.el ? removeItem() : false));
