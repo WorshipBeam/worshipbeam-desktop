@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-11-09
+
 ### Added
 
 - A design can have several slides. In the Designs tab, add, duplicate, delete and reorder the slides of a design, and each slide has its own background and layers. In an event, a design shows one card per slide and the next and previous keys step through them. Designs with several slides export as `.wbslide` files that older versions refuse as newer.
