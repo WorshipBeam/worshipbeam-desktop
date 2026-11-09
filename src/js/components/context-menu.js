@@ -9,6 +9,7 @@
 // select: false leaves the selection where it is, for menus whose actions are given the row's item.
 // keep(item) is true for a row that is already part of a multiple selection, which a right-click must not collapse.
 import { showError } from './error-dialog.js';
+import { isMac } from '../platform.js';
 
 const { Menu } = window.__TAURI__.menu;
 const { LogicalPosition } = window.__TAURI__.dpi;
@@ -30,6 +31,10 @@ async function build(entries, withKeys) {
   });
 }
 
+// macOS puts the menu's corner exactly under the pointer, which highlights the first item at once. A few pixels of gap, like
+// Finder's menus, leave every item unhovered until the mouse moves.
+const NUDGE = isMac ? 5 : 0;
+
 export async function openContextMenu({ x, y, items }) {
   const entries = items.filter(Boolean);
   if (!entries.some((e) => e !== 'separator')) return;
@@ -42,7 +47,7 @@ export async function openContextMenu({ x, y, items }) {
     const menu = await build(entries, true).catch(() => build(entries, false));
     if (mine !== opening) { menu.close().catch(() => {}); return; }
     last = menu;
-    await menu.popup(new LogicalPosition(x, y));
+    await menu.popup(new LogicalPosition(x + NUDGE, y + NUDGE));
   } catch (e) {
     showError(e, 'Could not open the menu');
   }

@@ -1,6 +1,6 @@
 // The only keyboard-shortcut registry. Actions map to bindings; components subscribe by action name.
 // "Mod" is Cmd on macOS and Ctrl elsewhere. Bindings are plain data so they can become user-configurable.
-const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+import { isMac } from './platform.js';
 
 const bindings = {
   'search.focus': ['Mod+f', 'Mod+k'],
