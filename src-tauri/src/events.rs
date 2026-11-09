@@ -5,7 +5,7 @@ use crate::db::nfc;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-const SCHEMA_VERSION: i64 = 14;
+const SCHEMA_VERSION: i64 = 15;
 
 fn items_ddl(table: &str) -> String {
     format!(
@@ -158,8 +158,8 @@ pub fn open(conn: &Connection) -> rusqlite::Result<()> {
         // A free-text note on each event, for the operator only (never shown on an output).
         conn.execute_batch("ALTER TABLE events ADD COLUMN notes TEXT NOT NULL DEFAULT '';")?;
     }
-    if version < 14 {
-        // This update: pictures and videos can fill the screen, fit inside it or stretch to it (`media_fit`), and a run-sheet
+    if version < 15 {
+        // This update: section headers (the new kind `section`), pictures and videos can fill the screen, fit inside it or stretch to it (`media_fit`), and a run-sheet
         // item can be a designed slide (`design_id`, and the new kind, which needs the table rebuilt because SQLite cannot
         // change a CHECK constraint in place). The released app shares this data folder and sets the version back to 13
         // whenever it starts, so either column may already be there: it is copied when it is.
@@ -183,7 +183,7 @@ pub fn open(conn: &Connection) -> rusqlite::Result<()> {
                id INTEGER PRIMARY KEY,
                event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
                position INTEGER NOT NULL,
-               kind TEXT NOT NULL CHECK (kind IN ('song', 'bible', 'slide', 'clock', 'timer', 'image', 'video', 'audio', 'camera', 'design')),
+               kind TEXT NOT NULL CHECK (kind IN ('song', 'bible', 'slide', 'clock', 'timer', 'image', 'video', 'audio', 'camera', 'design', 'section')),
                title TEXT, song_id INTEGER, lang TEXT,
                translations TEXT, book TEXT, chapter INTEGER, verse_start INTEGER, verse_end INTEGER,
                body TEXT,
@@ -367,7 +367,7 @@ fn clean_event(input: EventInput) -> Result<String, String> {
 /// The events (newest first), or the templates when `templates` is true.
 pub fn list_events(conn: &Connection, templates: bool) -> rusqlite::Result<Vec<EventRow>> {
     let mut st = conn.prepare(
-        "SELECT e.id, e.name, e.date, (SELECT count(*) FROM event_items i WHERE i.event_id = e.id),
+        "SELECT e.id, e.name, e.date, (SELECT count(*) FROM event_items i WHERE i.event_id = e.id AND i.kind <> 'section'),
                 e.bg_mode, e.bg_color, e.bg_media, e.bg_dim, e.bg_text, e.bg_fit, e.theme_id, e.template, e.notes
          FROM events e WHERE e.template = ?1 ORDER BY COALESCE(e.date, '') DESC, e.id DESC",
     )?;
@@ -484,6 +484,9 @@ fn clean_source(raw: &str) -> Result<String, String> {
     Ok(serde_json::json!({ "id": id, "label": nfc(&label) }).to_string())
 }
 
+/// The colors a section can have.
+const SECTION_COLORS: [&str; 7] = ["blue", "orange", "purple", "green", "pink", "teal", "gray"];
+
 fn clean_item(mut i: ItemInput) -> Result<ItemInput, String> {
     i.title = i.title.map(|t| nfc(t.trim())).filter(|t| !t.is_empty());
     match i.kind.as_str() {
@@ -550,6 +553,19 @@ fn clean_item(mut i: ItemInput) -> Result<ItemInput, String> {
             i.design_id.ok_or("Choose a slide.")?;
         }
         "camera" => i.body = Some(clean_source(i.body.as_deref().unwrap_or(""))?),
+        "section" => {
+            // A header that groups the items below it: just a name.
+            let title = i.title.as_deref().ok_or("Name the section.")?;
+            if title.chars().count() > 100 {
+                return Err("A section name can have at most 100 characters.".into());
+            }
+            // Its color is one of a few names (the page draws each in the theme's own shade); none is the plain look.
+            let color = i.body.as_deref().map(str::trim).filter(|c| !c.is_empty());
+            if color.is_some_and(|c| !SECTION_COLORS.contains(&c)) {
+                return Err("Choose one of the section colors.".into());
+            }
+            i.body = color.map(String::from);
+        }
         _ => return Err("Unknown item type.".into()),
     }
     Ok(i)
@@ -678,8 +694,9 @@ pub fn move_item(conn: &Connection, id: i64, delta: i64) -> rusqlite::Result<()>
     tx.commit()
 }
 
-/// Moves an item to a place in its event (0 is the first). A place past the end means the end.
-pub fn move_item_to(conn: &Connection, id: i64, index: i64) -> rusqlite::Result<()> {
+/// Moves `count` items that follow each other, starting with `id` (a section header and the items under it), so that
+/// the first of them lands at `index` among the items that stay. A place past the end means the end.
+pub fn move_items_to(conn: &Connection, id: i64, count: i64, index: i64) -> rusqlite::Result<()> {
     let tx = conn.unchecked_transaction()?;
     let event_id: i64 = tx.query_row("SELECT event_id FROM event_items WHERE id=?", [id], |r| r.get(0))?;
     let mut ids: Vec<i64> = {
@@ -687,8 +704,11 @@ pub fn move_item_to(conn: &Connection, id: i64, index: i64) -> rusqlite::Result<
         let rows = q.query_map([event_id], |r| r.get(0))?;
         rows.collect::<Result<_, _>>()?
     };
-    ids.retain(|x| *x != id);
-    ids.insert((index.max(0) as usize).min(ids.len()), id);
+    let start = ids.iter().position(|x| *x == id).unwrap_or(0);
+    let end = (start + count.max(1) as usize).min(ids.len());
+    let block: Vec<i64> = ids.drain(start..end).collect();
+    let at = (index.max(0) as usize).min(ids.len());
+    ids.splice(at..at, block);
     for (position, item) in ids.iter().enumerate() {
         tx.execute("UPDATE event_items SET position=?1 WHERE id=?2", params![position as i64, item])?;
     }
@@ -834,6 +854,7 @@ pub fn list_items(
                 };
                 (custom_title.clone().unwrap_or_else(|| what.clone()), format!("Timer · {what}"), false)
             }
+            "section" => (custom_title.clone().unwrap_or_default(), "Section".to_string(), false),
             "camera" => {
                 let source = body.as_deref().and_then(|b| serde_json::from_str::<serde_json::Value>(b).ok());
                 let label = source.as_ref().and_then(|s| s.get("label")).and_then(|l| l.as_str()).unwrap_or("Video source").to_string();
@@ -948,14 +969,56 @@ mod tests {
         let c = db();
         let ev = event(&c, "E");
         let ids: Vec<i64> = ["a", "b", "c", "d"].iter().map(|t| add_item(&c, ev, slide(t)).unwrap()).collect();
-        move_item_to(&c, ids[0], 2).unwrap();
+        move_items_to(&c, ids[0], 1, 2).unwrap();
         assert_eq!(titles(&c, ev), vec!["b", "c", "a", "d"]);
-        move_item_to(&c, ids[3], 0).unwrap();
+        move_items_to(&c, ids[3], 1, 0).unwrap();
         assert_eq!(titles(&c, ev), vec!["d", "b", "c", "a"]);
-        move_item_to(&c, ids[3], 99).unwrap(); // past the end: last
+        move_items_to(&c, ids[3], 1, 99).unwrap(); // past the end: last
         assert_eq!(titles(&c, ev), vec!["b", "c", "a", "d"]);
-        move_item_to(&c, ids[1], 0).unwrap(); // where it already is: nothing changes
+        move_items_to(&c, ids[1], 1, 0).unwrap(); // where it already is: nothing changes
         assert_eq!(titles(&c, ev), vec!["b", "c", "a", "d"]);
+    }
+
+    fn section(name: &str) -> ItemInput {
+        ItemInput { kind: "section".into(), title: Some(name.into()), ..Default::default() }
+    }
+
+    #[test]
+    fn a_section_is_just_a_name_and_is_not_counted_as_an_item() {
+        let c = db();
+        let ev = event(&c, "E");
+        assert_eq!(add_item(&c, ev, ItemInput { kind: "section".into(), ..Default::default() }).unwrap_err(), "Name the section.");
+        assert_eq!(add_item(&c, ev, section(&"x".repeat(101))).unwrap_err(), "A section name can have at most 100 characters.");
+        let colored = |color: &str| ItemInput { body: Some(color.into()), ..section("Worship") };
+        assert_eq!(add_item(&c, ev, colored("chartreuse")).unwrap_err(), "Choose one of the section colors.");
+        let id = add_item(&c, ev, colored("green")).unwrap();
+        update_item(&c, id, colored("")).unwrap(); // no color is the plain look
+        update_item(&c, id, colored("teal")).unwrap();
+        add_item(&c, ev, slide("a")).unwrap();
+        assert_eq!(list_items(&c, &songs_db(), &|_: &str, _: &str| None, ev).unwrap()[0].body.as_deref(), Some("teal"));
+        assert_eq!(list_events(&c, false).unwrap()[0].items, 1);
+        let items = list_items(&c, &songs_db(), &|_: &str, _: &str| None, ev).unwrap();
+        assert_eq!((items[0].kind.as_str(), items[0].title.as_str(), items[0].subtitle.as_str()), ("section", "Worship", "Section"));
+        // a copy of the event keeps its sections
+        let copy = copy_event(&c, ev, "Copy", false).unwrap();
+        assert_eq!(titles(&c, copy), vec!["Worship", "a"]);
+    }
+
+    #[test]
+    fn a_section_moves_with_the_items_under_it() {
+        let c = db();
+        let ev = event(&c, "E");
+        let w = add_item(&c, ev, section("W")).unwrap();
+        add_item(&c, ev, slide("a")).unwrap();
+        add_item(&c, ev, slide("b")).unwrap();
+        let s = add_item(&c, ev, section("S")).unwrap();
+        add_item(&c, ev, slide("c")).unwrap();
+        move_items_to(&c, s, 2, 0).unwrap();
+        assert_eq!(titles(&c, ev), vec!["S", "c", "W", "a", "b"]);
+        move_items_to(&c, w, 3, 5).unwrap(); // past the end: last
+        assert_eq!(titles(&c, ev), vec!["S", "c", "W", "a", "b"]);
+        move_items_to(&c, s, 2, 3).unwrap();
+        assert_eq!(titles(&c, ev), vec!["W", "a", "b", "S", "c"]);
     }
 
     #[test]
@@ -1369,7 +1432,8 @@ mod tests {
         // And the new things work: a designed slide in the same event, and a picture's fit.
         let design = crate::designs::create(&c, "Welcome", None).unwrap();
         add_item(&c, ev, ItemInput { kind: "design".into(), design_id: Some(design), ..Default::default() }).unwrap();
-        assert_eq!(list_items(&c, &songs_db(), &|_: &str, _: &str| None, ev).unwrap().len(), 3);
+        add_item(&c, ev, section("Worship")).unwrap(); // and a section header
+        assert_eq!(list_items(&c, &songs_db(), &|_: &str, _: &str| None, ev).unwrap().len(), 4);
         assert!(ids.len() == 2);
     }
 

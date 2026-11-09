@@ -1,6 +1,7 @@
 .listbox { position: relative; overflow: auto; height: 100%; background: var(--panel); }
 .listbox-inner { position: relative; }
 .listbox.virtual .listbox-inner { overflow: hidden; }
+.listbox .row[hidden] { display: none; }
 .listbox.virtual .row { position: absolute; left: 0; right: 0; top: 0; }
 
 .row {

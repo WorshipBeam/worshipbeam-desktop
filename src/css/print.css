@@ -10,6 +10,7 @@
   #print-sheet h1 { margin: 0 0 2pt; font-size: 20pt; }
   .print-date { margin-bottom: 14pt; color: #555; }
   .print-items { margin: 0; padding-left: 22pt; }
+  .print-section { margin: 12pt 0 6pt; padding-bottom: 2pt; font-size: 13pt; border-bottom: 1px solid #999; break-after: avoid; }
   .print-item { margin-bottom: 9pt; break-inside: avoid-page; }
   .print-item-head { display: flex; align-items: baseline; gap: 8pt; }
   .print-kind { min-width: 38pt; font-size: 8.5pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #555; }

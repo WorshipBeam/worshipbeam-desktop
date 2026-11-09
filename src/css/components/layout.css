@@ -186,6 +186,15 @@
 .row.run-item { gap: 8px; }
 .row.run-item .tag { flex: none; min-width: 40px; text-align: center; }
 .row.run-item.missing .grow { color: var(--live); }
+.row.run-item.run-section { gap: 8px; font-weight: 600; }
+.row.run-item.run-section .section-chev { flex: none; display: inline-flex; align-items: center; color: var(--text-dim); margin-left: -2px; }
+.row.run-item.run-section .section-count { flex: none; color: var(--text-dim); font-weight: 400; font-size: 11px; }
+.listbox:focus .row.run-item.run-section[aria-selected="true"] .section-chev, .listbox:focus .row.run-item.run-section[aria-selected="true"] .section-count { color: inherit; }
+/* A colored section: a bar down the left of the header and of every item under it, and a light tint on the header. */
+.row.run-item.has-section { position: relative; }
+.row.run-item.has-section::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--section); pointer-events: none; }
+.row.run-item.run-section.has-section::before { width: 5px; }
+.row.run-item.run-section.has-section::after { content: ''; position: absolute; inset: 0; background: var(--section); opacity: 0.1; pointer-events: none; }
 /* Dragging a run-sheet row: the row dims and a line shows where it will land. */
 .listbox:not(.virtual) .row.drop-before, .listbox:not(.virtual) .row.drop-after { position: relative; }
 .row.drop-before::before, .row.drop-after::after { content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); pointer-events: none; }

@@ -215,7 +215,7 @@ function drawRunItems() {
     return r;
   });
   if (!rows.length) rows.push(message(state.event ? 'This run sheet is empty.' : 'Open an event in the app.'));
-  show(state.event?.name ?? 'No event', state.event ? plural(state.items.length, 'item', 'items') : '', rows, '', 'Run sheet');
+  show(state.event?.name ?? 'No event', state.event ? plural(state.items.filter((it) => it.kind !== 'section').length, 'item', 'items') : '', rows, '', 'Run sheet');
   $('list').children[state.liveItem]?.scrollIntoView({ block: 'nearest' });
 }
 

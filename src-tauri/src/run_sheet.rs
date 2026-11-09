@@ -26,6 +26,7 @@ fn kind_label(kind: &str) -> &'static str {
         "audio" => "Audio",
         "camera" => "Live video",
         "design" => "Designed slide",
+        "section" => "Section",
         _ => "Item",
     }
 }
@@ -100,8 +101,15 @@ pub fn text(
     if !notes.is_empty() {
         out.push_str(&format!("Notes:\n{notes}\n\n"));
     }
-    for (n, item) in items.iter().enumerate() {
-        let mut line = format!("{}. {}: {}", n + 1, kind_label(&item.kind), item.title);
+    let mut n = 0;
+    for item in &items {
+        if item.kind == "section" {
+            // A section header stands over the items under it and is not numbered.
+            out.push_str(&format!("\n== {} ==\n", item.title));
+            continue;
+        }
+        n += 1;
+        let mut line = format!("{n}. {}: {}", kind_label(&item.kind), item.title);
         match item.kind.as_str() {
             "song" if !item.missing => {
                 if let Some(id) = item.song_id {

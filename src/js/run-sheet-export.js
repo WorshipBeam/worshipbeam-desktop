@@ -38,8 +38,20 @@ async function buildSheet({ event, items, content }) {
   sheet.replaceChildren();
   sheet.append(el('h1', '', event.name));
   if (event.date) sheet.append(el('div', 'print-date', event.date));
-  const list = el('ol', 'print-items');
+  // A section header stands over the items under it, so each section starts a new numbered list that goes on counting.
+  let list = el('ol', 'print-items');
+  let count = 0;
   for (const item of items) {
+    if (item.kind === 'section') {
+      if (list.children.length) sheet.append(list);
+      const heading = el('h2', 'print-section', item.title);
+      heading.lang = item.lang ?? '';
+      sheet.append(heading);
+      list = el('ol', 'print-items');
+      list.start = count + 1;
+      continue;
+    }
+    count += 1;
     const li = el('li', 'print-item');
     const head = el('div', 'print-item-head');
     head.append(el('span', 'print-kind', KIND_LABEL[item.kind] ?? 'Item'));
@@ -72,7 +84,7 @@ async function buildSheet({ event, items, content }) {
     }
     list.append(li);
   }
-  sheet.append(list);
+  if (list.children.length) sheet.append(list);
 }
 
 const clearSheet = () => document.getElementById('print-sheet').replaceChildren();

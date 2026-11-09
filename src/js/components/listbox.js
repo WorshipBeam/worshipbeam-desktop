@@ -13,6 +13,7 @@ export function createListbox({
   onActivate = () => {},
   onPick = () => {},  // user-driven selection (click or keys), even when the row was already selected
   pageKeys = true,    // false lets PageUp/PageDown bubble to the global shortcut registry
+  isHidden = null,    // (item, index) => boolean; a hidden row is not drawn and the keys step over it (a collapsed group)
   onReorder = null,   // (from, to) => void; rows can be dragged to a new place (plain lists only). `to` is the index the item ends up at
 }) {
   const id = `lb${uid++}`;
@@ -39,6 +40,7 @@ export function createListbox({
     row.setAttribute('role', 'option');
     row.setAttribute('aria-selected', String(i === selected));
     renderRow(row, items[i], i);
+    row.hidden = !!isHidden?.(items[i], i);
     if (rowHeight) row.style.transform = `translateY(${i * rowHeight}px)`;
     return row;
   }
@@ -118,6 +120,19 @@ export function createListbox({
     if (selected >= 0 && (always || selected !== before)) onPick(items[selected], selected);
   }
 
+  // The closest row that is shown, from `i` going in `dir` (-1 when there is none).
+  function shownFrom(i, dir) {
+    for (let j = i; j >= 0 && j < items.length; j += dir) if (!isHidden?.(items[j], j)) return j;
+    return -1;
+  }
+  // One row up or down, over the hidden ones; where there is none the selection stays.
+  const stepOver = (from, dir) => { const j = shownFrom(from + dir, dir); return j < 0 ? Math.max(from, 0) : j; };
+  const nearestShown = (i, dir = 1) => {
+    const at = Math.min(Math.max(i, 0), items.length - 1);
+    const j = shownFrom(at, dir);
+    return j >= 0 ? j : Math.max(shownFrom(at, -dir), 0);
+  };
+
   // How many cards share a line, which is how far Up and Down move in the grid. Counted from the first card, since
   // a full-width row (a picture or a clip) can come before it.
   function columns() {
@@ -143,22 +158,24 @@ export function createListbox({
     switch (e.key) {
       case 'ArrowDown': {
         const n = columns();
-        if (n === 1 || selected + n < items.length) pick(selected + n);
+        if (n === 1) pick(stepOver(selected, 1));
+        else if (selected + n < items.length) pick(selected + n);
         else if (Math.floor(selected / n) < Math.floor((items.length - 1) / n)) pick(items.length - 1); // a short last line
         break;
       }
       case 'ArrowUp': {
         const n = columns();
         if (selected < 0) pick(0);
-        else if (n === 1 || selected - n >= 0) pick(selected - n);
+        else if (n === 1) pick(stepOver(selected, -1));
+        else if (selected - n >= 0) pick(selected - n);
         break;
       }
       case 'ArrowRight': if (gridOn) pick(selected + 1); else handled = false; break;
       case 'ArrowLeft': if (gridOn) pick(selected < 0 ? 0 : selected - 1); else handled = false; break;
-      case 'Home': pick(0); break;
-      case 'End': pick(items.length - 1); break;
-      case 'PageDown': if (pageKeys) pick(selected + pageSize()); else handled = false; break;
-      case 'PageUp': if (pageKeys) pick(selected - pageSize()); else handled = false; break;
+      case 'Home': pick(nearestShown(0)); break;
+      case 'End': pick(nearestShown(items.length - 1, -1)); break;
+      case 'PageDown': if (pageKeys) pick(nearestShown(selected + pageSize())); else handled = false; break;
+      case 'PageUp': if (pageKeys) pick(nearestShown(selected - pageSize(), -1)); else handled = false; break;
       case 'Enter': if (selected >= 0) onActivate(items[selected], selected); break;
       case ' ': if (getLabel || selected < 0) handled = false; else onActivate(items[selected], selected); break;
       default:

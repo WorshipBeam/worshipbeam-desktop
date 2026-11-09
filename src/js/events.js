@@ -25,8 +25,9 @@ import { attachContextMenu } from './components/context-menu.js';
 import { openEventDialog, openNameDialog, today, confirmDeleteEvent, openSongPicker, openBibleDialog, openTextDialog, openClockDialog, openTimerDialog } from './event-dialogs.js';
 import { createTabs } from './components/tabs.js';
 import { openRunSheetExport } from './run-sheet-export.js';
+import { openSectionColorDialog, sectionColorVar } from './section-color.js';
 
-const KIND_TAG = { song: ['Song', 'verse'], bible: ['Bible', 'bridge'], slide: ['Text', 'chorus'], clock: ['Clock', 'ends'], timer: ['Timer', 'ends'], image: ['Image', 'verse'], video: ['Video', 'bridge'], audio: ['Audio', 'ends'], camera: ['Live', 'bridge'], design: ['Slide', 'chorus'] };
+const KIND_TAG = { song: ['Song', 'verse'], bible: ['Bible', 'bridge'], slide: ['Text', 'chorus'], clock: ['Clock', 'ends'], timer: ['Timer', 'ends'], image: ['Image', 'verse'], video: ['Video', 'bridge'], audio: ['Audio', 'ends'], camera: ['Live', 'bridge'], design: ['Slide', 'chorus'], section: ['Section', 'custom'] };
 
 // Events tab: events list, the selected event's run sheet, and the slides of the selected run-sheet item.
 // Presenting steps through the slides of an item and then on to the next item.
@@ -45,6 +46,10 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   const songMeta = new Map(); // item id -> { id, key, original_key } of the song, for the key control
   let loadToken = 0;
   let loaded = false; // the events have been read at least once (the tab may not have been opened yet)
+  // Sections group the items below them (up to the next section). A collapsed one hides them; that is only how the list
+  // is drawn, so stepping through the service still goes through them.
+  const collapsed = new Set(JSON.parse(getPref('collapsedSections', '[]')));
+  let hidden = new Set(); // ids of the items inside collapsed sections
   const remoteListeners = new Set();
   const itemsChanged = () => remoteListeners.forEach((f) => f());
 
@@ -64,11 +69,29 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
 
   const runList = createListbox({
     label: 'Run sheet',
-    renderRow(row, it) {
+    isHidden: (it) => hidden.has(it.id),
+    renderRow(row, it, i) {
       const [text, kind] = KIND_TAG[it.kind];
       row.classList.add('run-item');
       row.classList.toggle('missing', it.missing);
       if (items.length > 1) row.append(grip()); // with one item there is nothing to reorder
+      const color = sectionColorVar(items[sectionIndexOf(i)]?.body); // the color of the section the item sits in
+      if (color) {
+        row.classList.add('has-section');
+        row.style.setProperty('--section', color);
+      }
+      if (it.kind === 'section') {
+        row.classList.add('run-section');
+        const open = !collapsed.has(it.id);
+        const chev = el('span', 'section-chev');
+        chev.append(icon(open ? 'chevron-down' : 'chevron-right', 14));
+        chev.title = open ? 'Collapse' : 'Expand';
+        chev.addEventListener('click', (e) => { e.stopPropagation(); runList.focus(); toggleSection(it); });
+        const name = el('span', 'grow', it.title);
+        const n = sectionEnd(i) - i - 1;
+        row.append(name, el('span', 'section-count', String(n)), chev);
+        return;
+      }
       row.append(el('span', `tag tag-${kind}`, text));
       const title = el('span', 'grow', it.title);
       if (it.lang) title.lang = it.lang;
@@ -89,8 +112,8 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       row.append(chip);
     },
     onSelect: (_, i) => showItem(i),
-    onActivate: () => { if (slidesList.length) slidesList.focus(); },
-    onReorder: (from, to) => moveItemTo(items[from], to), // drag and drop in the run sheet
+    onActivate: (it) => { if (it.kind === 'section') toggleSection(it); else if (slidesList.length) slidesList.focus(); },
+    onReorder: (from, to) => (items[from].kind === 'section' ? moveSectionTo(from, to) : moveItemTo(items[from], to)), // drag and drop in the run sheet
   });
   $('runsheet-body').append(runList.el);
 
@@ -98,15 +121,34 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   // stays open (Go live has to open it, to have slides to show).
   attachContextMenu(runList, {
     select: false,
-    build: (it, i) => [
-      { label: 'Go live', disabled: it.missing, onClick: async () => { await showItem(i); goLive(0); } },
-      { label: 'Edit…', disabled: it.missing, onClick: () => editItem(it) },
-      'separator',
-      { label: 'Move up', keys: 'Alt+Up', disabled: i === 0, onClick: () => moveItem(-1, it) },
-      { label: 'Move down', keys: 'Alt+Down', disabled: i === items.length - 1, onClick: () => moveItem(1, it) },
-      'separator',
-      { label: 'Remove', keys: 'Delete', onClick: () => removeItem(it) },
-    ],
+    build: (it, i) => (it.kind === 'section'
+      ? [
+        { label: collapsed.has(it.id) ? 'Expand' : 'Collapse', onClick: () => toggleSection(it) },
+        { label: 'Rename', keys: 'F2', onClick: () => renameSection(it) },
+        { label: 'Color…', onClick: () => colorSection(it) },
+        'separator',
+        { label: 'Add section above', onClick: () => addSection(i) },
+        'separator',
+        { label: 'Move up', keys: 'Alt+Up', disabled: i === 0, onClick: () => moveItem(-1, it) },
+        { label: 'Move down', keys: 'Alt+Down', disabled: sectionEnd(i) >= items.length, onClick: () => moveItem(1, it) },
+        'separator',
+        { label: 'Remove section', keys: 'Delete', onClick: () => removeItem(it) },
+      ]
+      : [
+        { label: 'Go live', disabled: it.missing, onClick: async () => { await showItem(i); goLive(0); } },
+        { label: 'Edit…', disabled: it.missing, onClick: () => editItem(it) },
+        'separator',
+        { label: 'Add section above', onClick: () => addSection(i) },
+        'separator',
+        { label: 'Move up', keys: 'Alt+Up', disabled: i === 0, onClick: () => moveItem(-1, it) },
+        { label: 'Move down', keys: 'Alt+Down', disabled: i === items.length - 1, onClick: () => moveItem(1, it) },
+        'separator',
+        { label: 'Remove', keys: 'Delete', onClick: () => removeItem(it) },
+      ]),
+  });
+  runList.el.addEventListener('keydown', (ev) => {
+    const it = selectedItem();
+    if (ev.key === 'F2' && it?.kind === 'section' && !ev.shiftKey && !ev.metaKey && !ev.ctrlKey && !ev.altKey) { ev.preventDefault(); renameSection(it); }
   });
 
   const slidesList = createListbox({
@@ -254,6 +296,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       }
     }
     items = fresh;
+    computeHidden();
     $('runsheet-empty').hidden = !event || items.length > 0;
     $('runsheet-empty-text').textContent = event ? 'This run sheet is empty. Use Add to put songs, Bible passages, text slides, images, videos or audio in it.' : '';
     runList.setItems(items);
@@ -302,6 +345,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
 
   // Turns a run-sheet item into the slides to show.
   async function resolve(item) {
+    if (item.kind === 'section') return []; // a heading has no slides
     if (item.kind === 'clock' || item.kind === 'timer') {
       const [text] = KIND_TAG[item.kind];
       return [{ tag: { text, kind: 'ends' }, key: null, lang: 'en', song: null, columns: [], item, summary: describe(item) }];
@@ -348,6 +392,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
 
   async function showItem(i) {
     if (i < 0 || i >= items.length) return;
+    reveal(i);
     const list = await slidesFor(i);
     shown = i;
     slides = list;
@@ -638,6 +683,126 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     }
   });
 
+  // ----- sections -----
+  // Where the section that starts at `i` ends (the index after its last item).
+  function sectionEnd(i) {
+    let j = i + 1;
+    while (j < items.length && items[j].kind !== 'section') j++;
+    return j;
+  }
+  function computeHidden() {
+    hidden = new Set();
+    let inside = false;
+    for (const it of items) {
+      if (it.kind === 'section') inside = collapsed.has(it.id);
+      else if (inside) hidden.add(it.id);
+    }
+  }
+  const rememberCollapsed = () => setPref('collapsedSections', JSON.stringify([...collapsed].filter((id) => items.some((x) => x.id === id)))); // only sections that still exist
+  // The section an item sits in (its index), or -1.
+  function sectionIndexOf(i) {
+    for (let j = i; j >= 0; j--) if (items[j].kind === 'section') return j;
+    return -1;
+  }
+  async function toggleSection(it) {
+    if (collapsed.has(it.id)) collapsed.delete(it.id);
+    else collapsed.add(it.id);
+    rememberCollapsed();
+    computeHidden();
+    runList.setItems(items, { keepSelection: true });
+    // The open item went into the collapsed section: the section takes its place.
+    const open = selectedItem();
+    if (open && hidden.has(open.id)) await showItem(sectionIndexOf(items.indexOf(open)));
+  }
+  // An item that is about to be shown (stepping through the service, a link from elsewhere) opens the section it is in.
+  function reveal(i) {
+    if (!hidden.has(items[i].id)) return;
+    collapsed.delete(items[sectionIndexOf(i)].id);
+    rememberCollapsed();
+    computeHidden();
+    runList.setItems(items, { keepSelection: true });
+  }
+
+  // A new section is added with a placeholder name, which is then typed in the list (like a new design). `at` puts it
+  // before the item at that place; without it, at the end.
+  async function addSection(at = null) {
+    if (!event) return;
+    try {
+      const id = await api.addEventItem(event.id, { kind: 'section', title: 'New section' });
+      if (at != null) await api.moveEventItemTo(id, at);
+      await loadEvents(event.id);
+      await loadItems(id);
+      const added = items.find((x) => x.id === id);
+      if (added) renameSection(added);
+    } catch (e) {
+      showError(e, 'Could not add the section');
+    }
+  }
+
+  function renameSection(it) {
+    const stay = selectedItem()?.id ?? it.id;
+    renameInList({
+      list: runList,
+      index: items.indexOf(it),
+      value: it.title,
+      label: 'Section name',
+      onDone: async (name) => {
+        if (!name) return;
+        try {
+          await api.updateEventItem(it.id, { kind: 'section', title: name, body: it.body ?? null });
+          await loadItems(stay, stay === it.id ? 0 : slidesList.selectedIndex);
+        } catch (e) {
+          showError(e, 'Could not rename the section');
+        }
+      },
+    });
+  }
+
+  function colorSection(it) {
+    const stay = selectedItem()?.id ?? it.id;
+    openSectionColorDialog({
+      current: it.body,
+      onPick: async (color) => {
+        try {
+          await api.updateEventItem(it.id, { kind: 'section', title: it.title, body: color });
+          await loadItems(stay, stay === it.id ? 0 : slidesList.selectedIndex);
+        } catch (e) {
+          showError(e, 'Could not set the color');
+        }
+      },
+    });
+  }
+
+  // A section moves together with the items under it, past the neighboring section.
+  async function moveSection(delta, it) {
+    const i = items.indexOf(it);
+    const end = sectionEnd(i);
+    const count = end - i;
+    let to;
+    if (delta < 0) {
+      if (i === 0) return;
+      let p = i - 1;
+      while (p > 0 && items[p].kind !== 'section') p--;
+      to = items[p].kind === 'section' ? p : 0;
+    } else {
+      if (end >= items.length) return;
+      to = i + (sectionEnd(end) - end); // the section after it moves up past the block, which then lands behind it
+    }
+    await api.moveEventItemTo(it.id, to, count);
+    await loadItems(selectedItem()?.id ?? it.id, 0);
+    runList.focus();
+  }
+
+  // A section dropped on a place of the list (`to` is where the dragged row would end up on its own).
+  async function moveSectionTo(from, to) {
+    const count = sectionEnd(from) - from;
+    const place = to >= from ? to + 1 : to; // the gap it was dropped in
+    if (place >= from && place <= from + count) return; // inside its own items
+    await api.moveEventItemTo(items[from].id, place > from ? place - count : place, count);
+    await loadItems(items[from].id);
+    runList.focus();
+  }
+
   // ----- run sheet editing -----
   const addMenu = createSelect({
     label: 'Add to run sheet',
@@ -655,6 +820,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     { value: 'video', label: 'Video' },
     { value: 'audio', label: 'Audio' },
     { value: 'camera', label: 'Live video' },
+    { value: 'section', label: 'Section' },
   ]);
   $('add-item-slot').append(addMenu.el);
 
@@ -671,6 +837,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
 
   async function addItem(kind) {
     if (!event) return;
+    if (kind === 'section') { addSection(); return; }
     const add = async (payload) => {
       const id = await api.addEventItem(event.id, payload);
       await loadEvents(event.id); // refresh the item counts too
@@ -689,6 +856,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   // Edits an item of the run sheet: the selected one, or the one that was right-clicked (the selection stays where it is).
   function editItem(it = selectedItem()) {
     if (!it) return;
+    if (it.kind === 'section') { renameSection(it); return; }
     const stay = selectedItem()?.id ?? it.id;
     const save = async (payload) => {
       await api.updateEventItem(it.id, payload);
@@ -738,6 +906,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
 
   async function moveItem(delta, it = selectedItem()) {
     if (!it) return false;
+    if (it.kind === 'section') { await moveSection(delta, it); return undefined; }
     const stay = selectedItem()?.id ?? it.id;
     await api.moveEventItem(it.id, delta);
     await loadItems(stay, stay === it.id ? 0 : slidesList.selectedIndex);
@@ -749,7 +918,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   const notifyBackground = () => bgListeners.forEach((f) => f());
   function describeSelectedBackground() {
     const it = selectedItem();
-    if (!it) return { color: '#000000', image: null, label: 'Select an item', disabled: true };
+    if (!it || it.kind === 'section') return { color: '#000000', image: null, label: it ? 'Not for a section' : 'Select an item', disabled: true };
     const { display, media } = store.get();
     const d = describeBackground(it.eff, display, media);
     return { ...d, label: it.bg.mode === 'inherit' ? `${d.label} (same as above)` : d.label, disabled: false };
@@ -757,7 +926,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
 
   function changeBackground() {
     const it = selectedItem();
-    if (!it) return;
+    if (!it || it.kind === 'section') return;
     openBackgroundPicker({
       store,
       title: `Background from "${it.title}" on`,
@@ -974,7 +1143,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       // Text color of the selected item. It is stored with the background (and so inherited with it): changing
       // it on an item that only inherits copies the background it shows into the item first.
       getText: () => selectedItem()?.eff?.text ?? resolveTheme(themeOf(selectedItem()), store).color,
-      textDisabled: () => !selectedItem(),
+      textDisabled: () => !selectedItem() || selectedItem().kind === 'section',
       canResetText: () => !!selectedItem() && selectedItem().bg.mode !== 'inherit' && !!selectedItem().bg.text,
       async setText(text) {
         const it = selectedItem();
@@ -989,7 +1158,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
         await loadItems(it.id);
       },
       getTheme: () => selectedItem()?.theme_id ?? null,
-      themeDisabled: () => !selectedItem() || selectedItem().kind === 'design', // a designed slide is its own theme
+      themeDisabled: () => !selectedItem() || selectedItem().kind === 'design' || selectedItem().kind === 'section', // a designed slide is its own theme
       async setTheme(themeId) {
         const it = selectedItem();
         if (!it) return;
@@ -997,7 +1166,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
         await loadItems(it.id);
       },
       getTransition: () => selectedItem()?.transition ?? null,
-      transitionDisabled: () => !selectedItem(),
+      transitionDisabled: () => !selectedItem() || selectedItem().kind === 'section',
       async setTransition(transition) {
         const it = selectedItem();
         if (!it) return;

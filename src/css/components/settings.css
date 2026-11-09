@@ -40,6 +40,9 @@
 .swatch { width: 18px; height: 18px; padding: 0; border: 1px solid var(--border); border-radius: 3px; }
 .swatch:hover { border-color: var(--text-dim); }
 .swatch[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
+.color-choices { display: flex; flex-wrap: wrap; gap: 10px; padding: 4px 0; }
+.color-choices .swatch { width: 26px; height: 26px; }
+.swatch-none { background: var(--panel-alt); background-image: linear-gradient(135deg, transparent 46%, var(--text-dim) 46%, var(--text-dim) 54%, transparent 54%); }
 .swatch-custom { position: relative; background: conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
 .swatch-custom.has-color::after { content: ''; position: absolute; inset: 3px; border-radius: 50%; background: var(--own); border: 1px solid rgba(255, 255, 255, 0.85); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
 .color-picker { position: fixed; z-index: 300; width: 200px; padding: 8px; display: flex; flex-direction: column; gap: 8px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28); }

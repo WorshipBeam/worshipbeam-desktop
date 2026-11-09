@@ -424,9 +424,9 @@ async fn move_event_item(s: State<'_, Dbs>, id: i64, delta: i64) -> Result<(), S
 }
 
 #[tauri::command]
-async fn move_event_item_to(s: State<'_, Dbs>, id: i64, index: i64) -> Result<(), String> {
+async fn move_event_item_to(s: State<'_, Dbs>, id: i64, index: i64, count: Option<i64>) -> Result<(), String> {
     let c = s.events.lock().map_err(err)?;
-    events::move_item_to(&c, id, index).map_err(err)
+    events::move_items_to(&c, id, count.unwrap_or(1), index).map_err(err)
 }
 
 /// Verses of one chapter (a range, or all) in one to three translations, with display references.

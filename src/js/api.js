@@ -36,7 +36,8 @@ export const exportDesign = (id, path) => invoke('export_design', { id, path });
 export const importDesign = (path) => invoke('import_design', { path });
 export const deleteDesign = (id) => invoke('delete_design', { id });
 export const moveEventItem = (id, delta) => invoke('move_event_item', { id, delta });
-export const moveEventItemTo = (id, index) => invoke('move_event_item_to', { id, index });
+// `count` items from `id` on move together (a section and the items under it).
+export const moveEventItemTo = (id, index, count = 1) => invoke('move_event_item_to', { id, index, count });
 export const biblePassage = (translations, book, chapter, verseStart, verseEnd) =>
   invoke('bible_passage', { translations, book, chapter, verseStart: verseStart ?? null, verseEnd: verseEnd ?? null });
 export const { convertFileSrc } = window.__TAURI__.core;
