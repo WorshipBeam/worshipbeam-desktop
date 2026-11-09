@@ -68,7 +68,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       const [text, kind] = KIND_TAG[it.kind];
       row.classList.add('run-item');
       row.classList.toggle('missing', it.missing);
-      row.append(grip());
+      if (items.length > 1) row.append(grip()); // with one item there is nothing to reorder
       row.append(el('span', `tag tag-${kind}`, text));
       const title = el('span', 'grow', it.title);
       if (it.lang) title.lang = it.lang;

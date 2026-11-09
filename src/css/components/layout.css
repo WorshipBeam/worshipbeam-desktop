@@ -430,4 +430,5 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 /* The dots that show a row can be dragged to a new place: faint at rest, clearer on the hovered and selected row. */
 .row-grip { flex: none; display: inline-flex; align-items: center; margin-left: -4px; color: var(--text-dim); opacity: 0.3; cursor: grab; }
 .row:hover .row-grip, .row[aria-selected="true"] .row-grip { opacity: 0.8; }
+.listbox:focus .row[aria-selected="true"] .row-grip { color: inherit; }
 .row.dragging .row-grip { cursor: grabbing; }

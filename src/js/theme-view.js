@@ -594,7 +594,7 @@ export function createThemeView({ store, mode = 'theme' }) {
       renderRow(r, s, i) {
         const text = firstTextOf(s);
         const line = el('span', 'slide-row');
-        line.append(grip(), el('span', 'slide-num', String(i + 1)), el('span', `slide-text${text ? '' : ' dim'}`, text || '(no text)'));
+        line.append(...(deck.length > 1 ? [grip()] : []), el('span', 'slide-num', String(i + 1)), el('span', `slide-text${text ? '' : ' dim'}`, text || '(no text)'));
         r.append(line);
       },
       onSelect: (_, i) => { if (i !== slideAt) selectSlide(i); },
