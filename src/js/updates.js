@@ -10,18 +10,25 @@ const DAY = 24 * 60 * 60 * 1000;
 
 export const autoCheckOn = () => getPref('updateCheck') !== '0'; // on unless switched off
 export const setAutoCheck = (on) => setPref('updateCheck', on ? '1' : '0');
+// Beta versions are off unless the user opts in. The check then also reads the beta file and offers the higher version.
+export const betaOn = () => getPref('betaUpdates') === '1';
+export const setBeta = (on) => setPref('betaUpdates', on ? '1' : '0');
 
 // Resolves to { state: 'newer' | 'current' | 'none' | 'offline', info }. 'none': the site has no update file yet.
 // The newer version, if any, is also put in the store (`update`) and remembered for the next start.
+let latestCheck = 0;
 export async function checkForUpdates(store) {
+  const mine = ++latestCheck; // a check that is overtaken by a newer one (the Beta switch) does not store its answer
   let result;
   try {
-    const status = await api.checkForUpdates();
+    const status = await api.checkForUpdates(betaOn());
     result = status ? { state: status.newer ? 'newer' : 'current', info: status } : { state: 'none' };
     setPref('lastUpdateCheck', String(Date.now()));
   } catch {
     result = { state: 'offline' };
   }
+  // Offline says nothing about what is out there: a version found earlier stays shown.
+  if (result.state === 'offline' || mine !== latestCheck) return result;
   const found = result.state === 'newer' ? result.info : null;
   setPref('updateInfo', found ? JSON.stringify(found) : '');
   store.set({ update: found });
@@ -33,7 +40,7 @@ export async function checkForUpdates(store) {
 export async function startUpdates(store) {
   try {
     const saved = JSON.parse(getPref('updateInfo', '') || 'null');
-    if (saved && saved.current === (await api.getAppVersion())) store.set({ update: saved });
+    if (saved && saved.current === (await api.getAppVersion()) && (saved.channel !== 'beta' || betaOn())) store.set({ update: saved }); // a beta found earlier is dropped once Beta is off
   } catch { /* a damaged note is simply ignored */ }
   if (autoCheckOn() && Date.now() - Number(getPref('lastUpdateCheck', '0')) > DAY) checkForUpdates(store);
 }
@@ -56,7 +63,7 @@ export async function installUpdate(store) {
       const [done, total] = e.payload;
       if (total) { fill.classList.remove('moving'); fill.style.transform = `scaleX(${Math.min(1, done / total)})`; text.textContent = `Downloading… ${Math.round((done / total) * 100)}%`; }
     });
-    await api.installUpdate(); // restarts the app when it succeeds
+    await api.installUpdate(betaOn() ? store.get().update?.channel ?? 'stable' : 'stable'); // restarts the app when it succeeds
   } catch (e) {
     off();
     installing = false;

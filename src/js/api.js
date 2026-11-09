@@ -54,12 +54,12 @@ export const setEventBackground = (id, background) => invoke('set_event_backgrou
 export const listThemes = () => invoke('list_themes');
 export const listSystemFonts = () => invoke('list_system_fonts');
 export const getAppVersion = () => invoke('get_app_version');
-export const checkForUpdates = () => invoke('check_for_updates');
+export const checkForUpdates = (beta = false) => invoke('check_for_updates', { beta });
 export const searchOnlineSongs = (query, lang) => invoke('search_online_songs', { query, lang });
 export const onlineSong = (id) => invoke('online_song', { id });
 export const addOnlineSong = (id, searchExtra) => invoke('add_online_song', { id, searchExtra });
 export const openWebBrowser = (query) => invoke('open_web_browser', { query });
-export const installUpdate = () => invoke('install_update');
+export const installUpdate = (channel = 'stable') => invoke('install_update', { channel });
 export const openDownload = (url) => invoke('open_download', { url });
 export const createTheme = (name, theme) => invoke('create_theme', { name, theme });
 export const updateTheme = (id, name, theme) => invoke('update_theme', { id, name, theme });

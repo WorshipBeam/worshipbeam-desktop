@@ -7,12 +7,17 @@
 //!    "downloads": { "macos": "https://worshipbeam.com/downloads/...dmg", "windows": "https://worshipbeam.com/downloads/...exe" } }`
 //! The same file also carries the updater plugin's `"platforms": { "darwin-aarch64": { "signature", "url" }, "darwin-x86_64": {...}, "windows-x86_64": {...} }`.
 //! Every link must be on worshipbeam.com over HTTPS; anything else is ignored.
+//!
+//! Beta channel: a user who opts in also reads `https://worshipbeam.com/updates/beta.json` (same format) and is offered
+//! the higher of the two versions, so a stable release reaches them without touching the beta file. A beta is the next
+//! plain number; promoting it to stable means pointing `latest.json` at the same installer.
 
 use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::time::Duration;
 
-const LATEST_URL: &str = "https://worshipbeam.com/updates/latest.json";
+pub const LATEST_URL: &str = "https://worshipbeam.com/updates/latest.json";
+pub const BETA_URL: &str = "https://worshipbeam.com/updates/beta.json";
 const HOSTS: [&str; 2] = ["worshipbeam.com", "www.worshipbeam.com"];
 /// The file is a few hundred bytes; anything much bigger is not ours.
 const MAX_BYTES: u64 = 64 * 1024;
@@ -49,6 +54,8 @@ pub struct Status {
     pub page: Option<String>,
     /// The file has a signed update for this system, so the app can install it by itself.
     pub installable: bool,
+    /// Which file this came from: "stable" or "beta". The in-app install reads the same file.
+    pub channel: &'static str,
 }
 
 /// An HTTPS link on one of our own hosts, with nothing in it that a program launcher could misread.
@@ -111,6 +118,7 @@ pub fn parse(body: &str, current: &str) -> Result<Status, String> {
     let installable = installable_here(&latest.platforms);
     Ok(Status {
         installable,
+        channel: "stable",
         current: current.to_string(),
         newer: is_newer(&version, current),
         version,
@@ -128,9 +136,29 @@ fn agent() -> ureq::Agent {
 
 /// Reads the update file. `Ok(None)` means the site answered but has no update file (yet); an error means it could not
 /// be reached.
-pub fn fetch(current: &str) -> Result<Option<Status>, String> {
+pub fn fetch(current: &str, beta: bool) -> Result<Option<Status>, String> {
+    let stable = fetch_file(LATEST_URL, current);
+    if !beta {
+        return stable;
+    }
+    let beta = fetch_file(BETA_URL, current).map(|found| found.map(|s| Status { channel: "beta", ..s }));
+    pick(stable, beta)
+}
+
+/// The higher version of the stable and beta files. A file that is missing or cannot be read does not hide the other.
+fn pick(stable: Result<Option<Status>, String>, beta: Result<Option<Status>, String>) -> Result<Option<Status>, String> {
+    match (stable, beta) {
+        (Ok(Some(s)), Ok(Some(b))) => Ok(Some(if is_newer(&b.version, &s.version) { b } else { s })),
+        (Ok(s), Ok(b)) => Ok(s.or(b)),
+        (Ok(Some(s)), Err(_)) => Ok(Some(s)),
+        (Err(_), Ok(Some(b))) => Ok(Some(b)),
+        (Err(e), _) | (_, Err(e)) => Err(e),
+    }
+}
+
+fn fetch_file(first: &str, current: &str) -> Result<Option<Status>, String> {
     let agent = agent();
-    let mut url = LATEST_URL.to_string();
+    let mut url = first.to_string();
     for _ in 0..4 {
         if !trusted_link(&url) {
             return Err("The update file moved somewhere that is not worshipbeam.com.".into());
@@ -174,6 +202,25 @@ mod tests {
         for bad in ["", "abc", "1.2", "1.2.3.4", "1.x.0"] {
             assert!(!is_newer(bad, "1.0.0"), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_beta_channel_offers_the_higher_version() {
+        let file = |v: &str| parse(&format!(r#"{{"version":"{v}"}}"#), "0.1.7").unwrap();
+        let beta = |v: &str| Status { channel: "beta", ..file(v) };
+        let pair = |r: Result<Option<Status>, String>| r.unwrap().map(|s| (s.version, s.channel.to_string()));
+        let want = |v: &str, c: &str| Some((v.to_string(), c.to_string()));
+        // The beta is ahead of stable: the beta is offered. A stable release above the beta wins, and a tie is stable.
+        assert_eq!(pair(pick(Ok(Some(file("0.1.7"))), Ok(Some(beta("0.1.8"))))), want("0.1.8", "beta"));
+        assert_eq!(pair(pick(Ok(Some(file("1.0.0"))), Ok(Some(beta("0.1.9"))))), want("1.0.0", "stable"));
+        assert_eq!(pair(pick(Ok(Some(file("0.1.8"))), Ok(Some(beta("0.1.8"))))), want("0.1.8", "stable"));
+        // A missing or unreachable file does not hide the other one.
+        assert_eq!(pair(pick(Ok(Some(file("0.1.7"))), Ok(None))), want("0.1.7", "stable"));
+        assert_eq!(pair(pick(Ok(Some(file("0.1.7"))), Err("x".into()))), want("0.1.7", "stable"));
+        assert_eq!(pair(pick(Err("x".into()), Ok(Some(beta("0.1.8"))))), want("0.1.8", "beta"));
+        assert_eq!(pair(pick(Ok(None), Ok(Some(beta("0.1.8"))))), want("0.1.8", "beta"));
+        assert!(pick(Err("x".into()), Ok(None)).is_err());
+        assert_eq!(pair(pick(Ok(None), Ok(None))), None);
     }
 
     #[test]

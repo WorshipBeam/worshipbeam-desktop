@@ -86,7 +86,17 @@
 
 /* Updates */
 .update-status { margin-top: 8px; display: grid; gap: 6px; }
-.update-box { display: grid; gap: 6px; justify-items: start; padding: 8px 10px; border: 1px solid var(--accent); border-radius: var(--radius); }
+.update-box { display: grid; gap: 8px; justify-items: start; padding: 10px 12px; border: 1px solid var(--accent); border-left-width: 3px; border-radius: var(--radius); background: var(--panel-alt); }
+.update-head { display: flex; align-items: center; gap: 8px; color: var(--accent); }
+.update-head strong { color: var(--text); }
+.update-head .hint { margin: 0; }
+.update-line { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.5; color: var(--text-dim); }
+.update-line .icon { flex: none; margin-top: 2px; }
+.update-line.ok .icon { color: var(--tag-bridge); }
+.update-line.ok { color: var(--text); }
+.update-line.warn .icon { color: var(--tag-chorus); }
+.update-line.warn { color: var(--text); }
+.update-line.info .icon { color: var(--accent); }
 .update-notes { white-space: pre-wrap; }
 #btn-settings.has-update { position: relative; }
 #btn-settings.has-update::after { content: ""; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }

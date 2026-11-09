@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Import several theme or design files at once, or drop `.wbtheme` and `.wbslide` files on the window from any tab. Files that cannot be added are listed together at the end.
 - Sections in an event's run sheet. A section is a heading that groups the items below it (Worship, Sermon, Offering). Sections can have a color, shown as a bar down the section and its items. Sections collapse and expand, are renamed in place, and move together with their items by dragging or Alt+Up and Alt+Down. They appear as headings when the run sheet is printed or exported.
 - Change song for a song in an event, from the button above the slides or the right-click menu. The song keeps its place in the run sheet.
+- Beta versions. In Settings > General, turn on Beta versions to get new versions before the general release. The update check then also reads a beta file and offers the higher version, so a stable release still reaches you. Turning it off keeps the version you have until a newer stable one comes out.
 - A card size slider for the slide grid, in Settings > General.
 - Live preview in Settings > Output replaces Preview animation. On, the small preview in the Live pane shows what the projector shows: transitions, background videos, scrolling text and live video feeds. Off, it is a still preview that uses less CPU and memory. It is on unless Preview animation was turned off before.
 - Resizable lists in the Themes and Designs tabs: the list, the slides of a design, and the layers.

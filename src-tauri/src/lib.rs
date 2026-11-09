@@ -185,21 +185,25 @@ async fn add_online_song(app: tauri::AppHandle, id: i64, search_extra: Option<St
 /// Looks for a newer version on worshipbeam.com. `None` when the site has no update file; an error when it cannot be
 /// reached (the page decides whether to say so).
 #[tauri::command]
-async fn check_for_updates(app: tauri::AppHandle) -> Result<Option<updates::Status>, String> {
+async fn check_for_updates(app: tauri::AppHandle, beta: Option<bool>) -> Result<Option<updates::Status>, String> {
     let current = app.package_info().version.to_string();
-    tauri::async_runtime::spawn_blocking(move || updates::fetch(&current)).await.map_err(err)?
+    let beta = beta.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || updates::fetch(&current, beta)).await.map_err(err)?
 }
 
 /// Downloads the newer version, installs it and restarts the app. The download is checked against the public key in
 /// tauri.conf.json, so a file that was not signed by us is refused. Progress goes to the page as `update:progress`.
 #[tauri::command]
-async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+async fn install_update(app: tauri::AppHandle, channel: Option<String>) -> Result<(), String> {
     use tauri_plugin_updater::UpdaterExt;
     // Restarting closes the output screens, so never do it in the middle of a service.
     if app.webview_windows().keys().any(|label| label.starts_with("out-")) {
         return Err("Stop presenting first. WorshipBeam restarts to finish the update, which would close the screens.".into());
     }
-    let update = app.updater().map_err(err)?.check().await.map_err(err)?.ok_or("There is no newer version to install.")?;
+    // The file the update was found in: the beta file only when that is where the newer version came from.
+    let feed = if channel.as_deref() == Some("beta") { updates::BETA_URL } else { updates::LATEST_URL };
+    let feed = tauri::Url::parse(feed).map_err(err)?;
+    let update = app.updater_builder().endpoints(vec![feed]).map_err(err)?.build().map_err(err)?.check().await.map_err(err)?.ok_or("There is no newer version to install.")?;
     let mut downloaded: u64 = 0;
     let progress = app.clone();
     update

@@ -15,7 +15,7 @@ import { SCRIPT_OF, sampleText } from './fonts.js';
 import { openLanguagePicker } from './components/language-select.js';
 import { getJson, setJson, livePreviewOn, setPref } from './prefs.js';
 import * as api from './api.js';
-import { autoCheckOn, setAutoCheck, checkForUpdates, installUpdate } from './updates.js';
+import { autoCheckOn, setAutoCheck, betaOn, setBeta, checkForUpdates, installUpdate } from './updates.js';
 import { renderLines, setLanguageStyles } from './render.js';
 import { showError } from './components/error-dialog.js';
 import { icon } from './icons.js';
@@ -82,14 +82,26 @@ function updatesSection(store) {
   const show = (result) => {
     status.replaceChildren();
     const info = result?.info ?? store.get().update;
-    if (result?.state === 'current') status.append(el('div', 'hint', `You are up to date (version ${info.current}).`));
-    else if (result?.state === 'none') status.append(el('div', 'hint', 'No update has been published yet.'));
-    else if (result?.state === 'offline') status.append(el('div', 'hint', 'Could not reach worshipbeam.com. Check the internet connection and try again.'));
+    const line = (kind, name, text) => {
+      const row = el('div', `update-line ${kind}`);
+      row.append(icon(name, 16), el('span', '', text));
+      return row;
+    };
+    if (result?.state === 'current') status.append(line('ok', 'circle-check', `You are up to date (version ${info.current}).`));
+    else if (result?.state === 'none') status.append(line('info', 'info', 'No update has been published yet.'));
+    else if (result?.state === 'offline') status.append(line('warn', 'triangle-alert', 'Could not reach worshipbeam.com. Check the internet connection and try again.'));
     const found = store.get().update;
     if (found) {
       const box = el('div', 'update-box');
-      box.append(el('strong', '', `Version ${found.version} is available`), found.released ? el('span', 'hint', ` (${found.released})`) : '');
+      const head = el('div', 'update-head');
+      head.append(icon('download', 16), el('strong', '', `Version ${found.version}${found.channel === 'beta' ? ' (beta)' : ''} is available`), found.released ? el('span', 'hint', `(${found.released})`) : '');
+      box.append(head);
       if (found.notes) box.append(el('div', 'update-notes', found.notes));
+      if (found.channel === 'beta') {
+        const warn = el('div', 'update-line warn');
+        warn.append(icon('triangle-alert', 16), el('span', '', 'This is a beta. Try it during the week, not before a service.'));
+        box.append(warn);
+      }
       box.append(el('div', 'hint', found.installable ? 'WorshipBeam downloads it, installs it and restarts. Your songs, events, themes and settings are kept.' : 'Close WorshipBeam, then open the downloaded installer. Your songs, events, themes and settings are kept.'));
       const link = found.download ?? found.page;
       if (found.installable) {
@@ -108,21 +120,47 @@ function updatesSection(store) {
   };
   const check = el('button', 'btn', 'Check for updates');
   check.type = 'button';
-  check.addEventListener('click', async () => {
+  let checking = 0;
+  const runCheck = async () => {
+    checking++;
     check.disabled = true;
     status.replaceChildren(el('div', 'hint', 'Checking…'));
-    show(await checkForUpdates(store));
-    check.disabled = false;
-  });
+    const result = await checkForUpdates(store);
+    if (--checking === 0) { show(result); check.disabled = false; } // the last check running shows the answer
+  };
+  check.addEventListener('click', runCheck);
   const auto = createSelect({ label: 'Check for updates automatically', onChange: (v) => setAutoCheck(v === 'on') });
   auto.setOptions([{ value: 'on', label: 'Once a day' }, { value: 'off', label: 'Never' }]);
   auto.setValue(autoCheckOn() ? 'on' : 'off');
+  const beta = createSelect({
+    label: 'Beta versions',
+    onChange: async (v) => {
+      if (v === 'on') {
+        const ok = await confirmDialog({
+          openModal,
+          title: 'Turn on beta versions?',
+          confirmLabel: 'Turn on',
+          danger: false,
+          build(body) {
+            body.append(el('div', 'confirm-text', 'Beta versions are still being checked and may have problems. Do not use one in a live service until you have tried it on your own setup.'));
+            body.append(el('div', 'hint', 'If you use WorshipBeam on weekends, try a beta during the week, not on Sunday morning.'));
+          },
+        });
+        if (!ok) { beta.setValue('off'); return; }
+      }
+      setBeta(v === 'on');
+      runCheck();
+    },
+  });
+  beta.setOptions([{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }]);
+  beta.setValue(betaOn() ? 'on' : 'off');
   show(null);
   return [
     el('div', 'form-section', 'Updates'),
     settingRow('Version', version),
     settingRow('Automatic check', auto.el),
-    el('div', 'hint', 'Reads one small file from worshipbeam.com, once a day when the app starts, and tells you if a newer version is out. Nothing else is sent, and nothing is installed until you click Update.'),
+    settingRow('Beta versions', beta.el),
+    el('div', 'hint', 'Get new versions early. They may still have problems, so try them during the week, not before a service.'),
     check,
     status,
   ];

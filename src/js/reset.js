@@ -11,7 +11,7 @@ const PREFERENCE_KEYS = [
   'autoLive', 'showChords', 'settingsOpen', 'timerOpen',
   'w-list', 'w-slides', 'w-right', 'w-props', 'w-media', 'h-events', // pane sizes
   'lastEvent', 'customLangs', 'fontLangs',
-  'updateCheck', 'lastUpdateCheck', 'updateInfo', // the update check
+  'updateCheck', 'betaUpdates', 'lastUpdateCheck', 'updateInfo', // the update check
   'theme',        // light / dark mode
   'livePreview', 'previewAnimation', // the Live pane's preview
 ];
