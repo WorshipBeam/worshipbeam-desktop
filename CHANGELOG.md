@@ -10,18 +10,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- A design can have several slides. In the Designs tab, add, duplicate, delete and reorder the slides of a design, and each slide has its own background and layers. In an event, a design shows one card per slide and the next and previous keys step through them. Designs with several slides export as `.wbslide` files that older versions refuse as newer.
-- Import several theme or design files at once, or drop `.wbtheme` and `.wbslide` files on the window from any tab. Files that cannot be added are listed together at the end.
-- Sections in an event's run sheet. A section is a heading that groups the items below it (Worship, Sermon, Offering). Sections can have a color, shown as a bar down the section and its items. Sections collapse and expand, are renamed in place, and move together with their items by dragging or Alt+Up and Alt+Down. They appear as headings when the run sheet is printed or exported.
-- Change song for a song in an event, from the button above the slides or the right-click menu. The song keeps its place in the run sheet.
-- Beta versions. In Settings > General, turn on Beta versions to get new versions before the general release. The update check then also reads a beta file and offers the higher version, so a stable release still reaches you. Turning it off keeps the version you have until a newer stable one comes out.
+- A design can have several slides, each with its own background and layers. In an event, a design shows one card per slide.
+- Sections in an event's run sheet. A section is a heading, with an optional color, that groups the items below it (Worship, Sermon, Offering). Sections collapse and expand, and move together with their items. They appear as headings when the run sheet is printed or exported.
+- Change song in an event, to put a different song in the same place in the run sheet.
+- Beta versions. In Settings > General, turn on Beta versions to get new versions before the general release. Normal releases still reach you. The version shows a build number in brackets, such as 1.0.0 (13), in Settings and in About.
+- Live preview in Settings > Output replaces Preview animation. On, the small preview shows what the projector shows, including background videos, scrolling text and live video. Off, it is a still preview that uses less CPU and memory.
 - A card size slider for the slide grid, in Settings > General.
-- Live preview in Settings > Output replaces Preview animation. On, the small preview in the Live pane shows what the projector shows: transitions, background videos, scrolling text and live video feeds. Off, it is a still preview that uses less CPU and memory. It is on unless Preview animation was turned off before.
-- Resizable lists in the Themes and Designs tabs: the list, the slides of a design, and the layers.
-- Right-click menus in the lists: events, run-sheet items, songs, media, Bible history and Bible versions, theme and design lists and their slides and layers, and the live preview (black screen, hide the text, clear everything). A menu acts on the row you clicked without moving your selection, and the matching buttons that only repeated it were removed (Duplicate stays on Themes and Designs). The Menu key and Shift+F10 open the menu for the selected row.
-- Rename and duplicate in place. Double-click or press F2 to rename a theme, design or event right in its list, and a duplicate appears with its name ready to type, instead of a pop-up.
-- Drag grips on the lists that can be reordered (run sheet, design layers and slides), so it is clear they can be dragged.
-- In the song editor's Slides view, pressing Enter on an empty line starts a new slide, and Backspace at the start of a slide joins it to the one above.
+- Import several theme or design files at once, or drop them on the window.
+- Right-click menus in the lists, with the Menu key and Shift+F10. Rename or duplicate a theme, design or event right in its list.
+- Resizable lists in the Themes and Designs tabs.
+- In the song editor's Slides view, Enter on an empty line starts a new slide, and Backspace at the start of a slide joins it to the one above.
 
 ### Fixed
 
