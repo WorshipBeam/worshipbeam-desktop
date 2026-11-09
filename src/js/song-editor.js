@@ -264,6 +264,44 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
     c.lyrics.addEventListener('input', () => fitRows(c.lyrics));
     c.tlText.addEventListener('input', () => fitRows(c.tlText));
     c.lyrics.addEventListener('change', () => { if (c.tlOpen) refreshAuto(c); }); // fires when leaving the box
+    // A blank line (Enter on an empty line) ends the slide: what follows goes into a new slide of the same type, as in the Text tab.
+    c.lyrics.addEventListener('input', (e) => {
+      if (e.inputType !== 'insertLineBreak') return;
+      const ta = c.lyrics;
+      const at = ta.selectionStart;
+      const head = ta.value.slice(0, at);
+      // Enter at the end of a line in the middle of the lyrics leaves the caret on an empty line already (a blank line),
+      // so that splits at once; at the very end it takes a second Enter, so a new line can still be typed.
+      const blankAbove = /\n[ \t]*\n$/.test(head);
+      const blankHere = head.endsWith('\n') && ta.value[at] === '\n';
+      if (!blankAbove && !blankHere) return;
+      const before = head.replace(/\s+$/, '');
+      if (!before) { ta.value = ta.value.slice(at); ta.setSelectionRange(0, 0); fitRows(ta); return; }
+      const rest = ta.value.slice(at).replace(/^\s+/, '');
+      ta.value = before;
+      fitRows(ta);
+      const next = addCard({ kind: c.kind, custom: c.custom.value, key: '', lyrics: rest }, c);
+      next.lyrics.focus();
+      next.lyrics.setSelectionRange(0, 0);
+    });
+    // Backspace at the very start of a slide joins it to the one above (the opposite of a blank line splitting it).
+    // A slide with a hotkey or its own transliteration stays, so nothing is lost without asking.
+    c.lyrics.addEventListener('keydown', (e) => {
+      const ta = c.lyrics;
+      if (e.key !== 'Backspace' || e.isComposing || ta.selectionStart !== 0 || ta.selectionEnd !== 0) return;
+      const i = cards.indexOf(c);
+      if (i < 1 || c.hotkey.value.trim() || c.tlText.value.trim()) return;
+      e.preventDefault();
+      const prev = cards[i - 1];
+      const end = prev.lyrics.value.replace(/\s+$/, '').length;
+      const rest = ta.value.replace(/^\s+/, '');
+      cards.splice(i, 1);
+      layout();
+      markDirty();
+      insertAt(prev.lyrics, rest ? `\n${rest}` : '', { start: end, end: prev.lyrics.value.length });
+      prev.lyrics.setSelectionRange(end + 1, end + 1);
+      fitRows(prev.lyrics);
+    });
     c.lyrics.addEventListener('paste', (e) => {
       const text = e.clipboardData?.getData('text') ?? '';
       if (!text.includes('\n')) return;
