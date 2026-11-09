@@ -275,6 +275,7 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
       const blankAbove = /\n[ \t]*\n$/.test(head);
       const blankHere = head.endsWith('\n') && ta.value[at] === '\n';
       if (!blankAbove && !blankHere) return;
+      if (c.tlText.value.trim()) return; // its transliteration covers the whole slide and cannot be divided here
       const before = head.replace(/\s+$/, '');
       if (!before) { ta.value = ta.value.slice(at); ta.setSelectionRange(0, 0); fitRows(ta); return; }
       const rest = ta.value.slice(at).replace(/^\s+/, '');
@@ -285,21 +286,23 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
       next.lyrics.setSelectionRange(0, 0);
     });
     // Backspace at the very start of a slide joins it to the one above (the opposite of a blank line splitting it).
-    // A slide with a hotkey or its own transliteration stays, so nothing is lost without asking.
+    // A slide with a hotkey or its own transliteration, or of another type, stays, so nothing is lost without asking.
     c.lyrics.addEventListener('keydown', (e) => {
       const ta = c.lyrics;
       if (e.key !== 'Backspace' || e.isComposing || ta.selectionStart !== 0 || ta.selectionEnd !== 0) return;
       const i = cards.indexOf(c);
-      if (i < 1 || c.hotkey.value.trim() || c.tlText.value.trim()) return;
-      e.preventDefault();
       const prev = cards[i - 1];
+      if (i < 1 || c.hotkey.value.trim() || c.tlText.value.trim()) return;
+      if (c.kind !== prev.kind || (c.kind === 'custom' && c.custom.value.trim() !== prev.custom.value.trim())) return; // a different type would be lost
+      e.preventDefault();
       const end = prev.lyrics.value.replace(/\s+$/, '').length;
       const rest = ta.value.replace(/^\s+/, '');
       cards.splice(i, 1);
       layout();
       markDirty();
-      insertAt(prev.lyrics, rest ? `\n${rest}` : '', { start: end, end: prev.lyrics.value.length });
-      prev.lyrics.setSelectionRange(end + 1, end + 1);
+      insertAt(prev.lyrics, rest ? `${end ? '\n' : ''}${rest}` : '', { start: end, end: prev.lyrics.value.length });
+      const join = end ? end + 1 : 0;
+      prev.lyrics.setSelectionRange(join, join);
       fitRows(prev.lyrics);
     });
     c.lyrics.addEventListener('paste', (e) => {
