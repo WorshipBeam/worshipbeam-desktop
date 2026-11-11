@@ -62,6 +62,8 @@ function saveDisplay(d) {
 
 // How the words of a new slide appear (a theme's default "Animation"; a text layer and an item can have their own).
 export const TEXT_ANIMATIONS = [['none', 'None'], ['fade', 'Fade'], ['slide', 'Slide up'], ['slidedown', 'Slide down'], ['slideleft', 'Slide left'], ['slideright', 'Slide right'], ['zoom', 'Zoom'], ['words', 'Word by word'], ['wordsfade', 'Words fade'], ['wordspop', 'Words pop'], ['wordsslide', 'Words slide in'], ['wordsdrop', 'Words drop'], ['letters', 'Letter by letter'], ['lines', 'Line by line'], ['linesfade', 'Lines fade'], ['linesslide', 'Lines slide in'], ['blur', 'Blur in'], ['wordsblur', 'Words blur'], ['lettersblur', 'Letters blur'], ['linesblur', 'Lines blur']];
+// How the bars behind the lines of a text layer appear, when they animate on their own.
+export const BAR_ANIMATIONS = [['none', 'None'], ['fade', 'Fade'], ['slide', 'Slide up'], ['slidedown', 'Slide down'], ['slideleft', 'Slide left'], ['slideright', 'Slide right'], ['zoom', 'Zoom'], ['grow', 'Grow from the left'], ['growcenter', 'Grow from the center'], ['lines', 'Line by line'], ['linesfade', 'Lines fade'], ['linesslide', 'Lines slide in']];
 // How a changed background arrives. "fade" is the original Fade, which is now called Crossfade.
 const BG_CHANGES = [['none', 'Instant'], ['fade', 'Crossfade'], ['dipblack', 'Fade through black'], ['dipwhite', 'Fade through white'], ['zoomin', 'Zoom in'], ['zoomout', 'Zoom out'], ['pushleft', 'Push left'], ['pushright', 'Push right'], ['pushup', 'Push up'], ['pushdown', 'Push down'], ['slideleft', 'Slide in from the right'], ['slideright', 'Slide in from the left'], ['slideup', 'Slide in from the bottom'], ['slidedown', 'Slide in from the top']];
 

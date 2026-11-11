@@ -14,7 +14,7 @@ import { loadThemes, loadDesigns, enrichTheme } from './theme.js';
 import { loadMedia } from './media.js';
 import { getJson, setJson } from './prefs.js';
 import { openMediaPicker } from './media-picker.js';
-import { updateDisplay, TEXT_ANIMATIONS } from './display.js';
+import { updateDisplay, TEXT_ANIMATIONS, BAR_ANIMATIONS } from './display.js';
 import { blankLayer, fontStack, canSpace } from './render.js';
 import { showError } from './components/error-dialog.js';
 import { renameInList } from './components/inline-rename.js';
@@ -523,7 +523,7 @@ export function createThemeView({ store, mode = 'theme' }) {
   }
 
   // nullable: adds a "Same as theme" choice that stores null.
-  function choice(label, getObj, key, options, { numeric = false, rebuild = false, nullable = false, play = false } = {}) {
+  function choice(label, getObj, key, options, { numeric = false, rebuild = false, nullable = false, play = false, inheritLabel = 'Same as theme' } = {}) {
     const sel = createSelect({
       label,
       onChange: (v) => {
@@ -532,7 +532,7 @@ export function createThemeView({ store, mode = 'theme' }) {
         if (rebuild) renderPanel();
       },
     });
-    sel.setOptions([...(nullable ? [['', 'Same as theme']] : []), ...options].map(([value, text]) => ({ value, label: text })));
+    sel.setOptions([...(nullable ? [['', inheritLabel]] : []), ...options].map(([value, text]) => ({ value, label: text })));
     sel.setValue(getObj()[key] ?? (nullable ? '' : undefined));
     return sel.el;
   }
@@ -1132,6 +1132,14 @@ export function createThemeView({ store, mode = 'theme' }) {
       row('Effect', choice('Animation', L, 'animation', TEXT_ANIMATIONS, { nullable: true, play: true })),
       row('Speed', num(L, 'animation_ms', { min: 50, max: 3000, step: 50, unit: 'ms', inherit: () => draft.transition_ms, play: true, resetTitle: 'Use the speed of the theme' }).el),
       row('Start', choice('Animation start', L, 'animation_delay', [[0, 'With the others'], [300, 'Short delay'], [600, 'Medium delay'], [1000, 'Long delay']], { numeric: true, play: true })),
+      // The bars behind the lines come in with the text, or on their own.
+      ...(L().line_bg && ['lyrics', 'translit'].includes(L().kind) ? [
+        row('Bar effect', choice('Bar animation', L, 'bar_animation', BAR_ANIMATIONS, { nullable: true, play: true, rebuild: true, inheritLabel: 'With the text' })),
+        ...(L().bar_animation ? [
+          row('Bar speed', num(L, 'bar_animation_ms', { min: 50, max: 3000, step: 50, unit: 'ms', inherit: () => L().animation_ms ?? draft.transition_ms, play: true, resetTitle: 'Use the speed of the text' }).el),
+          row('Bar start', choice('Bar animation start', L, 'bar_animation_delay', [[0, 'With the text'], [300, 'Short delay'], [600, 'Medium delay'], [1000, 'Long delay']], { numeric: true, play: true })),
+        ] : []),
+      ] : []),
     ];
   }
 

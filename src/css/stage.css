@@ -3,7 +3,7 @@
 .stage.hidden { opacity: 0; }
 /* The copy of the old words that fades out under the new ones: only the words stay visible. */
 .layer-host.layer-out { z-index: 1; }
-.layer-out, .layer-out *:not(.bar-line > div):not(.text-gradient) { background: none !important; border-color: transparent !important; box-shadow: none !important; filter: none !important; }
+.layer-out, .layer-out *:not(.bar-bg):not(.text-gradient) { background: none !important; border-color: transparent !important; box-shadow: none !important; filter: none !important; }
 .layer-out .layer-shape, .layer-out .layer-image, .layer-out .layer-title, .layer-out .layer-next, .layer-out .layer-key,
 .layer-out .layer-clock, .layer-out .layer-timer, .layer-out .layer.layer-text, .layer-out .layer-marquee { visibility: hidden; }
 /* margin:auto centers without clipping the start edge when content overflows. */
@@ -14,6 +14,10 @@
 .layer:not(.layer-shape):not(.layer-image) { display: flex; flex-direction: column; min-width: 0; white-space: pre-wrap; }
 .layer-host > .layer:not(.layer-shape):not(.layer-group) { overflow: hidden; }
 .layer-group { isolation: isolate; }
+/* A bar behind a line of text is a box of its own, so it can animate apart from the words. */
+.bar-part { position: relative; isolation: isolate; }
+.bar-bg { position: absolute; inset: 0; z-index: -1; }
+.bar-text { display: block; } /* same layout as plain text in the bar, but it can be moved */
 .layer-group > .layer { position: static; }
 .layer-group > .layer-backdrop { position: absolute; inset: 0; width: 100%; height: 100%; transform: none; }
 .layer-text { min-width: 0; }

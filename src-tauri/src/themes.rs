@@ -107,6 +107,13 @@ pub struct Layer {
     pub line_bg2: String,
     /// Bar gradient direction in degrees (0 is upward, 90 to the right, 180 downward).
     pub line_angle: i64,
+    /// How the bars behind the lines appear on a new slide (one of `BAR_ANIMATIONS`). None: they come with the text, as one
+    /// with their line, by the text's own animation. Set, the bars and the text animate on their own.
+    pub bar_animation: Option<String>,
+    /// How long the bars' animation takes, in milliseconds. None follows the text's speed.
+    pub bar_animation_ms: Option<i64>,
+    /// Milliseconds the bars wait before they appear.
+    pub bar_animation_delay: i64,
     /// "auto": as large as fits the layer. "fixed": the size below. (Groups and layers outside groups.)
     pub size_mode: String,
     /// Fixed text size, as a percentage of the screen height (8 is about 86 px on a 1080-pixel screen).
@@ -208,6 +215,9 @@ impl Default for Layer {
             line_radius: 0,
             line_fit: "full".into(),
             line_fill: "solid".into(),
+            bar_animation: None,
+            bar_animation_ms: None,
+            bar_animation_delay: 0,
             line_bg2: "#000000".into(),
             line_angle: 90,
             size_mode: "fixed".into(),
@@ -331,6 +341,9 @@ impl Default for Theme {
     }
 }
 
+/// How the bars behind the lines can appear (see `Layer::bar_animation`).
+pub const BAR_ANIMATIONS: &[&str] = &["none", "fade", "slide", "slidedown", "slideleft", "slideright", "zoom", "grow", "growcenter", "lines", "linesfade", "linesslide"];
+
 /// How a new slide's text can appear (see `Theme::transition`). Items use the same list.
 pub const TRANSITIONS: &[&str] = &["none", "fade", "slide", "slidedown", "slideleft", "slideright", "zoom", "words", "wordsfade", "wordspop", "wordsslide", "wordsdrop", "letters", "lines", "linesfade", "linesslide", "blur", "wordsblur", "lettersblur", "linesblur"];
 
@@ -441,6 +454,13 @@ impl Layer {
         one_of(&self.line_fill, &["solid", "gradient"], "bar fill")?;
         self.line_bg2 = hex_alpha(&self.line_bg2).ok_or("Choose a valid line background color.")?;
         within(self.line_angle as f64, 0.0, 360.0, "Bar gradient angle")?;
+        if let Some(a) = &self.bar_animation {
+            one_of(a, BAR_ANIMATIONS, "bar animation")?;
+        }
+        if let Some(ms) = self.bar_animation_ms {
+            within(ms as f64, 0.0, 3000.0, "Bar animation speed")?;
+        }
+        within(self.bar_animation_delay as f64, 0.0, 3000.0, "Bar animation delay")?;
         one_of(&self.size_mode, &["auto", "fixed"], "size option")?;
         within(self.size, 1.0, 40.0, "Text size")?;
         within(self.scale as f64, 20.0, 200.0, "Text size")?;
@@ -832,6 +852,12 @@ mod tests {
         assert_eq!(err(with(Layer { animation: Some("spin".into()), ..layer("a", "translit") })), "Unknown animation.");
         assert_eq!(err(with(Layer { animation_delay: 5000, ..layer("a", "translit") })), "Animation delay must be between 0 and 3000.");
         assert_eq!((layer("a", "lyrics").animation, layer("a", "lyrics").animation_delay, layer("a", "lyrics").animation_ms), (None, 0, None));
+        // The bars behind the lines can have an animation of their own.
+        assert!(with(Layer { bar_animation: Some("grow".into()), bar_animation_ms: Some(600), bar_animation_delay: 200, ..layer("a", "lyrics") }).validate().is_ok());
+        assert_eq!(err(with(Layer { bar_animation: Some("words".into()), ..layer("a", "lyrics") })), "Unknown bar animation.");
+        assert_eq!(err(with(Layer { bar_animation_ms: Some(9000), ..layer("a", "lyrics") })), "Bar animation speed must be between 0 and 3000.");
+        assert_eq!(err(with(Layer { bar_animation_delay: -1, ..layer("a", "lyrics") })), "Bar animation delay must be between 0 and 3000.");
+        assert_eq!((layer("a", "lyrics").bar_animation, layer("a", "lyrics").bar_animation_ms, layer("a", "lyrics").bar_animation_delay), (None, None, 0));
         assert!(with(Layer { animation_ms: Some(1200), ..layer("a", "lyrics") }).validate().is_ok());
         assert_eq!(err(with(Layer { animation_ms: Some(9000), ..layer("a", "lyrics") })), "Animation speed must be between 0 and 3000.");
         let bg = |b: Background| Theme { background: b, ..Theme::default() };

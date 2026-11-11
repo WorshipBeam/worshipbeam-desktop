@@ -36,7 +36,7 @@ export const languageStylesKey = () => JSON.stringify(languageStyles);
 
 // Used when no theme is given (matches the "Default" theme).
 // A complete layer with the same defaults as the backend's.
-export const blankLayer = (id, kind, extra = {}) => ({ id, name: '', kind, visible: true, locked: false, x: 10, y: 10, w: 20, h: 20, opacity: 100, rotation: 0, font: null, weight: null, color: null, align: null, valign: null, shadow: null, line_height: null, animation: null, animation_delay: 0, animation_ms: null, text_case: 'none', letter_spacing: 0, space_all_scripts: false, outline_color: null, text_fill: 'solid', text_color2: '#ffe066', text_angle: 180, outline_width: 2, line_bg: null, line_pad: 1, line_gap: 0.8, line_radius: 0, line_fit: 'full', line_fill: 'solid', line_bg2: '#000000', line_angle: 90, size_mode: 'fixed', size: 6, shrink: true, scale: 100, fill_mode: 'solid', fill: '#1c6dd0', fill2: '#0b1d3a', angle: 180, fill_opacity: 100, radius: 0, border_color: null, border_width: 0, border_style: 'solid', box_shadow: 'none', pad: 0, text: '', layout: 'row', hide_when_empty: true, shape: 'rectangle', media_id: null, fit: 'contain', clock_format: '24h', show_seconds: false, source: 'item', next_lines: 'full', direction: 'column', gap: 1, grow: 1, marquee_dir: 'left', marquee_speed: 8, marquee_from: 'text', children: [], ...extra });
+export const blankLayer = (id, kind, extra = {}) => ({ id, name: '', kind, visible: true, locked: false, x: 10, y: 10, w: 20, h: 20, opacity: 100, rotation: 0, font: null, weight: null, color: null, align: null, valign: null, shadow: null, line_height: null, animation: null, animation_delay: 0, animation_ms: null, bar_animation: null, bar_animation_ms: null, bar_animation_delay: 0, text_case: 'none', letter_spacing: 0, space_all_scripts: false, outline_color: null, text_fill: 'solid', text_color2: '#ffe066', text_angle: 180, outline_width: 2, line_bg: null, line_pad: 1, line_gap: 0.8, line_radius: 0, line_fit: 'full', line_fill: 'solid', line_bg2: '#000000', line_angle: 90, size_mode: 'fixed', size: 6, shrink: true, scale: 100, fill_mode: 'solid', fill: '#1c6dd0', fill2: '#0b1d3a', angle: 180, fill_opacity: 100, radius: 0, border_color: null, border_width: 0, border_style: 'solid', box_shadow: 'none', pad: 0, text: '', layout: 'row', hide_when_empty: true, shape: 'rectangle', media_id: null, fit: 'contain', clock_format: '24h', show_seconds: false, source: 'item', next_lines: 'full', direction: 'column', gap: 1, grow: 1, marquee_dir: 'left', marquee_speed: 8, marquee_from: 'text', children: [], ...extra });
 const plain = (id, kind, extra) => blankLayer(id, kind, { fill_mode: 'none', size_mode: 'auto', ...extra });
 export const FALLBACK_THEME = {
   font: 'sans', weight: 500, color: '#ffffff', align: 'center', shadow: 'soft', line_height: 1.5, max_lines: 0,
@@ -251,10 +251,17 @@ function sliceGradient(holder, pieces) {
   }
 }
 
+// The pieces a text comes in by. Text in bars comes by line (a bar is cut with its line), unless the bars animate on their
+// own (`data-bars-apart`): then the words are free to come in any way, and by line means the text of each bar.
+function piecesFor(el, by) {
+  const apart = el.dataset.barsApart === '1';
+  const unit = by === 'lines' || (!apart && el.querySelector('.bar-line')) ? 'lines' : by;
+  return { unit, pieces: unit === 'lines' ? [...el.querySelectorAll(apart ? '.bar-text' : '.line')] : piecesIn(el, unit) };
+}
+
 function playStaggered(el, name, ms, delay = 0) {
   const { by, from } = STAGGER[name];
-  const unit = by === 'lines' || el.querySelector('.bar-line') ? 'lines' : by; // text in bars always comes by line
-  const pieces = unit === 'lines' ? [...el.querySelectorAll('.line')] : piecesIn(el, unit);
+  const { unit, pieces } = piecesFor(el, by);
   if (!pieces.length) { playTransition(el, 'fade', ms, delay); return; } // nothing to take apart (a title, a clock): fade it
   const holder = el.querySelector('.text-gradient');
   if (holder) sliceGradient(holder, pieces);
@@ -274,6 +281,7 @@ function playStaggered(el, name, ms, delay = 0) {
 // after the others; with no animation it then simply appears when the delay is over.
 function playTransition(el, name, ms = 250, delay = 0) {
   if (STAGGER[name]) { playStaggered(el, name, ms, delay); return; }
+  if (el.dataset.barsApart === '1') { el.querySelectorAll('.bar-text').forEach((t) => playTransition(t, name, ms, delay)); return; } // the bars have their own animation
   const wait = delay;
   const frames = name === 'blur' ? FRAMES.fade : FRAMES[name];
   if (!frames) {
@@ -300,13 +308,42 @@ function playOut(el, name, ms) {
 // as when they came in, so a word is never split in the middle of a conjunct.)
 function playStaggeredOut(el, name, ms) {
   const { by } = STAGGER[name];
-  const unit = by === 'lines' || el.querySelector('.bar-line') ? 'lines' : by;
-  const pieces = unit === 'lines' ? [...el.querySelectorAll('.line')] : piecesIn(el, unit);
+  const { unit, pieces } = piecesFor(el, by);
   if (!pieces.length) return [playOut(el, 'fade', ms)];
   const holder = el.querySelector('.text-gradient');
   if (holder) sliceGradient(holder, pieces);
   const step = Math.min(ms * STEP[unit], Math.max(0, 1500 - ms) / pieces.length);
   return pieces.map((p, i) => p.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms * PHASE, delay: i * step, easing: EASE_OUT, fill: 'forwards' }));
+}
+
+// The bars behind the lines of text, when they animate on their own (a layer's "Bar" settings): all together, or one after
+// the other for the line variants. Opacity and transform only.
+const BAR_FRAMES = {
+  ...FRAMES,
+  grow: [{ transform: 'scaleX(0)', transformOrigin: '0 50%' }, { transform: 'none', transformOrigin: '0 50%' }],
+  growcenter: [{ transform: 'scaleX(0)', transformOrigin: '50% 50%' }, { transform: 'none', transformOrigin: '50% 50%' }],
+};
+function barStep(name, ms, count) {
+  return STAGGER[name] ? Math.min(ms * STEP.lines, Math.max(0, 1500 - ms) / count) : 0;
+}
+function playBars(bars, name, ms, delay = 0) {
+  if (!bars.length) return;
+  const staggered = STAGGER[name];
+  const frames = staggered
+    ? [{ opacity: 0, ...(staggered.from ? { transform: staggered.from } : {}) }, { opacity: 1, ...(staggered.from ? { transform: 'none' } : {}) }]
+    : BAR_FRAMES[name];
+  if (!frames) { // no animation: with a delay the bars simply appear when it is over
+    if (delay > 0) bars.forEach((b) => b.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1, delay, fill: 'backwards' }));
+    return;
+  }
+  const step = barStep(name, ms, bars.length);
+  bars.forEach((b, i) => b.animate(frames, { duration: ms, delay: delay + i * step, easing: EASE_IN, fill: 'backwards' }));
+}
+function playBarsOut(bars, name, ms) {
+  const step = barStep(name, ms, bars.length);
+  return bars.map((b, i) => (STAGGER[name]
+    ? b.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms * PHASE, delay: i * step, easing: EASE_OUT, fill: 'forwards' })
+    : playOut(b, name, ms)));
 }
 
 // Keyframes shared by the background changes below.
@@ -730,9 +767,17 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     probes.forEach(({ line, b }, n) => {
       const rows = cut[n];
       line.replaceChildren(...rows.map((t, i) => {
+        // The bar is a box of its own behind the text, so it can animate apart from the words.
         const part = document.createElement('div');
-        part.textContent = t.trim();
-        part.style.cssText = `white-space: nowrap; background: ${b.paint}; padding: ${b.pad}; border-radius: ${b.radius};`;
+        part.className = 'bar-part';
+        const bg = document.createElement('div');
+        bg.className = 'bar-bg';
+        bg.style.cssText = `background: ${b.paint}; border-radius: ${b.radius};`;
+        const text = document.createElement('span');
+        text.className = 'bar-text';
+        text.textContent = t.trim();
+        part.append(bg, text);
+        part.style.cssText = `white-space: nowrap; padding: ${b.pad};`;
         if (b.fit === 'text') { part.style.width = 'fit-content'; part.style.alignSelf = b.edge; }
         else if (b.justify && i < rows.length - 1) part.style.textAlignLast = 'justify';
         return part;
@@ -856,7 +901,10 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       node.style.paintOrder = 'stroke fill';
     }
     const barred = !!l.line_bg && (l.kind === 'lyrics' || l.kind === 'translit');
-    if (barred) applyBars(text, l, k, H);
+    if (barred) {
+      applyBars(text, l, k, H);
+      if (l.bar_animation) node.dataset.barsApart = '1'; // the bars animate on their own (see playTransition, playBars)
+    }
     node.style.opacity = String(l.opacity / 100);
     textStyle(node, l);
     if (l.text_fill === 'gradient' && !barred) gradientText(node, text, l); // a bar would cover the gradient
@@ -1064,8 +1112,16 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     const was = new Map(animated.map(({ l }) => [l.id, l])); // the layers that were drawn, before they are drawn again
     const runs = [];
     for (const w of words) {
-      const { name, ms } = plan(was.get(w.dataset.lid));
-      if (name === 'none') w.remove(); // no animation: it is gone at once
+      const l = was.get(w.dataset.lid);
+      const { name, ms } = plan(l);
+      if (w.dataset.barsApart === '1' && l?.bar_animation) { // the bars leave their own way, and so do the words
+        const bars = [...w.querySelectorAll('.bar-bg')];
+        if (l.bar_animation === 'none') bars.forEach((b) => b.remove());
+        else runs.push(...playBarsOut(bars, l.bar_animation, l.bar_animation_ms ?? ms));
+        if (name === 'none') w.querySelectorAll('.bar-text').forEach((t) => t.remove());
+        else if (STAGGER[name]) runs.push(...playStaggeredOut(w, name, ms));
+        else runs.push(...[...w.querySelectorAll('.bar-text')].map((t) => playOut(t, name, ms)));
+      } else if (name === 'none') w.remove(); // no animation: it is gone at once
       else runs.push(...(STAGGER[name] ? playStaggeredOut(w, name, ms) : [playOut(w, name, ms)]));
     }
     Promise.allSettled(runs.map((a) => a.finished)).then(() => { if (token === outToken) outHost.replaceChildren(); });
@@ -1274,7 +1330,11 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       }
       // Each text has its own animation, else the item's, else the theme's (an item's replaces both).
       if (animate && changed) {
-        for (const { node, l } of animated) playTransition(node, state.transition ?? l.animation ?? theme.transition ?? 'fade', l.animation_ms ?? speed, l.animation_delay ?? 0);
+        for (const { node, l } of animated) {
+          const ms = l.animation_ms ?? speed;
+          playTransition(node, state.transition ?? l.animation ?? theme.transition ?? 'fade', ms, l.animation_delay ?? 0);
+          if (node.dataset.barsApart === '1') playBars([...node.querySelectorAll('.bar-bg')], l.bar_animation, l.bar_animation_ms ?? ms, l.bar_animation_delay ?? 0);
+        }
       }
       lastSignature = signature;
     },
