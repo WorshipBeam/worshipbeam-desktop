@@ -72,6 +72,13 @@ pub struct Layer {
     pub valign: Option<String>,
     pub shadow: Option<String>,
     pub line_height: Option<f64>,
+    /// How this text appears on a new slide (one of `TRANSITIONS`). None follows the theme's default animation; an item's own
+    /// animation replaces both. Only lyrics, transliteration and reference animate.
+    pub animation: Option<String>,
+    /// Milliseconds this text waits before it appears, so it can come after the other texts.
+    pub animation_delay: i64,
+    /// How long its animation takes, in milliseconds. None follows the theme's animation speed.
+    pub animation_ms: Option<i64>,
     /// "none" (as written), "upper" or "lower". A group's choice covers its texts that keep "none".
     pub text_case: String,
     /// Extra space between letters in em (negative pulls them together). Only scripts written as separate letters (Latin, Cyrillic, Greek and the like) unless `space_all_scripts` is on. A group's value covers its texts that keep 0.
@@ -184,6 +191,9 @@ impl Default for Layer {
             valign: None,
             shadow: None,
             line_height: None,
+            animation: None,
+            animation_delay: 0,
+            animation_ms: None,
             text_case: "none".into(),
             letter_spacing: 0.0,
             space_all_scripts: false,
@@ -295,7 +305,7 @@ pub struct Theme {
     /// ("words", "wordsfade", "wordspop", "wordsslide", "wordsdrop"), letter ("letters") or line ("lines", "linesfade",
     /// "linesslide") after another.
     pub transition: String,
-    /// How long the slide transition takes, in milliseconds.
+    /// How long the text animation takes, in milliseconds.
     pub transition_ms: i64,
     /// Replaces the event's background when it is not "inherit" (a plain green here is for a lower third keyed over video).
     pub background: Background,
@@ -321,8 +331,8 @@ impl Default for Theme {
     }
 }
 
-/// How a new slide can appear (see `Theme::transition`). Items use the same list.
-pub const TRANSITIONS: &[&str] = &["none", "fade", "slide", "slidedown", "slideleft", "slideright", "zoom", "words", "wordsfade", "wordspop", "wordsslide", "wordsdrop", "letters", "lines", "linesfade", "linesslide"];
+/// How a new slide's text can appear (see `Theme::transition`). Items use the same list.
+pub const TRANSITIONS: &[&str] = &["none", "fade", "slide", "slidedown", "slideleft", "slideright", "zoom", "words", "wordsfade", "wordspop", "wordsslide", "wordsdrop", "letters", "lines", "linesfade", "linesslide", "blur", "wordsblur", "lettersblur", "linesblur"];
 
 fn one_of(value: &str, allowed: &[&str], what: &str) -> Result<(), String> {
     if allowed.contains(&value) { Ok(()) } else { Err(format!("Unknown {what}.")) }
@@ -408,6 +418,13 @@ impl Layer {
         self.color = optional_hex(self.color.take(), "text")?;
         if let Some(l) = self.line_height {
             within(l, 0.5, 4.0, "Line spacing")?;
+        }
+        if let Some(a) = &self.animation {
+            one_of(a, TRANSITIONS, "animation")?;
+        }
+        within(self.animation_delay as f64, 0.0, 3000.0, "Animation delay")?;
+        if let Some(ms) = self.animation_ms {
+            within(ms as f64, 0.0, 3000.0, "Animation speed")?;
         }
         one_of(&self.text_case, &["none", "upper", "lower"], "text case")?;
         within(self.letter_spacing, -0.5, 2.0, "Letter spacing")?;
@@ -806,6 +823,17 @@ mod tests {
         assert_eq!(Layer { font: Some("Chilanka".into()), ..layer("a", "lyrics") }.font.as_deref(), Some("Chilanka"));
         assert_eq!(err(Theme { line_height: 5.0, ..Theme::default() }), "Line spacing must be between 0.5 and 4.");
         assert_eq!(err(Theme { transition: "spin".into(), ..Theme::default() }), "Unknown transition.");
+        // A text layer can have its own animation and delay; none follows the theme.
+        let with = |l: Layer| Theme { layers: vec![l], ..Theme::default() };
+        assert!(with(Layer { animation: Some("wordsfade".into()), animation_delay: 600, ..layer("a", "translit") }).validate().is_ok());
+        for blur in ["blur", "wordsblur", "lettersblur", "linesblur"] {
+            assert!(Theme { transition: blur.into(), ..Theme::default() }.validate().is_ok(), "{blur}");
+        }
+        assert_eq!(err(with(Layer { animation: Some("spin".into()), ..layer("a", "translit") })), "Unknown animation.");
+        assert_eq!(err(with(Layer { animation_delay: 5000, ..layer("a", "translit") })), "Animation delay must be between 0 and 3000.");
+        assert_eq!((layer("a", "lyrics").animation, layer("a", "lyrics").animation_delay, layer("a", "lyrics").animation_ms), (None, 0, None));
+        assert!(with(Layer { animation_ms: Some(1200), ..layer("a", "lyrics") }).validate().is_ok());
+        assert_eq!(err(with(Layer { animation_ms: Some(9000), ..layer("a", "lyrics") })), "Animation speed must be between 0 and 3000.");
         let bg = |b: Background| Theme { background: b, ..Theme::default() };
         assert_eq!(err(bg(Background { color: "green".into(), ..Background::default() })), "Choose a valid background color.");
         assert_eq!(err(bg(Background { mode: "video".into(), ..Background::default() })), "Unknown background.");

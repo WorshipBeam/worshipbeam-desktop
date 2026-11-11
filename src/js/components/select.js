@@ -107,6 +107,7 @@ export function createSelect({ label, multi = false, max = 2, placeholder = '', 
     });
     popup = document.createElement('div');
     popup.className = 'select-popup';
+    if (!searchable && options.length > 10) popup.classList.add('long'); // a longer list shows more rows before it scrolls
     popup.append(list.el);
     const r = btn.getBoundingClientRect();
     popup.style.minWidth = `${Math.max(r.width, 200)}px`;

@@ -60,7 +60,10 @@ function saveDisplay(d) {
 }
 
 
-export const TRANSITIONS = [['none', 'None'], ['fade', 'Fade'], ['slide', 'Slide up'], ['slidedown', 'Slide down'], ['slideleft', 'Slide left'], ['slideright', 'Slide right'], ['zoom', 'Zoom'], ['words', 'Word by word'], ['wordsfade', 'Words fade'], ['wordspop', 'Words pop'], ['wordsslide', 'Words slide in'], ['wordsdrop', 'Words drop'], ['letters', 'Letter by letter'], ['lines', 'Line by line'], ['linesfade', 'Lines fade'], ['linesslide', 'Lines slide in']];
+// How the words of a new slide appear (a theme's default "Animation"; a text layer and an item can have their own).
+export const TEXT_ANIMATIONS = [['none', 'None'], ['fade', 'Fade'], ['slide', 'Slide up'], ['slidedown', 'Slide down'], ['slideleft', 'Slide left'], ['slideright', 'Slide right'], ['zoom', 'Zoom'], ['words', 'Word by word'], ['wordsfade', 'Words fade'], ['wordspop', 'Words pop'], ['wordsslide', 'Words slide in'], ['wordsdrop', 'Words drop'], ['letters', 'Letter by letter'], ['lines', 'Line by line'], ['linesfade', 'Lines fade'], ['linesslide', 'Lines slide in'], ['blur', 'Blur in'], ['wordsblur', 'Words blur'], ['lettersblur', 'Letters blur'], ['linesblur', 'Lines blur']];
+// How a changed background arrives. "fade" is the original Fade, which is now called Crossfade.
+const BG_CHANGES = [['none', 'Instant'], ['fade', 'Crossfade'], ['dipblack', 'Fade through black'], ['dipwhite', 'Fade through white'], ['zoomin', 'Zoom in'], ['zoomout', 'Zoom out'], ['pushleft', 'Push left'], ['pushright', 'Push right'], ['pushup', 'Push up'], ['pushdown', 'Push down'], ['slideleft', 'Slide in from the right'], ['slideright', 'Slide in from the left'], ['slideup', 'Slide in from the bottom'], ['slidedown', 'Slide in from the top']];
 
 function row(label, control) {
   const r = document.createElement('div');
@@ -134,8 +137,8 @@ export function createOutputSettings(store) {
   const get = (k) => () => store.get().display[k];
   const set = settingSetter(store);
   const controls = [
-    ['Background change', choice('Background change', [['fade', 'Fade'], ['none', 'Instant']], get('bgTransition'), set('bgTransition'))],
-    ['Background speed', choice('Background fade speed', [[200, 'Fast'], [400, 'Normal'], [800, 'Slow'], [1500, 'Very slow']], get('bgTransitionMs'), set('bgTransitionMs', true))],
+    ['Background change', choice('Background change', BG_CHANGES, get('bgTransition'), set('bgTransition'))],
+    ['Background speed', choice('Background change speed', [[200, 'Fast'], [400, 'Normal'], [800, 'Slow'], [1500, 'Very slow']], get('bgTransitionMs'), set('bgTransitionMs', true))],
     ['Blank before songs', choice('Add a blank slide before each song in an event', [['no', 'No'], ['yes', 'Yes, in events']], get('blankBeforeSong'), set('blankBeforeSong'))],
   ];
   const body = document.createElement('div');
@@ -152,7 +155,7 @@ const ONLY_ON = {
   'Stanza numbers': ['songs', 'events'],
   'Repeat marks': ['songs', 'events'],
   'Lines per slide': ['songs', 'events'],
-  'Item transition': ['events'],
+  'Item animation': ['events'],
 };
 
 export function createDisplayPanel(store, { tab = 'songs', background = null, backgroundLabel = 'Background', itemTransition = null, itemText = null, theme = null, openThemes = () => {} } = {}) {
@@ -218,11 +221,11 @@ export function createDisplayPanel(store, { tab = 'songs', background = null, ba
     }]);
   }
   if (itemTransition) {
-    // Events tab: the selected run-sheet item can use its own transition instead of the theme's.
-    const sel = createSelect({ label: 'Transition for this item', onChange: (v) => itemTransition.set(v === '' ? null : v) });
-    sel.setOptions([['', 'Same as theme'], ...TRANSITIONS].map(([value, label]) => ({ value, label })));
+    // Events tab: the selected run-sheet item can use its own animation instead of the theme's.
+    const sel = createSelect({ label: 'Animation for this item', onChange: (v) => itemTransition.set(v === '' ? null : v) });
     const at = controls.findIndex(([label]) => label === 'Lines per slide') + 1;
-    controls.splice(at, 0, ['Item transition', { el: sel.el, sync() { sel.setValue(itemTransition.get() ?? ''); sel.el.disabled = itemTransition.disabled(); } }]);
+    sel.setOptions([['', 'Same as theme'], ...TEXT_ANIMATIONS].map(([value, label]) => ({ value, label })));
+    controls.splice(at, 0, ['Item animation', { el: sel.el, sync() { sel.setValue(itemTransition.get() ?? ''); sel.el.disabled = itemTransition.disabled(); } }]);
   }
 
   const shown = controls.filter(([label]) => !ONLY_ON[label] || ONLY_ON[label].includes(tab));

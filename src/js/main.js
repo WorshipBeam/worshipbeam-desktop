@@ -200,9 +200,11 @@ initFileDrop(); // register the file-drop listeners once
 
 // ---------- Live / output ----------
 // The theme of what is live. Blank hides a designed slide's layers too (they are the slide), so only its background stays.
+// A picture, video or camera item is the content itself, so the theme's layers (a shape, a logo) are not drawn over it;
+// a screen with a stage theme of its own still shows that theme's clock and next slide (see outputStateFor).
 const liveTheme = (live, blank) => {
   const theme = resolveTheme(live?.theme ?? null, store);
-  return blank && isDesign(live?.theme) ? { ...theme, layers: [] } : theme;
+  return live?.bg?.own || (blank && isDesign(live?.theme)) ? { ...theme, layers: [] } : theme;
 };
 
 // What Clear leaves: no picture or video, only a plain color.

@@ -238,7 +238,7 @@ function pageOutput(store) {
   };
   return [
     el('div', 'form-section', 'Slides'),
-    el('div', 'hint', 'Slide transition, speed and next-slide lines are set per theme, in the Themes tab.'),
+    el('div', 'hint', 'The slide transition, animations, speeds and next-slide lines are set per theme, in the Themes tab.'),
     settingRow('Live preview', live.el),
     el('div', 'hint', 'On: the preview shows what the projector shows, including video and live feeds. Off: a still preview that uses less CPU and memory.'),
     el('div', 'form-section', 'Chords'),

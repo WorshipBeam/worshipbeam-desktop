@@ -14,7 +14,7 @@ import { loadThemes, loadDesigns, enrichTheme } from './theme.js';
 import { loadMedia } from './media.js';
 import { getJson, setJson } from './prefs.js';
 import { openMediaPicker } from './media-picker.js';
-import { updateDisplay, TRANSITIONS } from './display.js';
+import { updateDisplay, TEXT_ANIMATIONS } from './display.js';
 import { blankLayer, fontStack, canSpace } from './render.js';
 import { showError } from './components/error-dialog.js';
 import { renameInList } from './components/inline-rename.js';
@@ -475,21 +475,22 @@ export function createThemeView({ store, mode = 'theme' }) {
   // ----- form controls (each edits `getObj()[key]`; getObj is re-read each time so undo cannot leave a stale object) -----
   // `inherit` (a function giving the value to show when the field is empty) makes the field optional: empty means
   // "same as the theme" and is stored as null; a "Same as theme" button empties it.
-  function num(getObj, key, { min, max, step = 1, unit = '', range = null, inherit = null, rebuild = false }) {
+  function num(getObj, key, { min, max, step = 1, unit = '', range = null, inherit = null, rebuild = false, play = false, resetTitle = 'Use the value of the theme' }) {
     const box = el('div', 'number-field');
     const shown = () => (getObj()[key] == null ? '' : String(getObj()[key]));
     const field = input('', shown(), inherit ? String(inherit()) : '');
     field.inputMode = 'decimal';
     field.setAttribute('aria-label', key);
     const current = () => { const v = parseFloat(field.value); return Number.isFinite(v) ? v : inherit ? Number(inherit()) : NaN; }; // 0 is a value too
+    const done = () => { if (play && !design) { changed(false); playTransitionPreview(); } else changed(); };
     const apply = (v) => {
-      if (inherit && field.value.trim() === '' && v !== v) { getObj()[key] = null; changed(); if (rebuild) renderPanel(); return; } // emptied
+      if (inherit && field.value.trim() === '' && v !== v) { getObj()[key] = null; done(); if (rebuild) renderPanel(); return; } // emptied
       if (!Number.isFinite(v)) { field.value = shown(); return; }
       const [lo, hi] = range ? range(getObj()) : [min, max];
       v = Math.round(Math.min(hi, Math.max(lo, Math.round(v / step) * step)) * 100) / 100;
       getObj()[key] = v;
       field.value = String(v);
-      changed();
+      done();
       if (rebuild) renderPanel();
     };
     field.addEventListener('change', () => apply(parseFloat(field.value)));
@@ -501,7 +502,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     });
     box.append(field, el('span', 'hint', unit));
     if (inherit) {
-      const reset = button('Same as theme', () => { field.value = ''; getObj()[key] = null; changed(); }, { title: 'Use the line spacing of the theme' });
+      const reset = button('Same as theme', () => { field.value = ''; getObj()[key] = null; done(); }, { title: resetTitle });
       box.append(reset);
     }
     return { el: box, field };
@@ -1109,7 +1110,7 @@ export function createThemeView({ store, mode = 'theme' }) {
       row('Vertical', choice('Vertical position', L, 'valign', [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']], { nullable: true })),
       row('Shadow', choice('Text shadow', L, 'shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']], { nullable: true })),
       ...(['clock', 'timer'].includes(L().kind) ? [] : [row('Letter case', choice('Letter case', L, 'text_case', [['none', 'As written'], ['upper', 'UPPERCASE'], ['lower', 'lowercase']]))]), // a clock or timer redraws its own text
-      row('Line spacing', num(L, 'line_height', { min: 0.5, max: 4, step: 0.05, unit: '× size', inherit: () => draft.line_height }).el),
+      row('Line spacing', num(L, 'line_height', { min: 0.5, max: 4, step: 0.05, unit: '× size', inherit: () => draft.line_height, resetTitle: 'Use the line spacing of the theme' }).el),
       row('Letter spacing', num(L, 'letter_spacing', { min: -0.5, max: 2, step: 0.05, unit: 'em', rebuild: true }).el),
       ...(L().letter_spacing
         ? [
@@ -1120,6 +1121,17 @@ export function createThemeView({ store, mode = 'theme' }) {
       row('Outline', color('Text outline color', L, 'outline_color', FG_PRESETS, 'None', { rebuild: true })),
       ...(L().outline_color ? [row('Outline size', num(L, 'outline_width', { min: 0.5, max: 20, step: 0.5, unit: 'px' }).el)] : []),
       ...(['lyrics', 'translit'].includes(L().kind) ? lineBarRows(L) : []),
+    ];
+  }
+
+  // How this text appears on a new slide. Only lyrics, transliteration and reference animate.
+  function animationRows(L) {
+    if (!['lyrics', 'translit', 'reference'].includes(L().kind)) return [];
+    return [
+      section('Animation'),
+      row('Effect', choice('Animation', L, 'animation', TEXT_ANIMATIONS, { nullable: true, play: true })),
+      row('Speed', num(L, 'animation_ms', { min: 50, max: 3000, step: 50, unit: 'ms', inherit: () => draft.transition_ms, play: true, resetTitle: 'Use the speed of the theme' }).el),
+      row('Start', choice('Animation start', L, 'animation_delay', [[0, 'With the others'], [300, 'Short delay'], [600, 'Medium delay'], [1000, 'Long delay']], { numeric: true, play: true })),
     ];
   }
 
@@ -1301,7 +1313,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     if (tab === 'position') return positionRows(L, !f.parent); // a layer inside a group is placed by the group
     if (isText) {
       if (tab === 'content') return contentRows(id);
-      return [...sizeRows(L, f.parent), row('Opacity', num(L, 'opacity', { min: 0, max: 100, step: 5, unit: '%' }).el), section('Text style'), ...styleRows(L)];
+      return [...sizeRows(L, f.parent), row('Opacity', num(L, 'opacity', { min: 0, max: 100, step: 5, unit: '%' }).el), section('Text style'), ...styleRows(L), ...animationRows(L)];
     }
     const opacity = row('Opacity', num(L, 'opacity', { min: 0, max: 100, step: 5, unit: '%' }).el);
     if (kind === 'image') {
@@ -1412,9 +1424,9 @@ export function createThemeView({ store, mode = 'theme' }) {
         row('Lines per slide', choice('Lines per slide', T, 'max_lines', [[0, 'Follow the setting'], [1, '1 line'], [2, '2 lines'], [3, '3 lines'], [4, '4 lines'], [6, '6 lines']], { numeric: true })),
         hint('Longer song stanzas are split into slides of at most this many lines. "Follow the setting" uses Settings → Display. The preview shows the first slide of the song lyrics sample.'),
       ]),
-      section('Slide change'),
-      row('Transition', choice('Slide transition', T, 'transition', TRANSITIONS, { play: true })),
-      row('Speed', choice('Transition speed', T, 'transition_ms', [[150, 'Fast'], [250, 'Normal'], [500, 'Slow'], [800, 'Very slow']], { numeric: true, play: true })),
+      section('Animation'),
+      row('Animation', choice('Animation', T, 'transition', TEXT_ANIMATIONS, { play: true })),
+      row('Speed', num(T, 'transition_ms', { min: 50, max: 3000, step: 50, unit: 'ms', play: true }).el),
       section('Background'),
       ...backgroundRows(),
     ];

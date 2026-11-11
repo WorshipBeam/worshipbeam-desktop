@@ -36,7 +36,7 @@ export const languageStylesKey = () => JSON.stringify(languageStyles);
 
 // Used when no theme is given (matches the "Default" theme).
 // A complete layer with the same defaults as the backend's.
-export const blankLayer = (id, kind, extra = {}) => ({ id, name: '', kind, visible: true, locked: false, x: 10, y: 10, w: 20, h: 20, opacity: 100, rotation: 0, font: null, weight: null, color: null, align: null, valign: null, shadow: null, line_height: null, text_case: 'none', letter_spacing: 0, space_all_scripts: false, outline_color: null, text_fill: 'solid', text_color2: '#ffe066', text_angle: 180, outline_width: 2, line_bg: null, line_pad: 1, line_gap: 0.8, line_radius: 0, line_fit: 'full', line_fill: 'solid', line_bg2: '#000000', line_angle: 90, size_mode: 'fixed', size: 6, shrink: true, scale: 100, fill_mode: 'solid', fill: '#1c6dd0', fill2: '#0b1d3a', angle: 180, fill_opacity: 100, radius: 0, border_color: null, border_width: 0, border_style: 'solid', box_shadow: 'none', pad: 0, text: '', layout: 'row', hide_when_empty: true, shape: 'rectangle', media_id: null, fit: 'contain', clock_format: '24h', show_seconds: false, source: 'item', next_lines: 'full', direction: 'column', gap: 1, grow: 1, marquee_dir: 'left', marquee_speed: 8, marquee_from: 'text', children: [], ...extra });
+export const blankLayer = (id, kind, extra = {}) => ({ id, name: '', kind, visible: true, locked: false, x: 10, y: 10, w: 20, h: 20, opacity: 100, rotation: 0, font: null, weight: null, color: null, align: null, valign: null, shadow: null, line_height: null, animation: null, animation_delay: 0, animation_ms: null, text_case: 'none', letter_spacing: 0, space_all_scripts: false, outline_color: null, text_fill: 'solid', text_color2: '#ffe066', text_angle: 180, outline_width: 2, line_bg: null, line_pad: 1, line_gap: 0.8, line_radius: 0, line_fit: 'full', line_fill: 'solid', line_bg2: '#000000', line_angle: 90, size_mode: 'fixed', size: 6, shrink: true, scale: 100, fill_mode: 'solid', fill: '#1c6dd0', fill2: '#0b1d3a', angle: 180, fill_opacity: 100, radius: 0, border_color: null, border_width: 0, border_style: 'solid', box_shadow: 'none', pad: 0, text: '', layout: 'row', hide_when_empty: true, shape: 'rectangle', media_id: null, fit: 'contain', clock_format: '24h', show_seconds: false, source: 'item', next_lines: 'full', direction: 'column', gap: 1, grow: 1, marquee_dir: 'left', marquee_speed: 8, marquee_from: 'text', children: [], ...extra });
 const plain = (id, kind, extra) => blankLayer(id, kind, { fill_mode: 'none', size_mode: 'auto', ...extra });
 export const FALLBACK_THEME = {
   font: 'sans', weight: 500, color: '#ffffff', align: 'center', shadow: 'soft', line_height: 1.5, max_lines: 0,
@@ -139,7 +139,7 @@ const FRAMES = {
 const GOES_ON = { slide: 'translateY(-14px)', slidedown: 'translateY(14px)' }; // where the old text ends, when it keeps going
 const EASE_IN = 'cubic-bezier(0.22, 0.61, 0.36, 1)';  // arrives quickly, settles gently
 const EASE_OUT = 'cubic-bezier(0.4, 0, 1, 1)';        // leaves gently, then goes
-const PHASE = 0.6; // each of the two halves takes this share of the transition time
+const PHASE = 0.6; // the old words take this share of the animation time to leave, while the new ones come in
 
 // Text that comes in a piece at a time: by word, letter or line. `from` is where a piece starts (null: it only fades in);
 // opacity and transform only. The words are what Intl.Segmenter says they are (a conjunct is never split), and the little
@@ -156,7 +156,14 @@ const STAGGER = {
   lines: { by: 'lines', from: 'translateY(0.25em)' },
   linesfade: { by: 'lines', from: null },
   linesslide: { by: 'lines', from: 'translateX(-1.2em)' },
+  // Blur is the one effect that is not opacity or transform only. It is applied only while a piece comes in (the frames end
+  // with no filter and nothing is kept afterwards), is small, and never touches the old words, which leave with a plain fade.
+  wordsblur: { by: 'words', from: null, blur: true },
+  lettersblur: { by: 'letters', from: null, blur: true },
+  linesblur: { by: 'lines', from: null, blur: true },
 };
+// How soft a piece starts: about 0.6% of the screen height (6 pixels at 1080p), never more than 10.
+const blurFilter = (el, amount) => `blur(${amount ? Math.min(10, Math.max(2, Math.round((el.closest('.stage')?.offsetHeight ?? 1080) * 0.006))) : 0}px)`;
 const STEP = { words: 0.3, letters: 0.08, lines: 0.5 }; // of the transition time, between one piece and the next
 const SEPARATE_LETTERS = /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}]+$/u;
 const wordSplitters = new Map();
@@ -244,29 +251,41 @@ function sliceGradient(holder, pieces) {
   }
 }
 
-function playStaggered(el, name, ms, afterOut) {
+function playStaggered(el, name, ms, delay = 0) {
   const { by, from } = STAGGER[name];
   const unit = by === 'lines' || el.querySelector('.bar-line') ? 'lines' : by; // text in bars always comes by line
   const pieces = unit === 'lines' ? [...el.querySelectorAll('.line')] : piecesIn(el, unit);
-  if (!pieces.length) { playTransition(el, 'fade', ms, afterOut); return; } // nothing to take apart (a title, a clock): fade it
+  if (!pieces.length) { playTransition(el, 'fade', ms, delay); return; } // nothing to take apart (a title, a clock): fade it
   const holder = el.querySelector('.text-gradient');
   if (holder) sliceGradient(holder, pieces);
   const step = Math.min(ms * STEP[unit], Math.max(0, 1500 - ms) / pieces.length); // the whole reveal is over within 1.5 s (or one piece's own time, if longer)
-  const start = afterOut ? ms * PHASE : 0;
+  const start = delay;
+  const { blur } = STAGGER[name];
   const frames = [{ opacity: 0, ...(from ? { transform: from } : {}) }, { opacity: 1, ...(from ? { transform: 'none' } : {}) }];
-  pieces.forEach((p, i) => p.animate(frames, { duration: ms, delay: start + i * step, easing: EASE_IN, fill: 'backwards' }));
+  pieces.forEach((p, i) => {
+    const delayOf = start + i * step;
+    p.animate(frames, { duration: ms, delay: delayOf, easing: EASE_IN, fill: 'backwards' });
+    // The blur is its own animation with no fill, so a piece is only filtered while it is coming in, not while it waits its turn.
+    if (blur) p.animate([{ filter: blurFilter(el, true) }, { filter: blurFilter(el, false) }], { duration: ms, delay: delayOf, easing: EASE_IN });
+  });
 }
 
-// With `afterOut` the new text waits for the old to finish leaving (and stays invisible until then).
-function playTransition(el, name, ms = 250, afterOut = false) {
-  if (STAGGER[name]) { playStaggered(el, name, ms, afterOut); return; }
-  const frames = FRAMES[name];
-  if (!frames) return;
+// The new text comes in as soon as the slide changes, while the old words leave. `delay` makes it wait, so a text can come
+// after the others; with no animation it then simply appears when the delay is over.
+function playTransition(el, name, ms = 250, delay = 0) {
+  if (STAGGER[name]) { playStaggered(el, name, ms, delay); return; }
+  const wait = delay;
+  const frames = name === 'blur' ? FRAMES.fade : FRAMES[name];
+  if (!frames) {
+    if (delay > 0) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1, delay: wait, fill: 'backwards' });
+    return;
+  }
   // The layer's own opacity is where the fade ends, so a half-see-through layer does not flash to full first.
   const own = el.style.opacity === '' ? 1 : Number(el.style.opacity);
   const scaled = frames.map((f) => (f.opacity === undefined ? f : { ...f, opacity: f.opacity * own }));
-  const duration = afterOut ? ms * PHASE : ms;
-  el.animate(scaled, afterOut ? { duration, delay: ms * PHASE, easing: EASE_IN, fill: 'backwards' } : { duration, easing: EASE_IN });
+  const run = ms;
+  el.animate(scaled, { duration: run, delay: wait, easing: EASE_IN, fill: 'backwards' });
+  if (name === 'blur') el.animate([{ filter: blurFilter(el, true) }, { filter: blurFilter(el, false) }], { duration: run, delay: wait, easing: EASE_IN }); // filtered only while it comes in
 }
 
 function playOut(el, name, ms) {
@@ -276,6 +295,23 @@ function playOut(el, name, ms) {
     : [...(FRAMES[name] ?? FRAMES.fade)].reverse().map((f) => (f.opacity === undefined ? f : { ...f, opacity: f.opacity * own }));
   return el.animate(frames, { duration: ms * PHASE, easing: EASE_OUT, fill: 'forwards' });
 }
+
+// The old words leave the way the new ones arrive: piece by piece from the start, each fading out. (Cut up the same way
+// as when they came in, so a word is never split in the middle of a conjunct.)
+function playStaggeredOut(el, name, ms) {
+  const { by } = STAGGER[name];
+  const unit = by === 'lines' || el.querySelector('.bar-line') ? 'lines' : by;
+  const pieces = unit === 'lines' ? [...el.querySelectorAll('.line')] : piecesIn(el, unit);
+  if (!pieces.length) return [playOut(el, 'fade', ms)];
+  const holder = el.querySelector('.text-gradient');
+  if (holder) sliceGradient(holder, pieces);
+  const step = Math.min(ms * STEP[unit], Math.max(0, 1500 - ms) / pieces.length);
+  return pieces.map((p, i) => p.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms * PHASE, delay: i * step, easing: EASE_OUT, fill: 'forwards' }));
+}
+
+// Keyframes shared by the background changes below.
+const FADE = [{ opacity: 0 }, { opacity: 1 }];
+const move = (from, to) => [{ transform: from }, { transform: to }];
 
 const pad = (n) => String(n).padStart(2, '0');
 const duration = (secs) => {
@@ -313,6 +349,26 @@ export function widgetTime(w, now = Date.now()) {
 
 // Does the widget change by itself as time passes? (A paused timer does not need a tick.)
 const ticks = (w) => w.type === 'clock' || w.mode === 'until' || w.running;
+
+// How a changed background arrives (Settings > Output > Background change). The new background is drawn over the old one;
+// `in` is how it arrives, `out` how the old one leaves (it stays underneath when there is none), `through` a color to fade
+// through. Opacity and transform only. "fade" is the original, and it keeps its name because the setting is saved by it.
+const BG_EASE = 'cubic-bezier(0.45, 0, 0.2, 1)';
+const BG_CHANGES = {
+  fade: {},
+  dipblack: { through: '#000000', in: [{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1, offset: 0.5 }, { opacity: 1 }], ease: 'linear' },
+  dipwhite: { through: '#ffffff', in: [{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1, offset: 0.5 }, { opacity: 1 }], ease: 'linear' },
+  zoomin: { in: [{ opacity: 0, transform: 'scale(0.85)' }, { opacity: 1, transform: 'none' }] },
+  zoomout: { in: [{ opacity: 0, transform: 'scale(1.15)' }, { opacity: 1, transform: 'none' }] },
+  pushleft: { in: move('translateX(100%)', 'none'), out: move('none', 'translateX(-100%)'), ease: BG_EASE },
+  pushright: { in: move('translateX(-100%)', 'none'), out: move('none', 'translateX(100%)'), ease: BG_EASE },
+  pushup: { in: move('translateY(100%)', 'none'), out: move('none', 'translateY(-100%)'), ease: BG_EASE },
+  pushdown: { in: move('translateY(-100%)', 'none'), out: move('none', 'translateY(100%)'), ease: BG_EASE },
+  slideleft: { in: move('translateX(100%)', 'none'), ease: BG_EASE },
+  slideright: { in: move('translateX(-100%)', 'none'), ease: BG_EASE },
+  slideup: { in: move('translateY(100%)', 'none'), ease: BG_EASE },
+  slidedown: { in: move('translateY(-100%)', 'none'), ease: BG_EASE },
+};
 
 // The one stage implementation, used by the output window and (scaled down) by the control window's
 // preview, so the preview is exactly what the projector shows.
@@ -470,8 +526,23 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     bgHost.append(layer);
     if (first || !old.length) return;
     const drop = () => old.forEach(release);
-    if ((display.bgTransition ?? 'fade') === 'none') return drop();
-    layer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: display.bgTransitionMs ?? 400, easing: 'ease-out' }).finished.then(drop, drop);
+    const name = display.bgTransition ?? 'fade';
+    const ms = display.bgTransitionMs ?? 400;
+    if (name === 'none' || ms <= 0) return drop();
+    const spec = BG_CHANGES[name] ?? BG_CHANGES.fade; // a setting this version does not know crossfades
+    const runs = [layer.animate(spec.in ?? FADE, { duration: ms, easing: spec.ease ?? 'ease-out', fill: 'backwards' })];
+    if (spec.out) for (const o of old) runs.push(o.animate(spec.out, { duration: ms, easing: spec.ease, fill: 'forwards' }));
+    if (spec.through) {
+      // Fade through a color: a sheet of it comes over the old background, the new one is swapped in underneath at the
+      // darkest point, and the sheet goes away again.
+      const sheet = document.createElement('div');
+      sheet.className = 'bg-layer';
+      sheet.style.background = spec.through;
+      bgHost.append(sheet);
+      runs.push(sheet.animate([{ opacity: 0 }, { opacity: 1, offset: 0.5 }, { opacity: 0 }], { duration: ms, easing: 'linear' }));
+      Promise.allSettled(runs.map((a) => a.finished)).then(() => sheet.remove());
+    }
+    Promise.allSettled(runs.map((a) => a.finished)).then(drop);
   }
   let ticker = null;
   const stopTicking = () => { clearTimeout(ticker); ticker = null; };
@@ -767,6 +838,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
   function buildText(l, cols, k, H, group) {
     const node = document.createElement('div');
     node.className = `layer layer-${l.kind}`;
+    node.dataset.lid = l.id; // so the copy of this text that leaves later knows which layer it was (see fadeOutOld)
     const text = document.createElement('div');
     text.className = 'layer-text';
     const filled = fillText(text, l, cols);
@@ -818,7 +890,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
         node = buildText(c, cols, k, H, g);
         if (!node) return;
         flow.push(node);
-        if (ANIMATED.includes(c.kind)) animated.push(node);
+        if (ANIMATED.includes(c.kind)) animated.push({ node, l: c });
         node.style.position = 'relative';
       } else if (c.kind === 'shape' || c.kind === 'image') {
         node = c.kind === 'shape' ? buildShape(c, k, W, H) : buildImage(c, k);
@@ -976,10 +1048,11 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
   }
 
   // Puts a copy of the text that is on the screen under the layers and fades it out, so the old words leave instead of
-  // vanishing. Only the words fade (boxes, pictures and stage items stay as drawn). Returns false when there was nothing
-  // to fade. Call it before the layers are drawn again.
+  // vanishing. Only the words fade (boxes, pictures and stage items stay as drawn). `plan(layer)` says how each one
+  // leaves ({ name, ms }): the way it arrives, so a text that comes in word by word also goes word by word. Returns false
+  // when there was nothing to fade. Call it before the layers are drawn again.
   let outToken = 0;
-  function fadeOutOld(name, ms) {
+  function fadeOutOld(plan) {
     const token = ++outToken;
     outHost.replaceChildren();
     if (!layerHost.childElementCount) return false;
@@ -988,7 +1061,14 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     outHost.append(...[...layerHost.children].map((n) => n.cloneNode(true)));
     const words = outHost.querySelectorAll('.layer-lyrics, .layer-translit, .layer-reference');
     if (!words.length) { outHost.replaceChildren(); return false; }
-    Promise.allSettled([...words].map((w) => playOut(w, name, ms).finished)).then(() => { if (token === outToken) outHost.replaceChildren(); });
+    const was = new Map(animated.map(({ l }) => [l.id, l])); // the layers that were drawn, before they are drawn again
+    const runs = [];
+    for (const w of words) {
+      const { name, ms } = plan(was.get(w.dataset.lid));
+      if (name === 'none') w.remove(); // no animation: it is gone at once
+      else runs.push(...(STAGGER[name] ? playStaggeredOut(w, name, ms) : [playOut(w, name, ms)]));
+    }
+    Promise.allSettled(runs.map((a) => a.finished)).then(() => { if (token === outToken) outHost.replaceChildren(); });
     return true;
   }
 
@@ -1023,7 +1103,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
         nodes.push(hit.node);
         kept.push({ l, size: hit.size });
         nextCache.set(l.id, hit);
-        if (ANIMATED.includes(l.kind)) animated.push(hit.node);
+        if (ANIMATED.includes(l.kind)) animated.push({ node: hit.node, l });
         continue;
       }
       let node = null;
@@ -1041,7 +1121,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       if (!node) continue;
       nodes.push(node);
       if (l.kind === 'group' || TEXT_KINDS.includes(l.kind)) fits.push({ node, l });
-      if (ANIMATED.includes(l.kind)) animated.push(node);
+      if (ANIMATED.includes(l.kind)) animated.push({ node, l });
     }
     for (const id of [...imageNodes.keys()]) if (!seen.has(id)) imageNodes.delete(id);
     layerHost.replaceChildren(...nodes);
@@ -1177,11 +1257,13 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       // Animate only when the slide itself changed (a repeated line is another slide), not when a setting did.
       const signature = JSON.stringify([state.slide ?? null, state.columns]);
       const changed = signature !== lastSignature;
-      let afterOut = false;
       if (key !== lastLayerKey) {
         lastLayerKey = key;
         // The words on the screen leave when another slide comes or when the screen is cleared (not for black: the whole screen fades).
-        if (animate && transition !== 'none' && lastShown && !state.black && (!shown || changed)) afterOut = fadeOutOld(transition, speed) && shown;
+        // Each leaves the way it arrives (see fadeOutOld).
+        if (animate && lastShown && !state.black && (!shown || changed)) {
+          fadeOutOld((l) => ({ name: state.transition ?? l?.animation ?? theme.transition ?? 'fade', ms: l?.animation_ms ?? speed }));
+        }
         drawLayers(theme, cols);
       }
       scheduleLive(state.black); // stage items such as a clock keep ticking, and a logo shows even with no text on screen
@@ -1190,7 +1272,10 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
         if (!state.black) lastSignature = null; // the same slide shown again after a clear comes in again
         return;
       }
-      if (animate && changed) for (const node of animated) playTransition(node, transition, speed, afterOut);
+      // Each text has its own animation, else the item's, else the theme's (an item's replaces both).
+      if (animate && changed) {
+        for (const { node, l } of animated) playTransition(node, state.transition ?? l.animation ?? theme.transition ?? 'fade', l.animation_ms ?? speed, l.animation_delay ?? 0);
+      }
       lastSignature = signature;
     },
     // How large a layer's text was drawn last time, as a fraction of the screen height (the designer's text editor
