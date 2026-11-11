@@ -238,16 +238,17 @@ function pageOutput(store) {
   };
   return [
     el('div', 'form-section', 'Slides'),
-    el('div', 'hint', 'The slide transition, animations, speeds and next-slide lines are set per theme, in the Themes tab.'),
+    el('div', 'hint', 'Animations, their speeds and next-slide lines are set per theme, in the Themes tab.'),
     settingRow('Live preview', live.el),
     el('div', 'hint', 'On: the preview shows what the projector shows, including video and live feeds. Off: a still preview that uses less CPU and memory.'),
+    Object.assign(createOutputSettings(store, 'slides'), { className: 'settings-gap' }),
+    el('div', 'form-section', 'Background'),
+    createOutputSettings(store, 'background'),
     el('div', 'form-section', 'Chords'),
     el('div', 'hint', 'How the chords look above the lyrics in the control window, on the remote and on a screen set to show chords. The projector never shows them.'),
     chordPick('Size', CHORD_SIZES, 'chordSize'),
     chordPick('Color', CHORD_COLORS, 'chordColor'),
     chordPick('Weight', CHORD_WEIGHTS, 'chordWeight'),
-    el('div', 'form-section', 'Background'),
-    createOutputSettings(store),
   ];
 }
 

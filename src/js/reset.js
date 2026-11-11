@@ -20,7 +20,7 @@ const SIZE_VARIABLES = ['--w-list', '--w-slides', '--w-right', '--w-props', '--w
 // Back to the original themes; the default theme choice is cleared because theme numbers are reused.
 export async function resetThemes(store) {
   await api.resetThemes();
-  updateDisplay(store, { themeId: null });
+  updateDisplay(store, { themeId: null, themeIdSongs: null, themeIdBible: null });
   await loadThemes(store);
 }
 

@@ -124,7 +124,7 @@ $('transpose-slot-songs').append(songKey.el);
 let songToken = 0;
 async function loadSong(id) {
   const token = ++songToken;
-  const song = await api.getSong(id, songOptions(store, id));
+  const song = await api.getSong(id, songOptions(store, id, store.get().display.themeIdSongs));
   if (token !== songToken) return;
   store.set({ song });
   $('slides-title').textContent = song.title;
@@ -203,7 +203,9 @@ initFileDrop(); // register the file-drop listeners once
 // A picture, video or camera item is the content itself, so the theme's layers (a shape, a logo) are not drawn over it;
 // a screen with a stage theme of its own still shows that theme's clock and next slide (see outputStateFor).
 const liveTheme = (live, blank) => {
-  const theme = resolveTheme(live?.theme ?? null, store);
+  // An event item has its event's theme or its own; a song or a verse from the Songs or Bible tab can have the tab's own (else the default).
+  const { themeIdSongs, themeIdBible } = store.get().display;
+  const theme = resolveTheme(live?.theme ?? (live?.kind === 'verse' ? themeIdBible : live?.kind === 'song' ? themeIdSongs : null) ?? null, store);
   return live?.bg?.own || (blank && isDesign(live?.theme)) ? { ...theme, layers: [] } : theme;
 };
 
@@ -354,7 +356,7 @@ function refreshLiveMarks() {
 
 // What decides how songs are split into slides: the setting, and each theme's own lines per slide.
 function linesSignature(s) {
-  return JSON.stringify([s.display.maxLines, s.display.themeId, (s.themeList ?? []).map((t) => [t.id, t.theme.max_lines])]);
+  return JSON.stringify([s.display.maxLines, s.display.themeId, s.display.themeIdSongs, (s.themeList ?? []).map((t) => [t.id, t.theme.max_lines])]);
 }
 let shownMaxLines = linesSignature(store.get());
 let shownTranslit = store.get().display.translit;

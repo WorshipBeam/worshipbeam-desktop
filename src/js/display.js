@@ -11,7 +11,9 @@ export const DEFAULT_DISPLAY = {
   bgMedia: null,         // library image id
   bgDim: 0,              // 0-80: how much to darken an image or video
   bgFit: 'cover',        // 'cover' | 'contain' | 'stretch'
-  themeId: null,         // the default theme (null: the first one)
+  themeId: null,         // the default theme (null: the first one), set in the Themes tab
+  themeIdSongs: null,    // the Songs tab's own theme (null: the same as the default)
+  themeIdBible: null,    // the Bible tab's own theme (null: the same as the default)
   langFonts: {},         // per-language text style: { ml: { font, weight, line_height, scale, align, dir } }
   showVersion: 'show',   // 'show' | 'hide': the Bible version after a reference, such as John 3:16 (KJV)
   hideNumbers: 'show',   // 'show' | 'hide': the number in front of a song line, such as "1."
@@ -135,14 +137,19 @@ function settingSetter(store) {
 }
 
 // The set-once output options, shown in the Settings dialog (the right pane keeps what changes during a service).
-export function createOutputSettings(store) {
+// `section` is which ones: the 'background' ones or the 'slides' ones.
+export function createOutputSettings(store, section) {
   const get = (k) => () => store.get().display[k];
   const set = settingSetter(store);
-  const controls = [
-    ['Background change', choice('Background change', BG_CHANGES, get('bgTransition'), set('bgTransition'))],
-    ['Background speed', choice('Background change speed', [[200, 'Fast'], [400, 'Normal'], [800, 'Slow'], [1500, 'Very slow']], get('bgTransitionMs'), set('bgTransitionMs', true))],
-    ['Blank before songs', choice('Add a blank slide before each song in an event', [['no', 'No'], ['yes', 'Yes, in events']], get('blankBeforeSong'), set('blankBeforeSong'))],
-  ];
+  const controls = {
+    background: [
+      ['Background change', choice('Background change', BG_CHANGES, get('bgTransition'), set('bgTransition'))],
+      ['Background speed', choice('Background change speed', [[200, 'Fast'], [400, 'Normal'], [800, 'Slow'], [1500, 'Very slow']], get('bgTransitionMs'), set('bgTransitionMs', true))],
+    ],
+    slides: [
+      ['Blank before songs', choice('Add a blank slide before each song in an event', [['no', 'No'], ['yes', 'Yes, in events']], get('blankBeforeSong'), set('blankBeforeSong'))],
+    ],
+  }[section];
   const body = document.createElement('div');
   for (const [label, c] of controls) body.append(row(label, c.el));
   for (const [, c] of controls) c.sync();
@@ -176,11 +183,12 @@ export function createDisplayPanel(store, { tab = 'songs', background = null, ba
   const songTranslit = choice('Song transliteration', TRANSLIT, get('translit'), set('translit'));
   const bibleTranslit = choice('Bible transliteration', TRANSLIT, get('translitBible'), set('translitBible'));
   controls.splice(1, 0, ...(tab === 'events' ? [['Song transliteration', songTranslit], ['Bible transliteration', bibleTranslit]] : [['Transliteration', tab === 'bible' ? bibleTranslit : songTranslit]]));
-  // Theme: the default one on Songs and Bible; on the Events tab, the selected item's own choice.
+  // Theme: on Songs and Bible, the tab's own (or the default one, which is set in the Themes tab); on the Events tab, the selected item's own choice.
   {
+    const tabKey = tab === 'bible' ? 'themeIdBible' : 'themeIdSongs';
     const sel = createSelect({
       label: theme ? 'Theme for this item' : 'Theme',
-      onChange: (v) => (theme ? theme.set(v === '' ? null : v) : updateDisplay(store, { themeId: v })),
+      onChange: (v) => (theme ? theme.set(v === '' ? null : v) : updateDisplay(store, { [tabKey]: v === '' ? null : v })),
     });
     const edit = document.createElement('button');
     edit.type = 'button';
@@ -194,8 +202,8 @@ export function createDisplayPanel(store, { tab = 'songs', background = null, ba
       el: wrap,
       sync() {
         const list = store.get().themeList.map((t) => ({ value: t.id, label: t.name }));
-        sel.setOptions(theme ? [{ value: '', label: 'Same as the event' }, ...list] : list);
-        sel.setValue(theme ? theme.get() ?? '' : store.get().display.themeId ?? store.get().themeList[0]?.id ?? '');
+        sel.setOptions(theme ? [{ value: '', label: 'Same as the event' }, ...list] : [{ value: '', label: 'Same as default' }, ...list]);
+        sel.setValue(theme ? theme.get() ?? '' : store.get().display[tabKey] ?? '');
         sel.el.disabled = theme ? theme.disabled() : false;
       },
     }]);

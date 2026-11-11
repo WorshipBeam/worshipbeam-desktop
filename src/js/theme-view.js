@@ -1877,6 +1877,7 @@ export function createThemeView({ store, mode = 'theme' }) {
       const wasDefault = !design && ids.includes(store.get().display.themeId);
       for (const id of ids) await (design ? api.deleteDesign : api.deleteTheme)(id);
       if (wasDefault) updateDisplay(store, { themeId: null });
+      for (const key of ['themeIdSongs', 'themeIdBible']) if (!design && ids.includes(store.get().display[key])) updateDisplay(store, { [key]: null }); // theme numbers are reused
       currentId = null;
       draft = null;
       deck = [];
