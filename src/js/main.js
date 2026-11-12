@@ -218,6 +218,9 @@ const plainBackground = (display) => ({ kind: 'color', color: display.bgMode ===
 // Which slide is live, so the output can tell a new slide that has the same words (a repeated chorus) from a changed setting.
 const slideOf = (live) => (live ? `${live.kind}|${live.key}|${live.index}` : null);
 
+// A section can change its background its own way: while one of its items is live, that replaces the setting.
+const displayOf = (live, display) => (live?.bgfx ? { ...display, bgTransition: live.bgfx.name, ...(live.bgfx.ms != null ? { bgTransitionMs: live.bgfx.ms } : {}) } : display);
+
 function outputState() {
   const { live, black, blank, cleared, display, media } = store.get();
   return {
@@ -229,7 +232,7 @@ function outputState() {
     theme: liveTheme(live, blank),
     info: infoState(),
     black,
-    display,
+    display: displayOf(live, display),
   };
 }
 
@@ -462,7 +465,7 @@ function renderLiveMonitor(s) {
     theme: liveTheme(s.live, s.blank),
     info: infoState(),
     black: s.black,
-    display: s.display,
+    display: displayOf(s.live, s.display),
   };
   for (const m of monitors) if (m.visible()) m.render(state); // the others catch up when their tab opens
   // One quiet line under the preview: a dot, what is live and where. Nothing live means no line at all (the

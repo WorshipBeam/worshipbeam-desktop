@@ -13,6 +13,7 @@ let nowPlaying_ = null; // library item loaded into `audio`
 let video = null;      // state reported by the output screen playing a video item
 let sendVideo = () => {};
 const players = new Set(); // visible players, each with a sync() that redraws it
+export const lengthOf = (id) => durations.get(id) ?? 0; // a file's length in seconds, once it has been read
 const durations = new Map(); // library id -> seconds, read from the file so the length shows before playing
 const probing = new Set();
 
@@ -86,11 +87,17 @@ function syncAll() {
 
 export const setVideoCommander = (fn) => { sendVideo = fn; };
 let startWhenReady = null; // library id of a video the user pressed Play on before it was live
+// For a section that plays its items: told when a video reaches its end (with its library id), and a video can be
+// started even when its item has Auto play off.
+const videoEndListeners = new Set();
+export const onVideoEnded = (fn) => { videoEndListeners.add(fn); return () => videoEndListeners.delete(fn); };
+export const playVideoWhenReady = (mediaId) => { startWhenReady = mediaId; };
 const videoStates = new Map(); // where it plays (an output window, or the Live preview) -> its last state
 // Called by whatever is playing a video item; { gone: true } says it stopped.
 export function reportVideo(where, state) {
   if (state?.gone) videoStates.delete(where); else videoStates.set(where, state);
   video = videoStates.values().next().value ?? null;
+  if (state?.ended && state.mediaId != null) for (const fn of videoEndListeners) fn(state.mediaId);
   if (video && video.mediaId === startWhenReady && !video.playing) {
     startWhenReady = null;
     sendVideo({ type: 'toggle' });
@@ -117,12 +124,17 @@ function probeLength(media) {
   m.src = mediaUrl(media);
 }
 
+const audioEndListeners = new Set();
+export const onAudioEnded = (fn) => { audioEndListeners.add(fn); return () => audioEndListeners.delete(fn); };
+
 function engine() {
   if (audio) return audio;
   audio = new Audio();
   audio.preload = 'metadata';
   audio.volume = savedVolume();
   for (const type of ['timeupdate', 'durationchange', 'play', 'pause', 'ended', 'loadedmetadata', 'error']) audio.addEventListener(type, syncAll);
+  audio.addEventListener('ended', () => { for (const fn of audioEndListeners) fn(nowPlaying_?.id); });
+  audio.addEventListener('error', () => { for (const fn of audioEndListeners) fn(nowPlaying_?.id); }); // a file that cannot play must not hold a section up
   return audio;
 }
 
@@ -147,6 +159,19 @@ export function toggleAudio(media, repeat = false, origin = null) {
   }
   if (a.paused) a.play().catch(() => syncAll());
   else a.pause();
+  syncAll();
+}
+
+// Starts a file from its beginning (a section that plays its items); a file that is already playing is left alone.
+export function startAudio(media, repeat = false, origin = null) {
+  const a = engine();
+  audioOrigin = origin;
+  if (nowPlaying_?.id !== media.id || a.ended) {
+    nowPlaying_ = media;
+    a.loop = repeat;
+    a.src = mediaUrl(media);
+  }
+  if (a.paused) a.play().catch(() => syncAll());
   syncAll();
 }
 

@@ -30,12 +30,14 @@ const norm = (s) => s.normalize('NFC').toLowerCase();
 //   kinds     which kinds of file can be chosen here (the type tabs appear when there is more than one).
 //   manage    folders can be made, renamed, deleted and linked, and files dragged into them (the Media tab).
 //   prefs     the prefix of the saved choices (folder, type, view, size); screens keep their own.
+//   multi     Shift and Ctrl/Cmd+click pick several files (the Media tab always can); chosen() lists them, in the order they were picked.
+//   onPicks(n) runs when the number of picked files changes.
 //   importTo  the folder that new files go into when "All media" is showing (the theme designer uses its own).
 //   onSelect(item | null) runs when the selection changes; onActivate(item) on double-click or Enter.
 //
 // Returns { foldersEl, libraryEl, list, grid, selected, picks, folder, render(keepId), setFolder(id), showItem(id),
 // importFiles(), focus(), destroy() }.
-export function createMediaBrowser({ store, kinds = ['image', 'video', 'audio'], manage = false, prefs = 'media', importTo = null, onSelect = () => {}, onActivate = () => {} }) {
+export function createMediaBrowser({ store, kinds = ['image', 'video', 'audio'], manage = false, prefs = 'media', importTo = null, multi = false, onPicks = () => {}, onSelect = () => {}, onActivate = () => {} }) {
   const key = (name) => `${prefs}${name}`;
   const types = [{ id: 'all', label: 'All' }, ...kinds.filter((k) => TYPE_LABELS[k]).map((k) => ({ id: k, label: TYPE_LABELS[k] }))];
   let type = types.some((t) => t.id === getPref(key('Tab'))) ? getPref(key('Tab')) : 'all';
@@ -205,6 +207,7 @@ export function createMediaBrowser({ store, kinds = ['image', 'video', 'audio'],
     selectedId = m?.id ?? null;
     if (picks.size) { picks.clear(); markPicks(); }
     onSelect(m ?? null);
+    onPicks(m ? 1 : 0);
   };
   const list = createListbox({
     label: 'Media library',
@@ -304,8 +307,15 @@ export function createMediaBrowser({ store, kinds = ['image', 'video', 'audio'],
   function markPicks() {
     const widget = active();
     widget.items.forEach((m, n) => widget.markRow(n, 'multi', picks.size > 1 && picks.has(m.id)));
+    if (picks.size > 1) onPicks(picks.size);
   }
-  if (manage) {
+  // The files that are chosen: the picked ones (in the order they were picked), else the selected one.
+  const chosen = () => {
+    const all = state().mediaList;
+    if (picks.size > 1) return [...picks].map((id) => all.find((m) => m.id === id)).filter(Boolean);
+    return selectedId == null ? [] : all.filter((m) => m.id === selectedId);
+  };
+  if (manage || multi) {
     for (const [widget, rowClass] of [[list, '.row'], [grid, '.cell']]) {
       widget.el.addEventListener('click', (ev) => {
         const rowEl = ev.target.closest(rowClass);
@@ -551,6 +561,13 @@ export function createMediaBrowser({ store, kinds = ['image', 'video', 'audio'],
     folderList,
     get selected() { return state().mediaList.find((m) => m.id === selectedId) ?? null; },
     get picks() { return picks; },
+    chosen,
+    // Picks these files (the file of an item that is being edited), showing the first.
+    setPicks(ids) {
+      if (!ids.length) return;
+      this.showItem(ids[0]);
+      if (ids.length > 1) { picks = new Set(ids); markPicks(); } else onPicks(1);
+    },
     get folder() { return folder; },
     clearPicks() { picks.clear(); markPicks(); },
     markPicks,

@@ -484,6 +484,126 @@ fn clean_source(raw: &str) -> Result<String, String> {
     Ok(serde_json::json!({ "id": id, "label": nfc(&label) }).to_string())
 }
 
+/// The files of a picture, video or audio item. An item made before items could hold several has only `media_id`; one
+/// that holds several keeps them in `body` as `{"files":[{"id":3,"fit":"fill"},{"id":8}]}` (and `media_id` is the first).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct FileRef {
+    pub id: i64,
+    /// How this picture or video fills the screen when it differs from the item's `media_fit`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fit: Option<String>,
+}
+
+const MAX_FILES: usize = 500;
+
+#[derive(Serialize, Deserialize, Default)]
+struct Files {
+    files: Vec<FileRef>,
+}
+
+/// The files of a media item: the list in `body`, else the one in `media_id`.
+pub fn item_files(body: Option<&str>, media_id: Option<i64>) -> Vec<FileRef> {
+    if let Some(list) = body.and_then(|b| serde_json::from_str::<Files>(b).ok()).filter(|f| !f.files.is_empty()) {
+        return list.files;
+    }
+    media_id.map(|id| vec![FileRef { id, fit: None }]).unwrap_or_default()
+}
+
+/// Checks and normalizes the list of files in `body` (none means the single file in `media_id`).
+fn clean_files(i: &mut ItemInput, word: &str) -> Result<(), String> {
+    let Some(raw) = i.body.take().filter(|b| !b.trim().is_empty()) else { return Ok(()) };
+    let list: Files = serde_json::from_str(&raw).map_err(|_| format!("Choose {word}."))?;
+    if list.files.is_empty() {
+        return Err(format!("Choose {word}."));
+    }
+    if list.files.len() > MAX_FILES {
+        return Err(format!("An item can hold up to {MAX_FILES} files."));
+    }
+    if list.files.iter().any(|f| f.fit.as_deref().is_some_and(|fit| !matches!(fit, "fit" | "fill" | "stretch"))) {
+        return Err("Choose fit, fill or stretch.".into());
+    }
+    i.media_id = Some(list.files[0].id);
+    i.body = Some(serde_json::to_string(&list).map_err(|e| e.to_string())?);
+    Ok(())
+}
+
+/// What a section can do besides group items. Stored in the section's `body`: a bare color name (a section that only has
+/// a color, as made before this) or this as JSON. With `auto` on, the section has a Play button that plays its items one
+/// after another: videos and audio to their end, everything else for `seconds`. `end` is what happens after the last one:
+/// "stop", "loop" (start again) or "random" (again, in a new random order). A custom background change (`bgfx`) is used
+/// while one of its items is on the screen.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct SectionSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub auto: bool,
+    #[serde(default = "default_seconds")]
+    pub seconds: i64,
+    #[serde(default = "default_end")]
+    pub end: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bgfx: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bgfx_ms: Option<i64>,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+fn default_seconds() -> i64 {
+    8
+}
+fn default_end() -> String {
+    "stop".into()
+}
+
+impl Default for SectionSettings {
+    fn default() -> Self {
+        SectionSettings { color: None, auto: false, seconds: default_seconds(), end: default_end(), bgfx: None, bgfx_ms: None }
+    }
+}
+
+/// The settings in a section's `body` (a bare color name, or JSON). Anything unreadable is a plain section.
+pub fn section_settings(body: Option<&str>) -> SectionSettings {
+    let Some(text) = body.map(str::trim).filter(|b| !b.is_empty()) else { return SectionSettings::default() };
+    if text.starts_with('{') {
+        serde_json::from_str(text).unwrap_or_default()
+    } else {
+        SectionSettings { color: Some(text.to_string()), ..Default::default() }
+    }
+}
+
+/// The checked settings as stored: a bare color name when that is all there is (so older versions of the app still read it).
+fn clean_section(body: Option<&str>) -> Result<Option<String>, String> {
+    let mut s = section_settings(body);
+    s.color = s.color.map(|c| c.trim().to_string()).filter(|c| !c.is_empty());
+    if s.color.as_deref().is_some_and(|c| !SECTION_COLORS.contains(&c)) {
+        return Err("Choose one of the section colors.".into());
+    }
+    if !(1..=3600).contains(&s.seconds) {
+        return Err("Show each slide for 1 to 3600 seconds.".into());
+    }
+    if !matches!(s.end.as_str(), "stop" | "loop" | "random") {
+        return Err("Choose what happens at the end: stop, loop or random.".into());
+    }
+    s.bgfx = s.bgfx.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+    if s.bgfx.as_deref().is_some_and(|n| n.len() > 32 || !n.chars().all(|c| c.is_ascii_alphanumeric())) {
+        return Err("Choose a background change from the list.".into());
+    }
+    if s.bgfx_ms.is_some_and(|ms| !(0..=5000).contains(&ms)) {
+        return Err("The background change can last 0 to 5000 milliseconds.".into());
+    }
+    if s.bgfx.is_none() {
+        s.bgfx_ms = None;
+    }
+    let plain = !s.auto && s.bgfx.is_none() && s.seconds == default_seconds() && s.end == "stop";
+    if plain {
+        return Ok(s.color);
+    }
+    serde_json::to_string(&s).map(Some).map_err(|e| e.to_string())
+}
+
 /// The colors a section can have.
 const SECTION_COLORS: [&str; 7] = ["blue", "orange", "purple", "green", "pink", "teal", "gray"];
 
@@ -544,6 +664,8 @@ fn clean_item(mut i: ItemInput) -> Result<ItemInput, String> {
             _ => return Err("Choose a timer type.".into()),
         },
         "image" | "video" | "audio" => {
+            let word = match i.kind.as_str() { "image" => "one or more images", "video" => "one or more videos", _ => "one or more audio files" };
+            clean_files(&mut i, word)?;
             i.media_id.ok_or_else(|| format!("Choose {} from the library.", if i.kind == "image" { "an image" } else if i.kind == "video" { "a video" } else { "an audio file" }))?;
             if i.media_fit.as_deref().is_some_and(|f| !matches!(f, "fit" | "fill" | "stretch")) {
                 return Err("Choose fit, fill or stretch.".into());
@@ -559,23 +681,27 @@ fn clean_item(mut i: ItemInput) -> Result<ItemInput, String> {
             if title.chars().count() > 100 {
                 return Err("A section name can have at most 100 characters.".into());
             }
-            // Its color is one of a few names (the page draws each in the theme's own shade); none is the plain look.
-            let color = i.body.as_deref().map(str::trim).filter(|c| !c.is_empty());
-            if color.is_some_and(|c| !SECTION_COLORS.contains(&c)) {
-                return Err("Choose one of the section colors.".into());
-            }
-            i.body = color.map(String::from);
+            // Its color is one of a few names (the page draws each in the theme's own shade); none is the plain look. It can
+            // also play its items by itself (see SectionSettings).
+            i.body = clean_section(i.body.as_deref())?;
         }
         _ => return Err("Unknown item type.".into()),
     }
     Ok(i)
 }
 
-/// A media item must point at a library file of the same kind.
+/// A media item must point at library files of the same kind.
 fn check_media(conn: &Connection, i: &ItemInput) -> Result<(), String> {
-    let Some(media_id) = i.media_id.filter(|_| matches!(i.kind.as_str(), "image" | "video" | "audio")) else { return Ok(()) };
-    let kind: Option<String> = conn.query_row("SELECT kind FROM media WHERE id=?", [media_id], |r| r.get(0)).ok();
-    if kind.as_deref() == Some(i.kind.as_str()) { Ok(()) } else { Err("That file is not in the library any more.".into()) }
+    if !matches!(i.kind.as_str(), "image" | "video" | "audio") {
+        return Ok(());
+    }
+    for f in item_files(i.body.as_deref(), i.media_id) {
+        let kind: Option<String> = conn.query_row("SELECT kind FROM media WHERE id=?", [f.id], |r| r.get(0)).ok();
+        if kind.as_deref() != Some(i.kind.as_str()) {
+            return Err("That file is not in the library any more.".into());
+        }
+    }
+    Ok(())
 }
 
 /// A designed-slide item must point at a design that exists.
@@ -615,8 +741,8 @@ pub fn add_item(conn: &Connection, event_id: i64, input: ItemInput) -> Result<i6
     )
     .map_err(|e| e.to_string())?;
     let id = conn.last_insert_rowid();
-    if let Some(m) = i.media_id {
-        let _ = crate::media::touch(conn, m); // recently used files come first in the pickers
+    for f in item_files(i.body.as_deref(), i.media_id) {
+        let _ = crate::media::touch(conn, f.id); // recently used files come first in the pickers
     }
     Ok(id)
 }
@@ -757,6 +883,8 @@ pub struct ItemView {
     /// The theme chosen for this item, and the one that applies (the item's, else the event's; None: the default).
     pub theme_id: Option<i64>,
     pub theme_eff: Option<i64>,
+    /// A section's settings (its color, whether it plays its items by itself and how, its own background change).
+    pub section: Option<SectionSettings>,
 }
 
 /// 300 -> "5:00", 3725 -> "1:02:05".
@@ -789,6 +917,7 @@ pub fn list_items(
         )
         .unwrap_or_default();
     let event_theme: Option<i64> = conn.query_row("SELECT theme_id FROM events WHERE id=?", [event_id], |r| r.get(0)).unwrap_or(None);
+    let mut section_theme: Option<i64> = None; // the theme of the section the items below belong to
     // Backgrounds are inherited down the run sheet: an item without its own uses the nearest one above.
     let mut current: Option<EffBg> = (event_bg.mode != "inherit")
         .then_some(EffBg { mode: event_bg.mode, color: event_bg.color, media_id: event_bg.media_id, dim: event_bg.dim, text: event_bg.text, fit: event_bg.fit, from: None });
@@ -823,6 +952,9 @@ pub fn list_items(
         let bg = bg_from_row(r)?;
         let transition: Option<String> = r.get("transition")?;
         let theme_id: Option<i64> = r.get("theme_id")?;
+        if kind == "section" {
+            section_theme = theme_id; // a section's theme covers the items under it, up to the next section
+        }
         if bg.mode != "inherit" {
             current = Some(EffBg { mode: bg.mode.clone(), color: bg.color.clone(), media_id: bg.media_id, dim: bg.dim, text: bg.text.clone(), fit: bg.fit.clone(), from: Some(id) });
         }
@@ -866,8 +998,22 @@ pub fn list_items(
             },
             "image" | "video" | "audio" => {
                 let label = match kind.as_str() { "image" => "Image", "video" => "Video", _ => "Audio" };
-                match media_id.and_then(|m| conn.query_row("SELECT name, missing FROM media WHERE id=?", [m], |q| Ok((q.get::<_, String>(0)?, q.get::<_, i64>(1)? != 0))).ok()) {
-                    Some((name, gone)) => (custom_title.clone().unwrap_or(name), label.to_string(), gone),
+                let files = item_files(body.as_deref(), media_id);
+                let found: Vec<(String, bool)> = files
+                    .iter()
+                    .filter_map(|f| conn.query_row("SELECT name, missing FROM media WHERE id=?", [f.id], |q| Ok((q.get::<_, String>(0)?, q.get::<_, i64>(1)? != 0))).ok())
+                    .collect();
+                match found.first() {
+                    Some((name, _)) => {
+                        let gone = found.iter().all(|(_, gone)| *gone);
+                        let sub = if files.len() > 1 {
+                            let many = match kind.as_str() { "image" => "pictures", "video" => "videos", _ => "audio files" };
+                            format!("{label} · {} {many}", files.len())
+                        } else {
+                            label.to_string()
+                        };
+                        (custom_title.clone().unwrap_or_else(|| name.clone()), sub, gone)
+                    }
                     None => (format!("({} was deleted)", label.to_lowercase()), label.to_string(), true),
                 }
             }
@@ -876,10 +1022,12 @@ pub fn list_items(
                 (custom_title.clone().unwrap_or(first), "Text slide".to_string(), false)
             }
         };
+        let section = (kind == "section").then(|| section_settings(body.as_deref()));
         out.push(ItemView {
             id, kind, title, subtitle, missing, song_id, translations, book, chapter, verse_start: vs, verse_end: ve, body,
             custom_title, lang, timer_mode, duration_secs, target_time, clock_format,
-            show_seconds: show_seconds.unwrap_or(false), media_id, autoplay, repeat, media_fit, design_id, bg, eff: current.clone(), transition, theme_id, theme_eff: theme_id.or(event_theme),
+            show_seconds: show_seconds.unwrap_or(false), media_id, autoplay, repeat, media_fit, design_id, bg, eff: current.clone(), transition, theme_id, theme_eff: theme_id.or(section_theme).or(event_theme),
+            section,
         });
     }
     Ok(out)
@@ -1223,6 +1371,50 @@ mod tests {
     }
 
     #[test]
+    fn a_section_can_play_its_items_and_has_its_own_theme() {
+        let c = db();
+        let ev = event(&c, "E");
+        let section = |body: Option<&str>| ItemInput { kind: "section".into(), title: Some("Intro".into()), body: body.map(String::from), ..Default::default() };
+        let names = |_: &str, _: &str| None;
+        let view = |c: &Connection| list_items(c, &songs_db(), &names, ev).unwrap();
+        let err = |r: Result<i64, String>| r.unwrap_err();
+        // A color alone is stored as it was before, so an older app reads it.
+        let plain = add_item(&c, ev, section(Some("blue"))).unwrap();
+        assert_eq!(view(&c)[0].body.as_deref(), Some("blue"));
+        assert_eq!(view(&c)[0].section, Some(SectionSettings { color: Some("blue".into()), ..Default::default() }));
+        // Auto-play settings are stored as JSON and come back normalized.
+        update_item(&c, plain, section(Some(r#"{"color":"green","auto":true,"seconds":12,"end":"random","bgfx":"crossfade","bgfx_ms":600}"#))).unwrap();
+        let got = view(&c)[0].section.clone().unwrap();
+        assert_eq!((got.color.as_deref(), got.auto, got.seconds, got.end.as_str(), got.bgfx.as_deref(), got.bgfx_ms), (Some("green"), true, 12, "random", Some("crossfade"), Some(600)));
+        // Switching everything off goes back to the bare color.
+        update_item(&c, plain, section(Some(r#"{"color":"green","auto":false,"seconds":8,"end":"stop"}"#))).unwrap();
+        assert_eq!(view(&c)[0].body.as_deref(), Some("green"));
+        for (body, message) in [
+            (r#"{"seconds":0}"#, "Show each slide for 1 to 3600 seconds."),
+            (r#"{"seconds":9000}"#, "Show each slide for 1 to 3600 seconds."),
+            (r#"{"end":"forever"}"#, "Choose what happens at the end: stop, loop or random."),
+            (r#"{"color":"red"}"#, "Choose one of the section colors."),
+            (r#"{"bgfx":"a b"}"#, "Choose a background change from the list."),
+            (r#"{"bgfx":"fade","bgfx_ms":99999}"#, "The background change can last 0 to 5000 milliseconds."),
+        ] {
+            assert_eq!(err(add_item(&c, ev, section(Some(body)))), message, "{body}");
+        }
+        // Its theme covers the items under it, up to the next section; an item's own theme wins.
+        let a = add_item(&c, ev, slide("a")).unwrap();
+        let b = add_item(&c, ev, slide("b")).unwrap();
+        let second = add_item(&c, ev, section(None)).unwrap();
+        let d = add_item(&c, ev, slide("d")).unwrap();
+        let themes: Vec<i64> = crate::themes::list(&c).unwrap().into_iter().map(|t| t.id).collect();
+        let eff = |c: &Connection| -> Vec<Option<i64>> { view(c).into_iter().map(|i| i.theme_eff).collect() };
+        set_event_theme(&c, ev, Some(themes[0])).unwrap();
+        set_item_theme(&c, plain, Some(themes[1])).unwrap();
+        assert_eq!(eff(&c), vec![Some(themes[1]), Some(themes[1]), Some(themes[1]), Some(themes[0]), Some(themes[0])]);
+        set_item_theme(&c, b, Some(themes[2])).unwrap();
+        assert_eq!(eff(&c)[2], Some(themes[2]));
+        let _ = (a, second, d);
+    }
+
+    #[test]
     fn an_item_uses_its_own_theme_else_the_events() {
         let c = db();
         let ev = event(&c, "E");
@@ -1330,6 +1522,36 @@ mod tests {
         let v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
         assert_eq!(v, SCHEMA_VERSION);
         open(&c).unwrap(); // opening again is a no-op
+    }
+
+    #[test]
+    fn one_item_can_hold_several_files() {
+        let c = db();
+        let ev = event(&c, "Sunday");
+        let a = image(&c);
+        c.execute("INSERT INTO media (kind, name, file) VALUES ('image', 'Moon', '3.png')", []).unwrap();
+        let b = c.last_insert_rowid();
+        c.execute("INSERT INTO media (kind, name, file) VALUES ('video', 'Clip', '4.mp4')", []).unwrap();
+        let clip = c.last_insert_rowid();
+        let multi = |kind: &str, body: String| ItemInput { kind: kind.into(), body: Some(body), ..Default::default() };
+        let err = |r: Result<i64, String>| r.unwrap_err();
+        assert_eq!(err(add_item(&c, ev, multi("image", "nonsense".into()))), "Choose one or more images.");
+        assert_eq!(err(add_item(&c, ev, multi("image", r#"{"files":[]}"#.into()))), "Choose one or more images.");
+        assert_eq!(err(add_item(&c, ev, multi("image", format!(r#"{{"files":[{{"id":{a}}},{{"id":{clip}}}]}}"#)))), "That file is not in the library any more.");
+        assert_eq!(err(add_item(&c, ev, multi("image", format!(r#"{{"files":[{{"id":{a},"fit":"zoom"}}]}}"#)))), "Choose fit, fill or stretch.");
+        let id = add_item(&c, ev, multi("image", format!(r#"{{"files":[{{"id":{b},"fit":"fill"}},{{"id":{a}}}]}}"#))).unwrap();
+        let views = list_items(&c, &songs_db(), &|_: &str, _: &str| None, ev).unwrap();
+        // The first file is the item's own, the others come from the list, and each keeps its fit.
+        assert_eq!((views[0].media_id, views[0].title.as_str(), views[0].subtitle.as_str(), views[0].missing), (Some(b), "Moon", "Image · 2 pictures", false));
+        let files = item_files(views[0].body.as_deref(), views[0].media_id);
+        assert_eq!(files, vec![FileRef { id: b, fit: Some("fill".into()) }, FileRef { id: a, fit: None }]);
+        // Either file counts as used, and the item stays while one of them is left.
+        assert_eq!((crate::media::usage(&c, a).unwrap().items, crate::media::usage(&c, b).unwrap().items), (1, 1));
+        crate::media::delete(&c, std::path::Path::new("."), b).unwrap();
+        assert!(!list_items(&c, &songs_db(), &|_: &str, _: &str| None, ev).unwrap()[0].missing);
+        update_item(&c, id, multi("image", format!(r#"{{"files":[{{"id":{a}}}]}}"#))).unwrap();
+        let views = list_items(&c, &songs_db(), &|_: &str, _: &str| None, ev).unwrap();
+        assert_eq!((views[0].media_id, views[0].subtitle.as_str()), (Some(a), "Image"));
     }
 
     #[test]

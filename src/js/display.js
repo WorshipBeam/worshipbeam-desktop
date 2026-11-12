@@ -67,7 +67,7 @@ export const TEXT_ANIMATIONS = [['none', 'None'], ['fade', 'Fade'], ['slide', 'S
 // How the bars behind the lines of a text layer appear, when they animate on their own.
 export const BAR_ANIMATIONS = [['none', 'None'], ['fade', 'Fade'], ['slide', 'Slide up'], ['slidedown', 'Slide down'], ['slideleft', 'Slide left'], ['slideright', 'Slide right'], ['zoom', 'Zoom'], ['grow', 'Grow from the left'], ['growcenter', 'Grow from the center'], ['lines', 'Line by line'], ['linesfade', 'Lines fade'], ['linesslide', 'Lines slide in']];
 // How a changed background arrives. "fade" is the original Fade, which is now called Crossfade.
-const BG_CHANGES = [['none', 'Instant'], ['fade', 'Crossfade'], ['dipblack', 'Fade through black'], ['dipwhite', 'Fade through white'], ['zoomin', 'Zoom in'], ['zoomout', 'Zoom out'], ['pushleft', 'Push left'], ['pushright', 'Push right'], ['pushup', 'Push up'], ['pushdown', 'Push down'], ['slideleft', 'Slide in from the right'], ['slideright', 'Slide in from the left'], ['slideup', 'Slide in from the bottom'], ['slidedown', 'Slide in from the top']];
+export const BG_CHANGES = [['none', 'Instant'], ['fade', 'Crossfade'], ['dipblack', 'Fade through black'], ['dipwhite', 'Fade through white'], ['zoomin', 'Zoom in'], ['zoomout', 'Zoom out'], ['pushleft', 'Push left'], ['pushright', 'Push right'], ['pushup', 'Push up'], ['pushdown', 'Push down'], ['slideleft', 'Slide in from the right'], ['slideright', 'Slide in from the left'], ['slideup', 'Slide in from the bottom'], ['slidedown', 'Slide in from the top']];
 
 function row(label, control) {
   const r = document.createElement('div');

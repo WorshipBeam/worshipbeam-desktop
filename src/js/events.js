@@ -8,11 +8,13 @@ import { getPref, setPref } from './prefs.js';
 import { showError } from './components/error-dialog.js';
 import { openBackgroundPicker } from './background-picker.js';
 import { describeBackground, toPayload } from './background.js';
-import { loadMedia } from './media.js';
+import { loadMedia, itemFiles, filesBody } from './media.js';
 import { createVersionSelect } from './bible-library.js';
 import { createTransposeControl } from './components/transpose-control.js';
 import { songOptions, getTranspose, keyChoices } from './transpose.js';
-import { toggleAudio, stopAudio, audioPlayingId, onPlayback, playingMediaIds, setPlaybackOrigin } from './media-player.js';
+import { toggleAudio, stopAudio, startAudio, audioPlayingId, onPlayback, playingMediaIds, setPlaybackOrigin, onVideoEnded, onAudioEnded, playVideoWhenReady, pauseNowPlaying, lengthOf } from './media-player.js';
+import { createSectionPanel } from './section-panel.js';
+import { renderMediaGridCard } from './media-card.js';
 import { openCameraItemDialog, cameraOf } from './camera-item-dialog.js';
 import { openMediaItemDialog } from './media-item-dialog.js';
 import { resolveTheme, designRef } from './theme.js';
@@ -50,6 +52,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   // is drawn, so stepping through the service still goes through them.
   const collapsed = new Set(JSON.parse(getPref('collapsedSections', '[]')));
   let hidden = new Set(); // ids of the items inside collapsed sections
+  let auto = null; // the section that is playing its items: { sectionId, steps: [{ itemId, slide }], pos, timer, paused, ends, remaining, startedAt, driving }
   const remoteListeners = new Set();
   const itemsChanged = () => remoteListeners.forEach((f) => f());
 
@@ -75,7 +78,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       row.classList.add('run-item');
       row.classList.toggle('missing', it.missing);
       if (items.length > 1) row.append(grip()); // with one item there is nothing to reorder
-      const color = sectionColorVar(items[sectionIndexOf(i)]?.body); // the color of the section the item sits in
+      const color = sectionColorVar(items[sectionIndexOf(i)]?.section?.color); // the color of the section the item sits in
       if (color) {
         row.classList.add('has-section');
         row.style.setProperty('--section', color);
@@ -89,7 +92,9 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
         chev.addEventListener('click', (e) => { e.stopPropagation(); runList.focus(); toggleSection(it); });
         const name = el('span', 'grow', it.title);
         const n = sectionEnd(i) - i - 1;
-        row.append(name, el('span', 'section-count', String(n)), chev);
+        row.append(name);
+        if (it.section?.auto) row.append(autoButton(it));
+        row.append(el('span', 'section-count', String(n)), chev);
         return;
       }
       row.append(el('span', `tag tag-${kind}`, text));
@@ -126,6 +131,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
         { label: collapsed.has(it.id) ? 'Expand' : 'Collapse', onClick: () => toggleSection(it) },
         { label: 'Rename', keys: 'F2', onClick: () => renameSection(it) },
         { label: 'Color…', onClick: () => colorSection(it) },
+        ...(it.section?.auto ? [{ label: auto?.sectionId === it.id ? 'Stop playing' : 'Play the items', onClick: () => (auto?.sectionId === it.id ? stopAuto() : startAuto(items.indexOf(it))) }] : []),
         'separator',
         { label: 'Add section above', onClick: () => addSection(i) },
         'separator',
@@ -159,14 +165,15 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       const { display, showChords } = store.get();
       slide.start = () => goLive(i); // a video player starts its video by taking the item live
       slide.setRepeat = (value) => saveMedia(slide.item, { repeat: value });
-      slide.setFit = (fit) => saveMedia(slide.item, { media_fit: fit });
+      slide.setFit = (fit) => saveFileFit(slide, fit);
       slide.setAutoplay = (value) => saveMedia(slide.item, { autoplay: value });
       slide.origin = { eventId: event?.id, itemId: slide.item?.id };
       const item = items[shown];
       const n = slides[0]?.blank ? i - 1 : i; // the blank slide is not counted, so the first lyric slide is still 1
       const mark = stanzaMarks(slides)[i];
       if (slide.design) row.classList.add('single-card'); // one preview, not stretched across the row
-      if ((slide.design || slidesAsGrid()) && cardable(slide)) renderSlideCard(row, slide, n, { store, themeId: themeOf(item, i), bg: item?.eff ?? null, first: i === 0 || !!slide.design, title: item?.title, eventName: event?.name, eventDate: event?.date, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.key : null, mark });
+      if (slidesAsGrid() && (slide.media || slide.audio)) renderMediaGridCard(row, slide, n, { store });
+      else if ((slide.design || slidesAsGrid()) && cardable(slide)) renderSlideCard(row, slide, n, { store, themeId: themeOf(item, i), bg: item?.eff ?? null, first: i === 0 || !!slide.design, title: item?.title, eventName: event?.name, eventDate: event?.date, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.key : null, mark });
       else renderSlideRow(row, slide, n, display, showChords, mark);
     },
     onPick: (_, i) => { if (store.get().autoLive && !slides[i]?.audio) goLive(i); }, // audio never starts by itself
@@ -297,6 +304,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       }
     }
     items = fresh;
+    if (auto && !items.some((x) => x.id === auto.sectionId)) { clearWait(auto); auto = null; }
     computeHidden();
     $('runsheet-empty').hidden = !event || items.length > 0;
     $('runsheet-empty-text').textContent = event ? 'This run sheet is empty. Use Add to put songs, Bible passages, text slides, images, videos or audio in it.' : '';
@@ -358,10 +366,14 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     if (item.kind === 'image' || item.kind === 'video' || item.kind === 'audio') {
       if (item.missing) return [];
       const [text, kind] = KIND_TAG[item.kind];
-      const media = store.get().media[item.media_id];
-      const base = { tag: { text, kind }, key: null, lang: 'en', song: null, columns: [], item };
-      if (item.kind === 'audio') return [media ? { ...base, audio: media } : { ...base, summary: 'This file is not in the library.' }];
-      return [{ ...base, media }];
+      const files = itemFiles(item);
+      // One slide for each file; with several, the tag counts them (Image 1, Image 2 ...).
+      return files.map((file, n) => {
+        const media = store.get().media[file.id];
+        const base = { tag: { text: files.length > 1 ? `${text} ${n + 1}` : text, kind }, key: null, lang: 'en', song: null, columns: [], item, file, fileIndex: n };
+        if (!media || media.missing) return { ...base, summary: 'This file is not in the library any more.' };
+        return item.kind === 'audio' ? { ...base, audio: media } : { ...base, media };
+      });
     }
     if (item.kind === 'song') {
       if (item.missing) return [];
@@ -402,6 +414,10 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     $('ev-slides-title').lang = items[i].lang ?? '';
     slidesList.setItems(slides);
     if (slides.length) slidesList.select(0, { notify: false });
+    const isSection = items[i].kind === 'section'; // a section has no slides: its settings take their place
+    slidesList.el.hidden = isSection;
+    sectionPanel.el.hidden = !isSection;
+    if (isSection) sectionPanel.show(items[i]);
     refreshMarks();
     syncButtons();
     syncTimerButtons();
@@ -416,10 +432,16 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   const themeOf = (item, slideIndex = 0) => (item?.kind === 'design' ? designRef(item.design_id, slideIndex) : item?.theme_eff ?? null);
 
   // What an item puts behind (or instead of) its text: an image or video item fills the screen with its file.
-  const bgOf = (item) => item.kind === 'camera'
+  // A picture or video item with several files puts the one of the slide that is live behind the screen.
+  const FIT_MODES = { fit: 'contain', fill: 'cover', stretch: 'stretch' };
+  const bgOf = (item, slideIndex = 0) => item.kind === 'camera'
     ? { mode: 'camera', color: item.body, dim: 0, text: null, fit: 'contain', own: true }
     : (item.kind === 'image' || item.kind === 'video') && !item.missing
-    ? { mode: 'media', color: null, media_id: item.media_id, dim: 0, text: null, fit: { fill: 'cover', stretch: 'stretch' }[item.media_fit] ?? 'contain', once: item.kind === 'video', autoplay: item.autoplay, loop: item.repeat, own: true }
+    ? (() => {
+      const files = itemFiles(item);
+      const file = files[Math.min(slideIndex, files.length - 1)] ?? { id: item.media_id, fit: null };
+      return { mode: 'media', color: null, media_id: file.id, dim: 0, text: null, fit: FIT_MODES[file.fit ?? item.media_fit ?? 'fit'] ?? 'contain', once: item.kind === 'video', autoplay: item.autoplay, loop: item.repeat, own: true };
+    })()
     : item.eff ?? null;
 
   // The live slide keeps the background of its item, which can change when the run sheet is edited.
@@ -427,10 +449,10 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     const { live } = store.get();
     if (live?.kind !== 'event') return;
     const it = items.find((x) => live.key.startsWith(`${x.id}:`));
-    const changed = JSON.stringify(live.bg ?? null) !== JSON.stringify(it ? bgOf(it) : null)
+    const changed = JSON.stringify(live.bg ?? null) !== JSON.stringify(it ? bgOf(it, live.index) : null)
       || (live.transition ?? null) !== (it?.transition ?? null)
       || (live.theme ?? null) !== (it ? themeOf(it, live.index) : null);
-    if (it && changed) setLive({ ...live, bg: bgOf(it), transition: it.transition ?? null, theme: themeOf(it, live.index) });
+    if (it && changed) setLive({ ...live, bg: bgOf(it, live.index), transition: it.transition ?? null, theme: themeOf(it, live.index) });
   }
 
   // The text of the next slide, for stage screens: in this item, else the first slide of the next item.
@@ -457,13 +479,23 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   async function saveMedia(item, patch) {
     if (!item) return;
     Object.assign(item, patch);
-    const { id, kind, media_id: mediaId, custom_title: title, autoplay, repeat, media_fit: mediaFit } = item;
+    const { id, kind, media_id: mediaId, custom_title: title, autoplay, repeat, media_fit: mediaFit, body } = item;
     try {
-      await api.updateEventItem(id, { kind, media_id: mediaId, title, autoplay, repeat, media_fit: mediaFit });
-      if (patch.media_fit) refreshLiveBackground(); // the output follows when this item is on it
+      await api.updateEventItem(id, { kind, media_id: mediaId, title, autoplay, repeat, media_fit: mediaFit, body });
+      if ('media_fit' in patch || 'body' in patch) refreshLiveBackground(); // the output follows when this item is on it
     } catch {
       await loadItems(id); // it could not be saved: show what is really stored
     }
+  }
+
+  // How one picture or video of an item fills the screen: the item's own fit when it holds a single file, else the file's own.
+  function saveFileFit(slide, fit) {
+    const item = slide.item;
+    const files = itemFiles(item);
+    if (files.length < 2) return saveMedia(item, { media_fit: fit });
+    files[slide.fileIndex].fit = fit;
+    slide.file.fit = fit;
+    return saveMedia(item, { body: filesBody(files) });
   }
 
   // The key of a song item (and how long stanzas are split) changes what its slides look like.
@@ -483,12 +515,24 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   // ----- going live -----
   const liveKey = (itemIndex, slideIndex) => `${items[itemIndex].id}:${slideIndex}`;
 
+  // The background change of the section an item sits in (it is used while one of its items is on the screen).
+  const sectionFx = (i) => {
+    const section = items[sectionIndexOf(i)]?.section;
+    return section?.bgfx ? { name: section.bgfx, ms: section.bgfx_ms ?? null } : null;
+  };
+
   function goLive(slideIndex) {
     if (shown < 0 || slideIndex < 0 || slideIndex >= slides.length) return;
     slidesList.select(slideIndex, { notify: false });
     const slide = slides[slideIndex];
-    if (slide.item?.kind === 'video') setPlaybackOrigin('video', { eventId: event.id, itemId: slide.item.id, mediaId: slide.item.media_id }); // the top bar leads back here
-    if (slide.audio) { toggleAudio(slide.audio, !!slide.item?.repeat, { eventId: event.id, itemId: slide.item.id }); return; } // audio plays here only, the output screens are not touched
+    if (auto && !auto.driving) {
+      // The operator moved on by hand: inside the section the timing carries on from here, anywhere else it stops.
+      const at = auto.steps.findIndex((x) => x.itemId === items[shown]?.id && x.slide === slideIndex);
+      if (at < 0) stopAuto();
+      else { clearWait(auto); auto.pos = at; auto.paused = false; armWait(auto); refreshAutoUI(); }
+    }
+    if (slide.item?.kind === 'video') setPlaybackOrigin('video', { eventId: event.id, itemId: slide.item.id, mediaId: slide.media?.id ?? slide.item.media_id }); // the top bar leads back here
+    if (slide.audio) { (auto?.driving ? startAudio : toggleAudio)(slide.audio, !!slide.item?.repeat, { eventId: event.id, itemId: slide.item.id }); return; } // audio plays here only, the output screens are not touched
     const key = liveKey(shown, slideIndex);
     const upNext = nextAfter(slideIndex);
     setLive({
@@ -501,7 +545,8 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       eventName: event?.name ?? '',
       eventDate: event?.date ?? '',
       next: upNext === undefined ? null : upNext,
-      bg: bgOf(items[shown]),
+      bg: bgOf(items[shown], slideIndex),
+      bgfx: sectionFx(shown),
       transition: items[shown].transition ?? null,
       theme: themeOf(items[shown], slideIndex),
       songKey: items[shown].kind === 'song' ? songMeta.get(items[shown].id)?.key ?? null : null,
@@ -634,7 +679,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   // Audio and video items that are playing get a mark, so it shows when you have moved on to another item.
   function refreshPlaying() {
     const playing = playingMediaIds();
-    items.forEach((it, i) => runList.markRow(i, 'is-playing', (it.kind === 'audio' || it.kind === 'video') && playing.has(it.media_id)));
+    items.forEach((it, i) => runList.markRow(i, 'is-playing', (it.kind === 'audio' || it.kind === 'video') && itemFiles(it).some((f) => playing.has(f.id))));
   }
   onPlayback(refreshPlaying);
 
@@ -750,7 +795,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       onDone: async (name) => {
         if (!name) return;
         try {
-          await api.updateEventItem(it.id, { kind: 'section', title: name, body: it.body ?? null });
+          await api.updateEventItem(it.id, { kind: 'section', title: name, body: it.body ?? null }); // its settings stay: they are saved in the body
           await loadItems(stay, stay === it.id ? 0 : slidesList.selectedIndex);
         } catch (e) {
           showError(e, 'Could not rename the section');
@@ -762,10 +807,10 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   function colorSection(it) {
     const stay = selectedItem()?.id ?? it.id;
     openSectionColorDialog({
-      current: it.body,
+      current: it.section?.color ?? null,
       onPick: async (color) => {
         try {
-          await api.updateEventItem(it.id, { kind: 'section', title: it.title, body: color });
+          await api.updateEventItem(it.id, { kind: 'section', title: it.title, body: sectionBody(it, { color }) });
           await loadItems(stay, stay === it.id ? 0 : slidesList.selectedIndex);
         } catch (e) {
           showError(e, 'Could not set the color');
@@ -773,6 +818,187 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       },
     });
   }
+
+  // The body of a section with some of its settings changed (the server keeps a bare color name when there is nothing else).
+  const sectionBody = (it, patch) => JSON.stringify({ ...it.section, ...patch });
+
+  // The settings of the selected section, in the Slides pane (a section has no slides). Each change is saved at once.
+  const sectionPanel = createSectionPanel({
+    onChange: async (patch) => {
+      const it = items[shown];
+      if (it?.kind !== 'section') return;
+      const next = { ...it.section, ...patch };
+      try {
+        await api.updateEventItem(it.id, { kind: 'section', title: it.title, body: JSON.stringify(next) });
+        it.section = next;
+        it.body = JSON.stringify(next);
+        if (!next.auto && auto?.sectionId === it.id) stopAuto();
+        else refreshAutoUI();
+      } catch (e) {
+        showError(e, 'Could not save the section');
+        sectionPanel.show(it); // back to what is saved
+      }
+    },
+  });
+  $('ev-slides-body').append(sectionPanel.el);
+
+  // ----- a section that plays its items one after another -----
+  // Press Play on the section: its items go live one after another. A video or an audio file plays to its end; a
+  // picture, a lyric slide, a live video and the rest stay for the section's time. At the end it stops, starts again,
+  // or starts again in a new random order of its items. Next, Previous or a click on one of its slides carries on from
+  // there; going anywhere else (or Clear) stops it.
+  const shuffled = (list) => {
+    const out = [...list];
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  };
+
+  // Every slide of the items in the section, as [item id, slide index]; random mixes the items, not the slides inside one.
+  async function buildSteps(sectionIndex, random) {
+    const groups = [];
+    for (const it of items.slice(sectionIndex + 1, sectionEnd(sectionIndex))) {
+      if (it.missing || it.kind === 'section') continue;
+      const list = await slidesFor(items.indexOf(it));
+      const steps = list.map((_, n) => ({ itemId: it.id, slide: n }));
+      if (steps.length) groups.push(steps);
+    }
+    return (random ? shuffled(groups) : groups).flat();
+  }
+
+  const clearWait = (a) => { clearTimeout(a.timer); a.timer = null; a.ends = null; };
+
+  function refreshAutoUI() {
+    runList.setItems(items, { keepSelection: true });
+    refreshMarks();
+    refreshPlaying();
+  }
+
+  function stopAuto() {
+    if (!auto) return;
+    clearWait(auto);
+    auto = null;
+    refreshAutoUI();
+  }
+
+  async function startAuto(sectionIndex) {
+    const sec = items[sectionIndex];
+    if (!sec?.section?.auto) return;
+    stopAuto();
+    const steps = await buildSteps(sectionIndex, sec.section.end === 'random');
+    if (!steps.length) { showError('Add something to this section first: there is nothing in it to play.', 'Nothing to play'); return; }
+    auto = { sectionId: sec.id, steps, pos: 0, timer: null, paused: false, ends: null, remaining: 0, startedAt: 0, driving: false };
+    await playStep(0);
+  }
+
+  async function playStep(n) {
+    const a = auto;
+    if (!a) return;
+    clearWait(a);
+    a.pos = n;
+    const step = a.steps[n];
+    const index = items.findIndex((x) => x.id === step.itemId);
+    if (index < 0) { stopAuto(); return; }
+    a.driving = true;
+    try {
+      if (shown !== index) await showItem(index);
+      if (auto !== a) return; // it was stopped while the item was opening
+      goLive(step.slide);
+    } finally {
+      a.driving = false;
+    }
+    refreshAutoUI();
+    armWait(a);
+  }
+
+  // How long this slide stays: until its video or audio ends (with the file's length, and some grace, as a safety net in
+  // case the end never comes, such as a video no screen is playing), else the section's time.
+  function armWait(a) {
+    const step = a.steps[a.pos];
+    const it = items.find((x) => x.id === step?.itemId);
+    const slide = it ? cache.get(it.id)?.[step.slide] : null;
+    const section = items.find((x) => x.id === a.sectionId)?.section;
+    let wait = (section?.seconds ?? 8) * 1000;
+    if (slide?.audio) {
+      a.ends = { audio: slide.audio.id };
+      wait = ((lengthOf(slide.audio.id) || 300) + 5) * 1000;
+    } else if (slide?.media?.kind === 'video' && !it.repeat) {
+      a.ends = { video: slide.media.id };
+      if (it.autoplay === false) playVideoWhenReady(slide.media.id); // a video that waits for Play outside a section is started here
+      wait = ((lengthOf(slide.media.id) || 120) + 5) * 1000;
+    }
+    a.remaining = wait;
+    a.startedAt = performance.now();
+    if (!a.paused) a.timer = setTimeout(() => nextStep(a), wait);
+  }
+
+  async function nextStep(a) {
+    if (auto !== a) return;
+    clearWait(a);
+    let n = a.pos + 1;
+    if (n >= a.steps.length) {
+      const end = items.find((x) => x.id === a.sectionId)?.section?.end ?? 'stop';
+      if (end === 'stop') { stopAuto(); return; }
+      if (end === 'random') {
+        const at = items.findIndex((x) => x.id === a.sectionId);
+        a.steps = await buildSteps(at, true);
+        if (auto !== a || !a.steps.length) { stopAuto(); return; }
+      }
+      n = 0;
+    }
+    await playStep(n);
+  }
+
+  function pauseAuto() {
+    if (!auto || auto.paused) return;
+    auto.paused = true;
+    clearTimeout(auto.timer);
+    auto.timer = null;
+    auto.remaining = Math.max(0, auto.remaining - (performance.now() - auto.startedAt));
+    if (auto.ends) pauseNowPlaying(); // a video or sound that is playing waits too
+    refreshAutoUI();
+  }
+
+  function resumeAuto() {
+    const a = auto;
+    if (!a?.paused) return;
+    a.paused = false;
+    a.startedAt = performance.now();
+    a.timer = setTimeout(() => nextStep(a), a.remaining);
+    if (a.ends) pauseNowPlaying(); // the same call plays it again
+    refreshAutoUI();
+  }
+
+  // The Play button of a section that plays its items: play, pause and carry on.
+  function autoButton(it) {
+    const mine = auto?.sectionId === it.id;
+    const b = el('button', `section-play${mine ? ' on' : ''}`);
+    b.type = 'button';
+    const running = mine && !auto.paused;
+    b.append(icon(running ? 'pause' : 'play', 12));
+    if (mine) b.append(el('span', 'auto-count', `${auto.pos + 1}/${auto.steps.length}`));
+    b.title = running ? 'Pause' : mine ? 'Carry on' : 'Play the items of this section one after another';
+    b.setAttribute('aria-label', b.title);
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      runList.focus();
+      if (!mine) startAuto(items.indexOf(it));
+      else if (running) pauseAuto();
+      else resumeAuto();
+    });
+    b.addEventListener('dblclick', (e) => e.stopPropagation());
+    return b;
+  }
+
+  // A video or sound that reaches its end moves the section on.
+  onVideoEnded((mediaId) => { if (auto?.ends?.video === mediaId && !auto.paused) nextStep(auto); });
+  onAudioEnded((mediaId) => { if (auto?.ends?.audio === mediaId && !auto.paused) nextStep(auto); });
+  // Something else on the output (Clear, a song from the Songs tab) ends it.
+  store.subscribe((s, changed) => {
+    if (auto && !auto.driving && changed.includes('live') && (!s.live || s.live.kind !== 'event')) stopAuto();
+  });
 
   // A section moves together with the items under it, past the neighboring section.
   async function moveSection(delta, it) {
@@ -833,6 +1059,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     $('btn-event-export').disabled = !event || !items.length;
     addMenu.el.disabled = !event;
     $('btn-item-edit').disabled = !it || it.missing;
+    $('btn-item-edit').hidden = it?.kind === 'section'; // a section is renamed from its right-click menu
     $('btn-song-change').hidden = it?.kind !== 'song';
     notifyBackground();
   }
@@ -1175,7 +1402,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
         await loadItems(it.id);
       },
       getTheme: () => selectedItem()?.theme_id ?? null,
-      themeDisabled: () => !selectedItem() || selectedItem().kind === 'design' || selectedItem().kind === 'section', // a designed slide is its own theme
+      themeDisabled: () => !selectedItem() || selectedItem().kind === 'design', // a designed slide is its own theme; a section's theme covers the items under it
       async setTheme(themeId) {
         const it = selectedItem();
         if (!it) return;

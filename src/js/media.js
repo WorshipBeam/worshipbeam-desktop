@@ -6,6 +6,18 @@ export const mediaUrl = (m) => api.convertFileSrc(m.path);
 // Thumbnail for lists; an image can stand in for its own thumbnail, a video cannot.
 export const thumbUrl = (m) => (m.thumb ? api.convertFileSrc(m.thumb) : m.kind === 'image' ? mediaUrl(m) : '');
 
+// The files of a picture, video or audio run-sheet item: [{ id, fit }]. An item can hold several (listed in its body as
+// JSON); an older one has only `media_id`. `fit` is null when the file uses the item's own fit.
+export function itemFiles(item) {
+  try {
+    const list = JSON.parse(item.body ?? '')?.files;
+    if (Array.isArray(list) && list.length) return list.map((f) => ({ id: f.id, fit: f.fit ?? null }));
+  } catch { /* no list: a single file */ }
+  return item.media_id != null ? [{ id: item.media_id, fit: null }] : [];
+}
+// The `body` that stores a list of files (none for a single file with no fit of its own, which is how older items are).
+export const filesBody = (files) => (files.length > 1 || files.some((f) => f.fit) ? JSON.stringify({ files: files.map((f) => (f.fit ? { id: f.id, fit: f.fit } : { id: f.id })) }) : null);
+
 export const formatBytes = (n) => (n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 export const describeMedia = (m) => `${m.kind === 'video' ? 'Video · ' : m.kind === 'audio' ? 'Audio · ' : ''}${formatBytes(m.bytes)}`;
 

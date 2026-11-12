@@ -375,7 +375,7 @@ mod tests {
         media::init(&c).unwrap();
         c.execute_batch(
             "CREATE TABLE events (id INTEGER PRIMARY KEY, bg_mode TEXT, bg_media INTEGER);
-             CREATE TABLE event_items (id INTEGER PRIMARY KEY, bg_mode TEXT, bg_media INTEGER, media_id INTEGER);",
+             CREATE TABLE event_items (id INTEGER PRIMARY KEY, bg_mode TEXT, bg_media INTEGER, media_id INTEGER, body TEXT);",
         )
         .unwrap();
         (Mutex::new(c), dir)
