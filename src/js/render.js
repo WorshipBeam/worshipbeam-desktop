@@ -138,8 +138,10 @@ const FRAMES = {
 };
 const GOES_ON = { slide: 'translateY(-14px)', slidedown: 'translateY(14px)' }; // where the old text ends, when it keeps going
 const EASE_IN = 'cubic-bezier(0.22, 0.61, 0.36, 1)';  // arrives quickly, settles gently
-const EASE_OUT = 'cubic-bezier(0.4, 0, 1, 1)';        // leaves gently, then goes
-const PHASE = 0.6; // the old words take this share of the animation time to leave, while the new ones come in
+const EASE_OUT = 'cubic-bezier(0.25, 0.8, 0.5, 1)';  // leaves quickly at first, so the old words are soon out of the way
+// The old words leave over this share of the animation time, quickly at first, while the new ones come in: the two texts are
+// on the screen together only briefly and faintly. (Starting the new ones later would leave a dark moment in between.)
+const LEAVE = 0.35;
 
 // Text that comes in a piece at a time: by word, letter or line. `from` is where a piece starts (null: it only fades in);
 // opacity and transform only. The words are what Intl.Segmenter says they are (a conjunct is never split), and the little
@@ -301,7 +303,7 @@ function playOut(el, name, ms) {
   const frames = GOES_ON[name]
     ? [{ opacity: own, transform: 'none' }, { opacity: 0, transform: GOES_ON[name] }]
     : [...(FRAMES[name] ?? FRAMES.fade)].reverse().map((f) => (f.opacity === undefined ? f : { ...f, opacity: f.opacity * own }));
-  return el.animate(frames, { duration: ms * PHASE, easing: EASE_OUT, fill: 'forwards' });
+  return el.animate(frames, { duration: ms * LEAVE, easing: EASE_OUT, fill: 'forwards' });
 }
 
 // The old words leave the way the new ones arrive: piece by piece from the start, each fading out. (Cut up the same way
@@ -313,7 +315,7 @@ function playStaggeredOut(el, name, ms) {
   const holder = el.querySelector('.text-gradient');
   if (holder) sliceGradient(holder, pieces);
   const step = Math.min(ms * STEP[unit], Math.max(0, 1500 - ms) / pieces.length);
-  return pieces.map((p, i) => p.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms * PHASE, delay: i * step, easing: EASE_OUT, fill: 'forwards' }));
+  return pieces.map((p, i) => p.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms * LEAVE, delay: i * step, easing: EASE_OUT, fill: 'forwards' }));
 }
 
 // The bars behind the lines of text, when they animate on their own (a layer's "Bar" settings): all together, or one after
@@ -342,7 +344,7 @@ function playBars(bars, name, ms, delay = 0) {
 function playBarsOut(bars, name, ms) {
   const step = barStep(name, ms, bars.length);
   return bars.map((b, i) => (STAGGER[name]
-    ? b.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms * PHASE, delay: i * step, easing: EASE_OUT, fill: 'forwards' })
+    ? b.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms * LEAVE, delay: i * step, easing: EASE_OUT, fill: 'forwards' })
     : playOut(b, name, ms)));
 }
 

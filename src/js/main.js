@@ -109,7 +109,7 @@ const slides = createListbox({
     const { display, showChords, song } = store.get();
     const shown = fromSongSlide(slide, song?.lang ?? '');
     const mark = song ? stanzaMarks(song.slides)[i] : null;
-    if (slidesAsGrid() && cardable(shown)) renderSlideCard(row, shown, i, { store, first: i === 0, title: song?.title, songKey: song?.key, mark });
+    if (slidesAsGrid() && cardable(shown)) renderSlideCard(row, shown, i, { store, themeId: store.get().display.themeIdSongs, first: i === 0, title: song?.title, songKey: song?.key, mark });
     else renderSlideRow(row, shown, i, display, showChords, mark);
   },
   onPick: (_, i) => { if (store.get().autoLive) goLive(i); },

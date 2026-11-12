@@ -9,6 +9,7 @@ const texts = new WeakMap(); // button -> text, or a function that returns it
 let tip = null;
 let owner = null;
 let waiting = null;
+let pressed = null; // the button the pointer went down on: where the button takes focus on a click (Windows, Linux), that click opens the tip, not the focus
 let offEscape = () => {};
 let wired = false;
 
@@ -16,6 +17,12 @@ const textOf = (btn) => {
   const t = texts.get(btn);
   return typeof t === 'function' ? t() : t;
 };
+
+// The label is the help text, so a text that is computed can have changed since the button was made. Refreshed whenever the
+// pointer or the focus arrives, before the tip itself opens.
+function refreshLabel(btn) {
+  btn.setAttribute('aria-label', `Help: ${textOf(btn)}`);
+}
 
 function hide() {
   clearTimeout(waiting);
@@ -39,6 +46,7 @@ function show(btn) {
     document.body.append(tip);
   }
   tip.textContent = textOf(btn);
+  refreshLabel(btn);
   tip.hidden = false;
   placePopup(tip, btn);
   owner = btn;
@@ -55,20 +63,30 @@ function wire() {
   document.addEventListener('pointerover', (e) => {
     if (owner && !owner.isConnected) hide(); // its panel was rebuilt while the tip was open
     const btn = buttonAt(e);
+    if (btn) refreshLabel(btn);
     if (btn && btn !== owner && !waiting) waiting = setTimeout(() => show(btn), 350); // one wait, not a poll
   });
   document.addEventListener('pointerout', (e) => {
     const btn = buttonAt(e);
     if (btn && !btn.contains(e.relatedTarget)) hide();
   });
-  document.addEventListener('focusin', (e) => { const btn = buttonAt(e); if (btn) show(btn); });
-  document.addEventListener('focusout', (e) => { if (buttonAt(e)) hide(); });
+  document.addEventListener('focusin', (e) => {
+    const btn = buttonAt(e);
+    if (!btn) return;
+    refreshLabel(btn);
+    if (btn !== pressed) show(btn);
+  });
+  document.addEventListener('focusout', (e) => { if (buttonAt(e)) { pressed = null; hide(); } });
   document.addEventListener('click', (e) => {
     const btn = buttonAt(e);
+    pressed = null;
     if (!btn) return;
     if (owner === btn) hide(); else show(btn);
   });
-  document.addEventListener('pointerdown', (e) => { if (!buttonAt(e)) hide(); }, true);
+  document.addEventListener('pointerdown', (e) => { pressed = buttonAt(e); if (!pressed) hide(); }, true);
+  // The focus on a press comes before the pointer goes up, so by then `pressed` has done its job. Without this a press that is
+  // dragged off the button (no click) would leave it set, and the next keyboard focus on that button would show nothing.
+  for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => { pressed = null; }, true);
   document.addEventListener('scroll', hide, true);
 }
 

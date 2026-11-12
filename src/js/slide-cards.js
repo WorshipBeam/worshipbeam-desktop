@@ -154,7 +154,7 @@ export function renderSlideCard(row, slide, index, ctx) {
 // shows counts, and several changes in a row draw once.
 const looks = (s) => {
   const d = s.display;
-  return [s.media, s.themeList, s.designs, d.themeId, d.bgMode, d.bg, d.bgMedia, d.bgDim, d.bgFit, d.translit, d.translitBible, d.showVersion, d.hideNumbers, d.hideRepeats, JSON.stringify(d.langFonts)];
+  return [s.media, s.themeList, s.designs, d.themeId, d.themeIdSongs, d.bgMode, d.bg, d.bgMedia, d.bgDim, d.bgFit, d.translit, d.translitBible, d.showVersion, d.hideNumbers, d.hideRepeats, JSON.stringify(d.langFonts)];
 };
 let seen = [];
 let queued = false;
