@@ -25,7 +25,9 @@ export function openMediaItemDialog({ store, kind, item = null, onSave }) {
     // Several files make one item with a slide for each; each keeps the fit it had.
     onPick: (picked) => {
       const files = picked.map((m) => ({ id: m.id, fit: before.find((f) => f.id === m.id)?.fit ?? null }));
-      return onSave({ kind, media_id: files[0].id, body: filesBody(files), title: title.value, repeat: item?.repeat ?? false, ...(kind !== 'audio' ? { media_fit: item?.media_fit ?? 'fit' } : {}) });
+      let mediaFit = item?.media_fit ?? 'fit';
+      if (files.length === 1 && files[0].fit) { mediaFit = files[0].fit; files[0].fit = null; } // a single file's fit is the item's own
+      return onSave({ kind, media_id: files[0].id, body: filesBody(files), title: title.value, repeat: item?.repeat ?? false, ...(kind !== 'audio' ? { media_fit: mediaFit } : {}) });
     },
   });
 }

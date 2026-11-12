@@ -42,7 +42,7 @@ export async function loadMedia(store) {
 let scanning = null;
 let lastScan = 0;
 const SCAN_GAP = 3000; // a window that keeps losing and gaining focus does not rescan every time
-const triedThumbs = new Set(); // a file whose picture could not be made is not tried again until the app restarts
+const triedThumbs = new Set(); // a file whose picture could not be made (a file that changes later gets another try after a restart)
 
 export function refreshLinked(store, { force = false, id = null } = {}) {
   if (!store.get().mediaFolders.some((f) => f.kind === 'linked')) return Promise.resolve(false);
@@ -68,20 +68,23 @@ async function makeLinkedThumbs(store) {
   if (makingThumbs) return;
   makingThumbs = true;
   try {
-    let made = 0;
+    const made = new Set(); // done in this run (the list in the store is only reloaded now and then)
+    let unseen = 0; // pictures made since the library was last reloaded
     for (;;) {
-      const next = store.get().mediaList.find((m) => m.linked && !m.thumb && m.kind !== 'audio' && !m.missing && !triedThumbs.has(m.id));
+      const next = store.get().mediaList.find((m) => m.linked && !m.thumb && m.kind !== 'audio' && !m.missing && !made.has(m.id) && !triedThumbs.has(m.id));
       if (!next) break;
-      triedThumbs.add(next.id);
       try {
         const url = api.convertFileSrc(next.path);
         const blob = await withTimeout(next.kind === 'video' ? videoThumb(url) : imageThumb(url));
         await api.saveMediaThumb(next.id, new Uint8Array(await blob.arrayBuffer()));
-        made++;
-      } catch { /* the file stays listed without a picture */ }
-      if (made % 12 === 0) await loadMedia(store); // the pictures show up as they are made
+        made.add(next.id);
+        unseen++;
+      } catch {
+        triedThumbs.add(next.id); // it stays listed without a picture, and is not tried again until the app restarts
+      }
+      if (unseen >= 12) { unseen = 0; await loadMedia(store); } // the pictures show up as they are made
     }
-    if (made % 12 !== 0) await loadMedia(store);
+    if (unseen > 0) await loadMedia(store);
   } finally {
     makingThumbs = false;
   }

@@ -38,17 +38,25 @@ pub fn init(conn: &Connection) -> rusqlite::Result<()> {
     )
 }
 
+/// The folders as saved. `available` is not looked at here (it reads the disk, which can stall for a drive that is not
+/// there, and this is called with the database locked): call `probe` on the result once the lock is let go.
 pub fn list(conn: &Connection) -> rusqlite::Result<Vec<Folder>> {
     let mut st = conn.prepare("SELECT id, name, kind, path FROM media_folders ORDER BY name COLLATE NOCASE, id")?;
-    let rows = st.query_map([], |r| {
-        let path: Option<String> = r.get(3)?;
-        Ok(Folder { id: r.get(0)?, name: r.get(1)?, kind: r.get(2)?, available: path.as_deref().is_none_or(|p| Path::new(p).is_dir()), path })
-    })?;
+    let rows = st.query_map([], |r| Ok(Folder { id: r.get(0)?, name: r.get(1)?, kind: r.get(2)?, path: r.get(3)?, available: true }))?;
     rows.collect()
 }
 
+/// Looks at the disk for each linked folder and sets `available`.
+pub fn probe(mut folders: Vec<Folder>) -> Vec<Folder> {
+    for f in &mut folders {
+        f.available = f.path.as_deref().is_none_or(|p| Path::new(p).is_dir());
+    }
+    folders
+}
+
 fn get(conn: &Connection, id: i64) -> Result<Folder, String> {
-    list(conn).map_err(|e| e.to_string())?.into_iter().find(|f| f.id == id).ok_or_else(|| "That folder no longer exists.".into())
+    conn.query_row("SELECT id, name, kind, path FROM media_folders WHERE id=?", [id], |r| Ok(Folder { id: r.get(0)?, name: r.get(1)?, kind: r.get(2)?, path: r.get(3)?, available: true }))
+        .map_err(|_| "That folder no longer exists.".into())
 }
 
 fn clean_name(name: &str) -> Result<String, String> {
@@ -165,23 +173,44 @@ pub fn file_in_theme_folder(conn: &Connection, media_id: i64) -> Result<(), Stri
     move_media(conn, &[media_id], Some(folder))
 }
 
+/// Windows spells a canonical path as `\\?\C:\...`. The webview and the asset scope want the plain `C:\...`.
+fn plain(p: std::path::PathBuf) -> std::path::PathBuf {
+    let text = p.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => std::path::PathBuf::from(rest),
+        _ => p,
+    }
+}
+
 /// Links a folder on disk. Its files are listed at once.
 pub fn link(conn: &Mutex<Connection>, media_dir: &Path, path: &str) -> Result<Folder, String> {
-    let dir = std::fs::canonicalize(path).map_err(|_| "That folder cannot be read.".to_string())?;
+    let dir = plain(std::fs::canonicalize(path).map_err(|_| "That folder cannot be read.".to_string())?);
     if !dir.is_dir() {
         return Err("Choose a folder.".into());
     }
     if dir.parent().is_none() {
         return Err("Choose a folder inside a drive, not the whole drive.".into());
     }
-    if std::fs::canonicalize(media_dir).is_ok_and(|own| dir.starts_with(own)) {
+    if std::fs::canonicalize(media_dir).map(plain).is_ok_and(|own| dir.starts_with(own)) {
         return Err("That folder belongs to the app already.".into());
     }
     let text = dir.to_string_lossy().into_owned();
     let folder = {
         let c = conn.lock().map_err(|e| e.to_string())?;
-        if c.prepare("SELECT 1 FROM media_folders WHERE path=?").and_then(|mut s| s.exists([&text])).map_err(|e| e.to_string())? {
-            return Err("That folder is already linked.".into());
+        // Two linked folders that share files would list each file twice, so one inside (or around) another is refused.
+        let others: Vec<(String, String)> = {
+            let mut st = c.prepare("SELECT name, path FROM media_folders WHERE kind='linked' AND path IS NOT NULL").map_err(|e| e.to_string())?;
+            let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(|e| e.to_string())?;
+            rows.flatten().collect()
+        };
+        for (name, other) in others {
+            let other = Path::new(&other);
+            if other == dir {
+                return Err("That folder is already linked.".into());
+            }
+            if dir.starts_with(other) || other.starts_with(&dir) {
+                return Err(format!("That folder overlaps \"{name}\", which is already linked. Unlink that one first, or link a folder that is separate from it."));
+            }
         }
         let label = dir.file_name().map_or_else(|| "Linked folder".to_string(), |n| nfc(&n.to_string_lossy()));
         let name = free_name(&c, label.chars().take(MAX_NAME).collect::<String>().as_str()).map_err(|e| e.to_string())?;
@@ -223,7 +252,8 @@ struct Found {
 /// The pictures, videos and audio files in a folder (and the folders inside it, a few levels down). Hidden files,
 /// shortcuts to other places, empty files and files too big for their kind are left out. None when the folder cannot
 /// be read at all.
-fn walk(root: &Path) -> Option<Vec<Found>> {
+/// The second value is true when the folder had more files than the app lists (what is listed is then only part of it).
+fn walk(root: &Path, limit: usize) -> Option<(Vec<Found>, bool)> {
     let mut found = Vec::new();
     let mut pending = vec![(root.to_path_buf(), 0usize)];
     while let Some((dir, depth)) = pending.pop() {
@@ -233,8 +263,8 @@ fn walk(root: &Path) -> Option<Vec<Found>> {
             Err(_) => continue,
         };
         for entry in entries.flatten() {
-            if found.len() >= MAX_FILES {
-                return Some(found);
+            if found.len() >= limit {
+                return Some((found, true));
             }
             let name = entry.file_name().to_string_lossy().into_owned();
             let Ok(kind) = entry.file_type() else { continue };
@@ -258,7 +288,7 @@ fn walk(root: &Path) -> Option<Vec<Found>> {
             found.push(Found { path: path.to_string_lossy().into_owned(), name: stem, kind: media_kind, bytes: meta.len() as i64, mtime });
         }
     }
-    Some(found)
+    Some((found, false))
 }
 
 #[derive(Serialize, Debug, Default, PartialEq)]
@@ -288,9 +318,9 @@ struct Known {
 /// Makes the library match a linked folder: new files appear, changed ones are marked to get a new picture, and files
 /// that are gone disappear. A gone file that an event still uses stays, marked missing, so the event keeps its place.
 /// The disk is read without holding the database lock.
-fn scan_one(conn: &Mutex<Connection>, dir: &Path, id: i64, path: &str) -> ScanReport {
+fn scan_one(conn: &Mutex<Connection>, dir: &Path, id: i64, path: &str, limit: usize) -> ScanReport {
     let mut report = ScanReport::default();
-    let Some(found) = walk(Path::new(path)) else { return report }; // an unplugged drive loses nothing
+    let Some((found, partial)) = walk(Path::new(path), limit) else { return report }; // an unplugged drive loses nothing
     let Ok(c) = conn.lock() else { return report };
     let Ok(mut st) = c.prepare("SELECT id, source, bytes, mtime, missing, thumb FROM media WHERE folder_id=? AND source IS NOT NULL") else { return report };
     let known: Vec<Known> = st
@@ -323,8 +353,9 @@ fn scan_one(conn: &Mutex<Connection>, dir: &Path, id: i64, path: &str) -> ScanRe
             }
         }
     }
-    // What is left was in the folder before and is not now.
-    let gone: HashSet<i64> = by_path.values().map(|k| k.id).collect();
+    // What is left was in the folder before and is not now. A list that was cut short at the limit says nothing about the
+    // files it did not reach, so then nothing is taken away.
+    let gone: HashSet<i64> = if partial { HashSet::new() } else { by_path.values().map(|k| k.id).collect() };
     let mut unused = Vec::new();
     for k in known.iter().filter(|k| gone.contains(&k.id)) {
         let used = media::usage(&tx, k.id).is_ok_and(|u| u.events + u.items > 0);
@@ -353,7 +384,7 @@ pub fn scan(conn: &Mutex<Connection>, dir: &Path, only: Option<i64>) -> ScanRepo
     };
     let mut total = ScanReport::default();
     for (id, path) in linked {
-        let r = scan_one(conn, dir, id, &path);
+        let r = scan_one(conn, dir, id, &path, MAX_FILES);
         total.added += r.added;
         total.removed += r.removed;
         total.changed += r.changed;
@@ -375,7 +406,7 @@ mod tests {
         media::init(&c).unwrap();
         c.execute_batch(
             "CREATE TABLE events (id INTEGER PRIMARY KEY, bg_mode TEXT, bg_media INTEGER);
-             CREATE TABLE event_items (id INTEGER PRIMARY KEY, bg_mode TEXT, bg_media INTEGER, media_id INTEGER, body TEXT);",
+             CREATE TABLE event_items (id INTEGER PRIMARY KEY, kind TEXT, bg_mode TEXT, bg_media INTEGER, media_id INTEGER, body TEXT);",
         )
         .unwrap();
         (Mutex::new(c), dir)
@@ -526,8 +557,47 @@ mod tests {
         assert!(!scan(&shared, &lib, None).any());
         let c = shared.lock().unwrap();
         assert_eq!(names(&c), vec!["a"]);
-        assert!(!list(&c).unwrap().iter().find(|f| f.id == folder.id).unwrap().available);
+        assert!(!probe(list(&c).unwrap()).iter().find(|f| f.id == folder.id).unwrap().available);
         drop(c);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn linked_folders_that_overlap_are_refused() {
+        let (shared, dir) = setup();
+        let lib = dir.join("library");
+        put(&dir.join("Pictures"), "a.png", b"image");
+        put(&dir.join("Pictures/Church"), "b.png", b"image");
+        link(&shared, &lib, &dir.join("Pictures/Church").to_string_lossy()).unwrap();
+        // One around it, and one inside it, would list the same files twice.
+        assert!(link(&shared, &lib, &dir.join("Pictures").to_string_lossy()).unwrap_err().contains("overlaps"));
+        std::fs::create_dir_all(dir.join("Pictures/Church/Sub")).unwrap();
+        assert!(link(&shared, &lib, &dir.join("Pictures/Church/Sub").to_string_lossy()).unwrap_err().contains("overlaps"));
+        // A folder next to it is fine, and so is one that only starts with the same letters.
+        std::fs::create_dir_all(dir.join("Pictures/Church2")).unwrap();
+        link(&shared, &lib, &dir.join("Pictures/Church2").to_string_lossy()).unwrap();
+        assert_eq!(shared.lock().unwrap().query_row("SELECT count(*) FROM media WHERE source LIKE '%a.png'", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_list_cut_short_removes_nothing() {
+        let (shared, dir) = setup();
+        let lib = dir.join("library");
+        let disk = dir.join("Big");
+        for n in 0..5 {
+            put(&disk, &format!("{n}.png"), b"image");
+        }
+        let folder = link(&shared, &lib, &disk.to_string_lossy()).unwrap();
+        assert_eq!(names(&shared.lock().unwrap()).len(), 5);
+        // Scanned with a limit lower than the number of files, the files it does not reach stay.
+        let at = folder.path.clone().unwrap(); // the place as it was saved (the canonical one)
+        let report = scan_one(&shared, &lib, folder.id, &at, 2);
+        assert_eq!(report, ScanReport::default());
+        assert_eq!(names(&shared.lock().unwrap()).len(), 5);
+        // A complete list does take away what is gone.
+        std::fs::remove_file(disk.join("0.png")).unwrap();
+        assert_eq!(scan_one(&shared, &lib, folder.id, &at, 100).removed, 1);
         let _ = std::fs::remove_dir_all(dir);
     }
 

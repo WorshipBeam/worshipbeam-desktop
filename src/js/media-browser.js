@@ -271,7 +271,9 @@ export function createMediaBrowser({ store, kinds = ['image', 'video', 'audio'],
       && (!q || norm(m.name).includes(q)));
   }
 
-  function render(keepId = selectedId) {
+  // `quiet`: the library was reloaded under an open screen (a thumbnail was made, a folder was scanned). What is picked and
+  // what the preview shows stay as they are; only the list is drawn again.
+  function render(keepId = selectedId, { quiet = false } = {}) {
     const here = state().mediaList.filter((m) => kinds.includes(m.kind)
       && (folder === ALL_FOLDERS || (folder === NO_FOLDER ? m.folder_id == null : m.folder_id === folder)));
     tabs?.setCount('all', here.length);
@@ -303,6 +305,12 @@ export function createMediaBrowser({ store, kinds = ['image', 'video', 'audio'],
     const at = items.findIndex((m) => m.id === keepId);
     const pick = at >= 0 ? at : items.length ? 0 : -1;
     if (pick >= 0) widget.select(pick, { notify: false });
+    if (quiet && at >= 0 && items[pick].id === selectedId) {
+      const kept = new Set([...picks].filter((id) => items.some((m) => m.id === id)));
+      picks = kept.size > 1 ? kept : new Set();
+      markPicks();
+      return;
+    }
     select(items[pick] ?? null);
   }
 
@@ -551,7 +559,7 @@ export function createMediaBrowser({ store, kinds = ['image', 'video', 'audio'],
     if (!changed.includes('mediaList') && !changed.includes('mediaFolders')) return;
     if (typeof folder === 'number' && !folderById(folder)) folder = ALL_FOLDERS;
     drawFolders();
-    render();
+    render(selectedId, { quiet: true });
   });
 
   drawFolders();

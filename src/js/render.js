@@ -1356,6 +1356,9 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       } else if (cmd.type === 'volume') {
         v.volume = Math.min(1, Math.max(0, cmd.value));
         v.muted = v.volume === 0;
+      } else if (cmd.type === 'restart') {
+        v.currentTime = 0;
+        v.play().catch(() => {});
       } else if (cmd.type === 'loop') {
         v.loop = !!cmd.value;
       } else if (cmd.type === 'mute') {

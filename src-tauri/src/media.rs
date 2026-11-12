@@ -319,7 +319,8 @@ pub fn usage(conn: &Connection, id: i64) -> rusqlite::Result<Usage> {
         events: conn.query_row("SELECT count(*) FROM events WHERE bg_media=?", [id], |r| r.get(0))?,
         // An item can hold several files: they are listed in its body as {"id":N} (with or without a fit after it).
         items: conn.query_row(
-            "SELECT count(*) FROM event_items WHERE bg_media=?1 OR media_id=?1 OR body LIKE ?2 OR body LIKE ?3",
+            "SELECT count(*) FROM event_items WHERE bg_media=?1 OR media_id=?1
+             OR (kind IN ('image', 'video', 'audio') AND (body LIKE ?2 OR body LIKE ?3))",
             params![id, format!("%\"id\":{id},%"), format!("%\"id\":{id}}}%")],
             |r| r.get(0),
         )?,
@@ -365,7 +366,7 @@ mod tests {
         // The background columns normally come from the events schema.
         c.execute_batch(
             "CREATE TABLE events (id INTEGER PRIMARY KEY, bg_mode TEXT, bg_media INTEGER);
-             CREATE TABLE event_items (id INTEGER PRIMARY KEY, bg_mode TEXT, bg_media INTEGER, media_id INTEGER, body TEXT);",
+             CREATE TABLE event_items (id INTEGER PRIMARY KEY, kind TEXT, bg_mode TEXT, bg_media INTEGER, media_id INTEGER, body TEXT);",
         )
         .unwrap();
         (c, dir)

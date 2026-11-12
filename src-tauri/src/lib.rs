@@ -493,8 +493,12 @@ async fn import_media_paths(app: tauri::AppHandle, paths: Vec<String>, folder: O
 
 #[tauri::command]
 async fn list_media_folders(s: State<'_, Dbs>) -> Result<Vec<media_folders::Folder>, String> {
-    let c = s.events.lock().map_err(err)?;
-    media_folders::list(&c).map_err(err)
+    let folders = {
+        let c = s.events.lock().map_err(err)?;
+        media_folders::list(&c).map_err(err)?
+    };
+    // Whether a linked folder is there reads the disk, which can stall (a drive that is gone): not with the database locked.
+    tauri::async_runtime::spawn_blocking(move || media_folders::probe(folders)).await.map_err(err)
 }
 
 #[tauri::command]

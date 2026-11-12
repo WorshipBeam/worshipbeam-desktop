@@ -92,12 +92,16 @@ let startWhenReady = null; // library id of a video the user pressed Play on bef
 const videoEndListeners = new Set();
 export const onVideoEnded = (fn) => { videoEndListeners.add(fn); return () => videoEndListeners.delete(fn); };
 export const playVideoWhenReady = (mediaId) => { startWhenReady = mediaId; };
+// Plays the video on the output again from its start (a section that comes back to the same clip, which is still on the screen).
+export const restartVideo = () => sendVideo({ type: 'restart' });
 const videoStates = new Map(); // where it plays (an output window, or the Live preview) -> its last state
 // Called by whatever is playing a video item; { gone: true } says it stopped.
 export function reportVideo(where, state) {
+  const before = videoStates.get(where);
   if (state?.gone) videoStates.delete(where); else videoStates.set(where, state);
   video = videoStates.values().next().value ?? null;
-  if (state?.ended && state.mediaId != null) for (const fn of videoEndListeners) fn(state.mediaId);
+  // Told once, when the video reaches its end: it keeps saying "ended" in every report that follows (a volume change, a pause).
+  if (state?.ended && state.mediaId != null && !(before?.ended && before.mediaId === state.mediaId)) for (const fn of videoEndListeners) fn(state.mediaId);
   if (video && video.mediaId === startWhenReady && !video.playing) {
     startWhenReady = null;
     sendVideo({ type: 'toggle' });

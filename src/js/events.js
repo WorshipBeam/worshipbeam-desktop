@@ -12,7 +12,7 @@ import { loadMedia, itemFiles, filesBody } from './media.js';
 import { createVersionSelect } from './bible-library.js';
 import { createTransposeControl } from './components/transpose-control.js';
 import { songOptions, getTranspose, keyChoices } from './transpose.js';
-import { toggleAudio, stopAudio, startAudio, audioPlayingId, onPlayback, playingMediaIds, setPlaybackOrigin, onVideoEnded, onAudioEnded, pauseNowPlaying, lengthOf } from './media-player.js';
+import { toggleAudio, stopAudio, startAudio, audioPlayingId, onPlayback, playingMediaIds, setPlaybackOrigin, onVideoEnded, onAudioEnded, restartVideo, pauseNowPlaying, lengthOf } from './media-player.js';
 import { createSectionPanel } from './section-panel.js';
 import { renderMediaGridCard } from './media-card.js';
 import { openCameraItemDialog, cameraOf } from './camera-item-dialog.js';
@@ -328,6 +328,8 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       shown = -1;
       slides = [];
       slidesList.setItems([]);
+      slidesList.el.hidden = false; // nothing is open: the section settings of an item that was open go away
+      sectionPanel.el.hidden = true;
       $('btn-chords-ev').hidden = true;
       $('ev-slides-title').textContent = 'Slides';
     }
@@ -507,7 +509,10 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   function saveFileFit(slide, fit) {
     const item = slide.item;
     const files = itemFiles(item);
-    if (files.length < 2) return saveMedia(item, { media_fit: fit });
+    if (files.length < 2) { // one file: the item's own fit, and no leftover fit of the file's own that would override it
+      files.forEach((f) => { f.fit = null; });
+      return saveMedia(item, { media_fit: fit, body: filesBody(files) });
+    }
     files[slide.fileIndex].fit = fit;
     slide.file.fit = fit;
     return saveMedia(item, { body: filesBody(files) });
@@ -905,7 +910,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     stopAuto();
     const steps = await buildSteps(sectionIndex, sec.section.end === 'random');
     if (!steps.length) { showError('Add something to this section first: there is nothing in it to play.', 'Nothing to play'); return; }
-    auto = { sectionId: sec.id, steps, pos: 0, timer: null, paused: false, ends: null, remaining: 0, startedAt: 0, driving: false };
+    auto = { sectionId: sec.id, steps, pos: 0, timer: null, paused: false, ends: null, remaining: 0, startedAt: 0, driving: false, lastClip: null };
     await playStep(0);
   }
 
@@ -925,6 +930,11 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     } finally {
       a.driving = false;
     }
+    // The same clip again (a section of one video, or one that loops back to it) is still on the screen, at its end: start it over.
+    const now = cache.get(step.itemId)?.[step.slide];
+    const clip = now?.media?.kind === 'video' ? now.media.id : null;
+    if (clip != null && a.lastClip === clip) restartVideo();
+    a.lastClip = clip;
     refreshAutoUI();
     armWait(a);
   }
@@ -1008,8 +1018,10 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   }
 
   // A video or sound that reaches its end moves the section on.
-  onVideoEnded((mediaId) => { if (auto?.ends?.video === mediaId && !auto.paused) nextStep(auto); });
-  onAudioEnded((mediaId) => { if (auto?.ends?.audio === mediaId && !auto.paused) nextStep(auto); });
+  // An end that comes within half a second of a slide starting is the one that was still being reported for the clip before it.
+  const justStarted = () => performance.now() - (auto?.startedAt ?? 0) < 500;
+  onVideoEnded((mediaId) => { if (auto?.ends?.video === mediaId && !auto.paused && !justStarted()) nextStep(auto); });
+  onAudioEnded((mediaId) => { if (auto?.ends?.audio === mediaId && !auto.paused && !justStarted()) nextStep(auto); });
   // Something else on the output (Clear, a song from the Songs tab) ends it.
   store.subscribe((s, changed) => {
     if (auto && !auto.driving && changed.includes('live') && (!s.live || s.live.kind !== 'event')) stopAuto();
