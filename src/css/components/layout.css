@@ -250,7 +250,7 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .themes-panes { display: grid; grid-template-columns: minmax(160px, var(--w-list, 340px)) 1px minmax(320px, 1fr) 1px minmax(260px, var(--w-props, 360px)); min-height: 0; }
 .theme-form { flex: 1; min-height: 0; overflow: auto; padding: 6px 12px 16px; }
 .form-section { margin: 14px 0 4px; font-weight: 700; color: var(--text-dim); font-size: 12px; }
-.theme-form .setting-row { grid-template-columns: 96px minmax(0, 1fr); }
+.theme-form .setting-row { grid-template-columns: 124px minmax(0, 1fr); } /* room for a label with its "?" */
 .theme-form .select-btn { width: 100%; }
 .number-field { display: flex; align-items: center; gap: 6px; }
 .number-field .input { width: 76px; }

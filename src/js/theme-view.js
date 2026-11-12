@@ -15,6 +15,7 @@ import { loadMedia } from './media.js';
 import { getJson, setJson } from './prefs.js';
 import { openMediaPicker } from './media-picker.js';
 import { updateDisplay, TEXT_ANIMATIONS, BAR_ANIMATIONS } from './display.js';
+import { createHelp } from './components/help.js';
 import { blankLayer, fontStack, canSpace } from './render.js';
 import { showError } from './components/error-dialog.js';
 import { renameInList } from './components/inline-rename.js';
@@ -120,12 +121,19 @@ const clone = (o) => JSON.parse(JSON.stringify(o));
 let layerClipboard = [];
 let pasteCount = 0;
 
-const row = (label, control) => {
+// `help` (optional): a "?" next to the label with this text, or a function that returns it when the tooltip opens.
+const row = (label, control, help = null) => {
   const r = el('div', 'setting-row');
-  r.append(el('span', 'setting-label', label), control);
+  const name = el('span', 'setting-label', label);
+  if (help) name.append(createHelp(help));
+  r.append(name, control);
   return r;
 };
-const section = (title) => el('div', 'form-section', title);
+const section = (title, help = null) => {
+  const s = el('div', 'form-section', title);
+  if (help) s.append(createHelp(help));
+  return s;
+};
 const hint = (text) => el('div', 'form-hint', text);
 
 // Theme editor: the themes and the selected theme's layers on the left, a slide-style canvas in the middle, and
@@ -1102,8 +1110,7 @@ export function createThemeView({ store, mode = 'theme' }) {
   // The style fields a layer can override (empty means "same as the theme").
   function styleRows(L) {
     return [
-      row('Font', fontControl('Font', L, 'font', { inherit: true })),
-      hint('Text in a language that has its own font under Settings → Fonts uses that font instead.'),
+      row('Font', fontControl('Font', L, 'font', { inherit: true }), 'Text in a language that has its own font under Settings → Fonts uses that font instead.'),
       row('Weight', choice('Weight', L, 'weight', [[400, 'Regular'], [500, 'Medium'], [700, 'Bold']], { numeric: true, nullable: true })),
       ...textColorRows(L),
       row('Align', choice('Alignment', L, 'align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right'], ['justify', 'Justify']], { nullable: true })),
@@ -1114,8 +1121,7 @@ export function createThemeView({ store, mode = 'theme' }) {
       row('Letter spacing', num(L, 'letter_spacing', { min: -0.5, max: 2, step: 0.05, unit: 'em', rebuild: true }).el),
       ...(L().letter_spacing
         ? [
-            row('Other scripts', choice('Space out every script', L, 'space_all_scripts', [[false, 'Not spaced'], [true, 'Spaced too']])),
-            hint('Letter spacing applies to scripts written as separate letters, such as Latin, Cyrillic and Greek. Spacing scripts whose letters join (Malayalam, Tamil, Hindi, Arabic, Thai and others) can pull words apart, so they are left alone unless you choose Spaced too.'),
+            row('Other scripts', choice('Space out every script', L, 'space_all_scripts', [[false, 'Not spaced'], [true, 'Spaced too']]), 'Letter spacing applies to scripts written as separate letters, such as Latin, Cyrillic and Greek. Spacing scripts whose letters join (Malayalam, Tamil, Hindi, Arabic, Thai and others) can pull words apart, so they are left alone unless you choose Spaced too.'),
           ]
         : []),
       row('Outline', color('Text outline color', L, 'outline_color', FG_PRESETS, 'None', { rebuild: true })),
@@ -1149,14 +1155,13 @@ export function createThemeView({ store, mode = 'theme' }) {
     if (L().kind === 'marquee') return [row('Size', num(L, 'size', { min: 1, max: 40, step: 0.5, unit: '% of height' }).el)]; // one line that always keeps its size
     const fixed = L().size_mode === 'fixed';
     return [
-      row('Size', choice('Text size', L, 'size_mode', [['auto', 'Auto: as large as fits'], ['fixed', 'Fixed size']], { rebuild: true })),
+      row('Size', choice('Text size', L, 'size_mode', [['auto', 'Auto: as large as fits'], ['fixed', 'Fixed size']], { rebuild: true }), 'Auto makes the text as large as the layer allows. Fixed keeps one size.'),
       ...(fixed
         ? [
-            row('Fixed size', num(L, 'size', { min: 1, max: 40, step: 0.5, unit: '% of height' }).el),
-            hint(`About ${Math.round(L().size * 10.8)} px on a 1080p screen, ${Math.round(L().size * 7.2)} px on 720p.`),
+            row('Fixed size', num(L, 'size', { min: 1, max: 40, step: 0.5, unit: '% of height' }).el, () => `About ${Math.round(L().size * 10.8)} px on a 1080p screen, ${Math.round(L().size * 7.2)} px on 720p.`),
             row('Long text', choice('Shrink long text', L, 'shrink', [[true, 'Shrink to fit'], [false, 'Keep the size (may overflow)']], { rebuild: true })),
           ]
-        : [hint('The text is made as large as the layer allows.')]),
+        : []),
     ];
   }
 
@@ -1254,40 +1259,39 @@ export function createThemeView({ store, mode = 'theme' }) {
         row('Gap', num(L, 'gap', { min: 0, max: 10, step: 0.5, unit: '% of height' }).el),
         row('Padding', num(L, 'pad', { min: 0, max: 20, step: 0.5, unit: '% of height' }).el),
         emptyRow(),
-        section('Add to this group'),
+        section('Add to this group', 'A box is a rectangle layer inside the group. It fills the whole group. Like the layers on the screen, the first in the list is in front: a box at the bottom of the list is behind the text, and one moved above the text covers it.'),
         addToGroupButtons(),
-        hint('A box is a rectangle layer inside the group. It fills the whole group. Like the layers on the screen, the first in the list is in front: a box at the bottom of the list is behind the text, and one moved above the text covers it.'),
       ];
     }
     const rows = [];
     if (kind === 'lyrics') {
-      rows.push(row('Versions', choice('Several Bible versions', L, 'layout', [['row', 'Side by side'], ['column', 'One above the other']])), hint('Songs show one text. With two or three Bible versions, this decides how they are arranged.'), emptyRow());
+      rows.push(row('Versions', choice('Several Bible versions', L, 'layout', [['row', 'Side by side'], ['column', 'One above the other']]), 'Songs show one text. With two or three Bible versions, this decides how they are arranged.'), emptyRow());
     } else if (kind === 'translit') {
-      rows.push(hint('The Latin transliteration of the song, when it is switched on.'), emptyRow());
+      rows.push(section(KINDS.translit[0], 'The Latin transliteration of the song, when it is switched on.'), emptyRow());
     } else if (kind === 'reference') {
-      rows.push(hint('The verse reference, such as John 3:16.'), emptyRow());
+      rows.push(section(KINDS.reference[0], 'The verse reference, such as John 3:16.'), emptyRow());
     } else if (kind === 'title') {
-      rows.push(hint('Shows the name of the current song or passage, or the event.'), row('Shows', choice('Title source', L, 'source', [['item', 'Current song or passage'], ['event', 'Event name']])), emptyRow());
+      rows.push(section(KINDS.title[0], 'Shows the name of the current song or passage, or the event.'), row('Shows', choice('Title source', L, 'source', [['item', 'Current song or passage'], ['event', 'Event name']])), emptyRow());
     } else if (kind === 'next') {
       const label = input('', L().text, 'e.g. Next');
       label.setAttribute('aria-label', 'Label before the next slide');
       label.addEventListener('input', () => { L().text = label.value; drawPreview(); });
       label.addEventListener('change', () => changed());
-      rows.push(hint('Shows the text of the next slide, so performers see what is coming.'), row('Label', label), row('Lines', choice('Lines of the next slide', L, 'next_lines', [['full', 'All lines'], ['first', 'First line only']])), emptyRow());
+      rows.push(section(KINDS.next[0], 'Shows the text of the next slide, so performers see what is coming.'), row('Label', label), row('Lines', choice('Lines of the next slide', L, 'next_lines', [['full', 'All lines'], ['first', 'First line only']])), emptyRow());
     } else if (kind === 'key') {
       const label = input('', L().text, 'e.g. Key');
       label.setAttribute('aria-label', 'Label before the key');
       label.addEventListener('input', () => { L().text = label.value; drawPreview(); });
       label.addEventListener('change', () => changed());
-      rows.push(hint('Shows the key of the current song, such as G, with any key change you chose. Nothing shows for items without a key.'), row('Label', label), emptyRow());
+      rows.push(section(KINDS.key[0], 'Shows the key of the current song, such as G, with any key change you chose. Nothing shows for items without a key.'), row('Label', label), emptyRow());
     } else if (kind === 'clock') {
-      rows.push(hint('Shows the current time on this screen.'), row('Format', choice('Clock format', L, 'clock_format', [['24h', '24-hour (13:30)'], ['12h', '12-hour (1:30 PM)']])), row('Seconds', yesNo('Show seconds', L, 'show_seconds')));
+      rows.push(section(KINDS.clock[0], 'Shows the current time on this screen.'), row('Format', choice('Clock format', L, 'clock_format', [['24h', '24-hour (13:30)'], ['12h', '12-hour (1:30 PM)']])), row('Seconds', yesNo('Show seconds', L, 'show_seconds')));
     } else if (kind === 'timer') {
-      rows.push(hint('Shows the service timer. Start, pause and reset it in the right pane.'));
+      rows.push(section(KINDS.timer[0], 'Shows the service timer. Start, pause and reset it in the right pane.'));
     } else if (kind === 'marquee') {
       const custom = L().marquee_from === 'text';
       rows.push(
-        hint('Text that scrolls across the layer over and over. Put it behind the lyrics and lower its opacity for a background effect.'),
+        section(KINDS.marquee[0], 'Text that scrolls across the layer over and over. Put it behind the lyrics and lower its opacity for a background effect.'),
         row('Shows', choice('Scrolling text source', L, 'marquee_from', [['text', 'Your own text'], ['lyrics', 'The lyrics on screen']], { rebuild: true })),
       );
       if (custom) {
@@ -1306,8 +1310,7 @@ export function createThemeView({ store, mode = 'theme' }) {
       box.setAttribute('aria-label', 'Text');
       box.addEventListener('input', () => { L().text = box.value; drawPreview(); renderLayers(); });
       box.addEventListener('change', () => changed());
-      rows.push(row('Text', box), emptyRow());
-      if (design) rows.push(hint('Type {event} for the name of the event and {date} for its date. They are filled in when the slide is shown.'));
+      rows.push(row('Text', box, design ? 'Type {event} for the name of the event and {date} for its date. They are filled in when the slide is shown.' : null), emptyRow());
     }
     if (f.parent) rows.push(row('Width share', num(L, 'grow', { min: 1, max: 10, unit: 'parts' }).el));
     return [...rows, ...groupRow(id)];
@@ -1363,9 +1366,9 @@ export function createThemeView({ store, mode = 'theme' }) {
     const B = () => draft.background;
     const mode = B().mode;
     const rows = [
-      row('Background', choice('Background', B, 'mode', [['inherit', 'Use the event\'s background'], ['color', 'Color'], ['gradient', 'Gradient'], ['image', 'Picture or video']], { rebuild: true })),
+      row('Background', choice('Background', B, 'mode', [['inherit', 'Use the event\'s background'], ['color', 'Color'], ['gradient', 'Gradient'], ['image', 'Picture or video']], { rebuild: true }), 'The event\'s or item\'s background shows behind this theme. Choose another option to give the theme a background of its own, which replaces it. A plain green color is for a lower third keyed over video.'),
     ];
-    if (mode === 'inherit') return [...rows, hint('The background of the event or item shows behind this theme. Choose another option to give the theme a background of its own.')];
+    if (mode === 'inherit') return rows;
     if (mode === 'color' || mode === 'gradient') {
       rows.push(row(mode === 'gradient' ? 'Color 1' : 'Color', color('Background color', B, 'color', [...BG_PRESETS, ['#00b140', 'Chroma green'], ['#0047bb', 'Chroma blue']])));
     }
@@ -1382,7 +1385,6 @@ export function createThemeView({ store, mode = 'theme' }) {
       );
       if (!B().media_id) rows.push(hint('Choose a picture or video from your media library. Until then the event\'s background shows.'));
     }
-    rows.push(hint('Replaces the background of the event or item. A plain green color is for a lower third keyed over video.'));
     return rows;
   }
 
@@ -1418,9 +1420,8 @@ export function createThemeView({ store, mode = 'theme' }) {
     const copyWrap = el('div', 'theme-row');
     copyWrap.append(copy.el, copyBtn);
     return [
-      ...(design ? [] : [row('Start from', copyWrap), hint('Starting points: copy the layers of another theme, then change them.')]),
-      section('Text style'),
-      hint('Every layer starts from this style. A single layer can override it.'),
+      ...(design ? [] : [row('Start from', copyWrap, 'Starting points: copy the layers of another theme, then change them.')]),
+      section('Text style', 'Every layer starts from this style. A single layer can override it.'),
       row('Font', fontControl('Font', T, 'font')),
       row('Weight', choice('Weight', T, 'weight', [[400, 'Regular'], [500, 'Medium'], [700, 'Bold']], { numeric: true })),
       row('Color', color('Text color', T, 'color', FG_PRESETS)),
@@ -1429,8 +1430,7 @@ export function createThemeView({ store, mode = 'theme' }) {
       row('Line spacing', num(T, 'line_height', { min: 0.5, max: 4, step: 0.05, unit: '× text size' }).el),
       ...(design ? [] : [
         section('Songs'),
-        row('Lines per slide', choice('Lines per slide', T, 'max_lines', [[0, 'Follow the setting'], [1, '1 line'], [2, '2 lines'], [3, '3 lines'], [4, '4 lines'], [6, '6 lines']], { numeric: true })),
-        hint('Longer song stanzas are split into slides of at most this many lines. "Follow the setting" uses Settings → Display. The preview shows the first slide of the song lyrics sample.'),
+        row('Lines per slide', choice('Lines per slide', T, 'max_lines', [[0, 'Follow the setting'], [1, '1 line'], [2, '2 lines'], [3, '3 lines'], [4, '4 lines'], [6, '6 lines']], { numeric: true }), 'Longer song stanzas are split into slides of at most this many lines. "Follow the setting" uses Settings → Display. The preview shows the first slide of the song lyrics sample.'),
       ]),
       section('Animation'),
       row('Animation', choice('Animation', T, 'transition', TEXT_ANIMATIONS, { play: true })),
@@ -1463,12 +1463,11 @@ export function createThemeView({ store, mode = 'theme' }) {
     };
     const id = selected;
     return [
-      hint('Drag them in the Layers list to move them together, or press Delete to remove them.'),
+      section('Several layers', 'Drag them in the Layers list to move them together, or press Delete to remove them.'),
       row('Group', buttons(button('Group', () => groupLayer(id), { title: 'Put them in one new group' }), button('Ungroup', () => ungroupLayer(id)))),
       row('Show', buttons(button('Show all', setAll('visible', true)), button('Hide all', setAll('visible', false)))),
       row('Lock', buttons(button('Lock all', setAll('locked', true)), button('Unlock all', setAll('locked', false)))),
-      row('Align', buttons(...['left', 'center', 'right', 'top', 'middle', 'bottom'].map((how) => button(how[0].toUpperCase() + how.slice(1), align(how))))),
-      hint('Aligns the layers on the screen with each other.'),
+      row('Align', buttons(...['left', 'center', 'right', 'top', 'middle', 'bottom'].map((how) => button(how[0].toUpperCase() + how.slice(1), align(how)))), 'Aligns the layers on the screen with each other.'),
       row('Copies', buttons(button('Duplicate', () => duplicateLayer(id)), button('Delete', () => removeLayer(id)))),
     ];
   }

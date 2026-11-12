@@ -2,6 +2,7 @@ import { openModal } from './components/modal.js';
 import { createSelect } from './components/select.js';
 import { createTabs } from './components/tabs.js';
 import { confirmDialog, el, toggle } from './components/form.js';
+import { createHelp } from './components/help.js';
 import { getRemote } from './remote-host.js';
 import { makeQr, drawQr } from './qr.js';
 import { getThemePref, setThemePref } from './desktop.js';
@@ -68,10 +69,20 @@ function resetSection(store, themeSelect) {
   ];
 }
 
-function settingRow(label, control) {
+// `help` (optional): a "?" next to the label with this text.
+function settingRow(label, control, help = null) {
   const row = el('div', 'setting-row');
-  row.append(el('span', 'setting-label', label), control);
+  const name = el('span', 'setting-label', label);
+  if (help) name.append(createHelp(help));
+  row.append(name, control);
   return row;
+}
+
+// A section heading, with a "?" for what the section is about.
+function heading(title, help = null) {
+  const h = el('div', 'form-section', title);
+  if (help) h.append(createHelp(help));
+  return h;
 }
 
 // The running version, a check button, the automatic check, and a newer version if one was found.
@@ -216,8 +227,7 @@ function pageGeneral(store) {
     select: { setValue(v) { theme.setValue(v); syncView(); syncSize(); } },
     nodes: [
       el('div', 'form-section', 'Appearance'),
-      settingRow('Color mode', theme.el),
-      el('div', 'hint', 'How the control window looks. The output screens use their theme.'),
+      settingRow('Color mode', theme.el, 'How the control window looks. The output screens use their theme.'),
       settingRow('Show slides as', view),
       settingRow('Grid card size', size),
       ...updatesSection(store),
@@ -237,15 +247,12 @@ function pageOutput(store) {
     return settingRow(label, sel.el);
   };
   return [
-    el('div', 'form-section', 'Slides'),
-    el('div', 'hint', 'Animations, their speeds and next-slide lines are set per theme, in the Themes tab.'),
-    settingRow('Live preview', live.el),
-    el('div', 'hint', 'On: the preview shows what the projector shows, including video and live feeds. Off: a still preview that uses less CPU and memory.'),
+    heading('Slides', 'Animations, their speeds and next-slide lines are set per theme, in the Themes tab.'),
+    settingRow('Live preview', live.el, 'On: the preview shows what the projector shows, including video and live feeds. Off: a still preview that uses less CPU and memory.'),
     Object.assign(createOutputSettings(store, 'slides'), { className: 'settings-gap' }),
     el('div', 'form-section', 'Background'),
     createOutputSettings(store, 'background'),
-    el('div', 'form-section', 'Chords'),
-    el('div', 'hint', 'How the chords look above the lyrics in the control window, on the remote and on a screen set to show chords. The projector never shows them.'),
+    heading('Chords', 'How the chords look above the lyrics in the control window, on the remote and on a screen set to show chords. The projector never shows them.'),
     chordPick('Size', CHORD_SIZES, 'chordSize'),
     chordPick('Color', CHORD_COLORS, 'chordColor'),
     chordPick('Weight', CHORD_WEIGHTS, 'chordWeight'),
@@ -365,8 +372,7 @@ function pageRemote() {
     const on = toggle('Turn on the remote', info.running, async (value) => { await remote.setOn(value); });
     const lan = toggle('Allow phones on this network', info.lan, async (value) => { await remote.setLan(value); });
     const parts = [
-      el('div', 'form-section', 'Remote control'),
-      el('div', 'remote-note', 'Show the open event, songs and Bible verses from a phone or an OBS dock. It is off until you turn it on.'),
+      heading('Remote control', 'Show the open event, songs and Bible verses from a phone or an OBS dock. It is off until you turn it on.'),
       switchRow('Turn on the remote', on),
       switchRow('Allow phones on this network', lan),
       el('div', 'remote-note', info.lan ? 'Anyone on your network who has the PIN can control your screens.' : 'Only this computer can open it, which is enough for an OBS dock.'),
@@ -388,7 +394,7 @@ function pageRemote() {
       parts.push(el('div', 'form-section', 'Connect'));
       if (info.lanMissing) parts.push(el('div', 'remote-note', 'No network address was found, so only this computer can open it. Connect to a network, then turn the remote off and on again.'));
       parts.push(card);
-      parts.push(el('div', 'form-section', 'OBS dock'), valueField('Dock link', info.dockLink), el('div', 'remote-note', 'In OBS choose Docks, then Custom Browser Docks, and paste the link. It has the PIN in it, so there is nothing to type.'));
+      parts.push(heading('OBS dock', 'In OBS choose Docks, then Custom Browser Docks, and paste the link. It has the PIN in it, so there is nothing to type.'), valueField('Dock link', info.dockLink));
     }
     const focused = root.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') : null;
     root.replaceChildren(...parts);
@@ -403,7 +409,7 @@ function pageBibles(versions) {
   const manage = el('button', 'btn', 'Manage Bibles');
   manage.type = 'button';
   manage.addEventListener('click', () => openBibleDownloads(versions));
-  return [el('div', 'form-section', 'Bible versions'), el('div', 'hint', 'Download more Bibles, or remove ones you do not use.'), manage];
+  return [heading('Bible versions', 'Download more Bibles, or remove ones you do not use.'), manage];
 }
 
 let settingsDialogOpen = false;

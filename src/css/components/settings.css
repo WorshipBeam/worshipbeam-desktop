@@ -30,6 +30,7 @@
 /* A little room between one control and the next. The label lines up with the first line of its control, so a
    control that wraps onto several lines (colors) does not leave its label floating in the middle. */
 .setting-row + .setting-row { margin-top: 5px; }
+.settings-page .setting-row { grid-template-columns: 124px minmax(0, 1fr); } /* room for a label with its "?" */
 .settings-gap { margin-top: 14px; } /* a group of settings that follows a hint */
 .setting-row + .form-hint, .form-hint + .setting-row { margin-top: 5px; }
 .setting-label { color: var(--text-dim); padding-top: 5px; }
