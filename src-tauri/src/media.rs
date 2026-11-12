@@ -22,6 +22,12 @@ pub struct MediaItem {
     pub path: String,
     pub thumb: Option<String>,
     pub last_used: Option<String>,
+    /// The folder it is filed in; none when it is not in a folder.
+    pub folder_id: Option<i64>,
+    /// The file stays where it is, in a folder the user linked. It is never copied, renamed or deleted by the app.
+    pub linked: bool,
+    /// A linked file that is gone from its folder but still used by an event.
+    pub missing: bool,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -33,7 +39,8 @@ pub struct Usage {
 const MEDIA_DDL: &str = "(
            id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('image', 'video', 'audio')),
            name TEXT NOT NULL, file TEXT, thumb TEXT, bytes INTEGER NOT NULL DEFAULT 0,
-           last_used TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)";
+           last_used TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+           folder_id INTEGER, source TEXT, mtime INTEGER, missing INTEGER NOT NULL DEFAULT 0)";
 
 pub fn init(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(&format!("CREATE TABLE IF NOT EXISTS media {MEDIA_DDL};"))?;
@@ -50,6 +57,16 @@ pub fn init(conn: &Connection) -> rusqlite::Result<()> {
         ))?;
         tx.commit()?;
     }
+    // A library made before folders existed: its files stay where they are, unfiled.
+    let has = |name: &str| -> rusqlite::Result<bool> {
+        conn.prepare("SELECT 1 FROM pragma_table_info('media') WHERE name=?")?.exists([name])
+    };
+    for (column, ddl) in [("folder_id", "INTEGER"), ("source", "TEXT"), ("mtime", "INTEGER"), ("missing", "INTEGER NOT NULL DEFAULT 0")] {
+        if !has(column)? {
+            conn.execute_batch(&format!("ALTER TABLE media ADD COLUMN {column} {ddl};"))?;
+        }
+    }
+    crate::media_folders::init(conn)?;
     Ok(())
 }
 
@@ -87,18 +104,23 @@ fn detect(head: &[u8]) -> Option<(&'static str, &'static str)> {
 fn row_to_item(dir: &Path, r: &rusqlite::Row) -> rusqlite::Result<MediaItem> {
     let file: Option<String> = r.get(4)?;
     let thumb: Option<String> = r.get(5)?;
+    let source: Option<String> = r.get(8)?;
+    let linked = source.is_some();
     Ok(MediaItem {
         id: r.get(0)?,
         kind: r.get(1)?,
         name: r.get(2)?,
         bytes: r.get(3)?,
-        path: file.map(|f| dir.join(f).to_string_lossy().into_owned()).unwrap_or_default(),
+        path: source.or_else(|| file.map(|f| dir.join(f).to_string_lossy().into_owned())).unwrap_or_default(),
         thumb: thumb.map(|f| dir.join(f).to_string_lossy().into_owned()),
         last_used: r.get(6)?,
+        folder_id: r.get(7)?,
+        linked,
+        missing: r.get::<_, i64>(9)? != 0,
     })
 }
 
-const COLUMNS: &str = "id, kind, name, bytes, file, thumb, last_used";
+pub(crate) const COLUMNS: &str = "id, kind, name, bytes, file, thumb, last_used, folder_id, source, missing";
 
 pub fn list(conn: &Connection, dir: &Path) -> rusqlite::Result<Vec<MediaItem>> {
     // Recently used first (the picker shows the handful you reuse each week), then newest imports.
@@ -265,9 +287,15 @@ pub fn save_thumb(conn: &Connection, dir: &Path, id: i64, data: &[u8]) -> Result
     if !data.starts_with(&[0xFF, 0xD8, 0xFF]) || data.len() > MAX_THUMB_BYTES {
         return Err("Invalid thumbnail.".into());
     }
-    let file = format!("{id}-thumb.jpg");
+    // A new name each time, so a changed file's new picture is not hidden behind the cached old one.
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let file = format!("{id}-thumb-{stamp}.jpg");
+    let old: Option<String> = conn.query_row("SELECT thumb FROM media WHERE id=?", [id], |r| r.get(0)).map_err(|e| e.to_string())?;
     std::fs::write(dir.join(&file), data).map_err(|e| e.to_string())?;
     conn.execute("UPDATE media SET thumb=?1 WHERE id=?2", params![file, id]).map_err(|e| e.to_string())?;
+    if let Some(old) = old.filter(|o| *o != file) {
+        let _ = std::fs::remove_file(dir.join(old));
+    }
     Ok(())
 }
 
@@ -293,10 +321,12 @@ pub fn usage(conn: &Connection, id: i64) -> rusqlite::Result<Usage> {
     })
 }
 
-/// Removes the file and the row. Anything using it as a background goes back to "inherit".
-pub fn delete(conn: &Connection, dir: &Path, id: i64) -> rusqlite::Result<()> {
+/// Removes the file and the row. Anything using it as a background goes back to "inherit". A linked file is only
+/// forgotten: the one in the user's own folder is never touched.
+pub fn forget(conn: &Connection, dir: &Path, id: i64) -> rusqlite::Result<()> {
     if let Ok(item) = get(conn, dir, id) {
-        for p in [Some(item.path), item.thumb].into_iter().flatten().filter(|p| !p.is_empty()) {
+        let own = if item.linked { None } else { Some(item.path) };
+        for p in [own, item.thumb].into_iter().flatten().filter(|p| !p.is_empty()) {
             let _ = std::fs::remove_file(p);
         }
     }
@@ -305,6 +335,14 @@ pub fn delete(conn: &Connection, dir: &Path, id: i64) -> rusqlite::Result<()> {
     tx.execute("UPDATE event_items SET bg_mode='inherit', bg_media=NULL WHERE bg_media=?", [id])?;
     tx.execute("DELETE FROM media WHERE id=?", [id])?;
     tx.commit()
+}
+
+/// Deletes a file the library copied. A linked one belongs to the folder it is in, so that is refused.
+pub fn delete(conn: &Connection, dir: &Path, id: i64) -> Result<(), String> {
+    if get(conn, dir, id).is_ok_and(|m| m.linked) {
+        return Err("This file is in a linked folder. Delete it there, or unlink the folder.".into());
+    }
+    forget(conn, dir, id).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

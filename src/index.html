@@ -63,6 +63,7 @@
     <section class="pane" aria-label="Slides of the selected item">
       <div class="pane-head"><span id="ev-slides-title" class="title">Slides</span><span class="pane-actions"><span id="ev-versions-slot" hidden></span><button id="btn-song-change" class="btn small" hidden title="Use another song in this place">Change song</button><button id="btn-item-edit" class="btn small" disabled title="Edit this item (a song opens its lyrics) (Cmd/Ctrl+E)">Edit</button><button id="btn-timer-toggle" class="btn small primary" hidden>Start</button><button id="btn-timer-reset" class="btn small" hidden>Reset</button><span id="transpose-slot-ev"></span><button id="btn-chords-ev" class="btn small" aria-pressed="false" title="Show chords above the lyrics" hidden>Chords</button></span></div>
       <div id="ev-slides-body" class="pane-body"></div>
+      <div data-view-bar></div>
       <div class="pane-foot targets-only" hidden><div class="live-targets" hidden></div></div>
     </section>
     <div id="split-e2" class="splitter" aria-label="Resize slides"></div>
@@ -87,6 +88,7 @@
     <section class="pane" aria-label="Slides">
       <div class="pane-head"><span id="slides-title" class="title">Slides</span><span class="pane-actions"><span class="add-status hint" hidden></span><button id="btn-add-song-event" class="btn small" title="Add this song to an event (Cmd/Ctrl+Shift+A)" disabled>Add to event</button><span id="transpose-slot-songs"></span><button id="btn-chords" class="btn small" aria-pressed="false" title="Show chords above the lyrics" hidden>Chords</button><button id="btn-song-edit" class="btn small" title="Edit song (Cmd/Ctrl+E)" disabled>Edit</button></span></div>
       <div id="slides-body" class="pane-body"></div>
+      <div data-view-bar></div>
       <div class="pane-foot targets-only" hidden><div class="live-targets" hidden></div></div>
     </section>
     <div id="split-2" class="splitter" aria-label="Resize slides"></div>
@@ -134,11 +136,9 @@
     </section>
   </main>
   <main id="media-panes" class="media-panes" hidden>
-    <section class="pane" aria-label="Media library">
-      <div class="pane-head"><span class="title">Media</span><span class="pane-actions"><span id="media-view-toggle"></span><button id="btn-media-import" class="btn small primary">Import</button></span></div>
-      <div id="media-tabs-slot" class="media-tabs-row"></div>
-      <div id="media-list-body" class="pane-body"><div id="media-empty" class="empty-state" hidden></div></div>
-    </section>
+    <section id="media-folders-pane" class="pane" aria-label="Media folders"></section>
+    <div id="split-m0" class="splitter" aria-label="Resize folders"></div>
+    <section id="media-library-pane" class="pane" aria-label="Media library"></section>
     <div id="split-m1" class="splitter" aria-label="Resize media list"></div>
     <section class="pane" aria-label="Preview">
       <div class="pane-head"><span id="media-title" class="title">Preview</span><span class="pane-actions"></span></div>

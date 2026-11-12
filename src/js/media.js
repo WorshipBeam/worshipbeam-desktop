@@ -18,9 +18,61 @@ const EXTENSIONS = {
 
 // Reloads the library into the store (most recently used first).
 export async function loadMedia(store) {
-  const list = await api.listMedia();
-  store.set({ mediaList: list, media: Object.fromEntries(list.map((m) => [m.id, m])) });
+  const [list, folders] = await Promise.all([api.listMedia(), api.listMediaFolders()]);
+  store.set({ mediaList: list, media: Object.fromEntries(list.map((m) => [m.id, m])), mediaFolders: folders });
   return list;
+}
+
+// ----- linked folders: files that stay where they are on the user's disk -----
+// The folders are looked at again when the app starts, when the Media tab is opened, when the window comes back to
+// the front and on request (no timer). A scan that finds changes reloads the library, and the pictures of new files
+// are made one by one in the background.
+let scanning = null;
+let lastScan = 0;
+const SCAN_GAP = 3000; // a window that keeps losing and gaining focus does not rescan every time
+const triedThumbs = new Set(); // a file whose picture could not be made is not tried again until the app restarts
+
+export function refreshLinked(store, { force = false, id = null } = {}) {
+  if (!store.get().mediaFolders.some((f) => f.kind === 'linked')) return Promise.resolve(false);
+  if (scanning) return scanning;
+  if (!force && Date.now() - lastScan < SCAN_GAP) return Promise.resolve(false);
+  scanning = (async () => {
+    try {
+      const report = await api.scanMediaFolders(id);
+      lastScan = Date.now();
+      const changed = report.added + report.removed + report.changed > 0;
+      if (changed || force) await loadMedia(store); // a forced look also shows a drive that came or went
+      return changed;
+    } finally {
+      scanning = null;
+    }
+  })();
+  scanning.then(() => makeLinkedThumbs(store)).catch(() => {});
+  return scanning;
+}
+
+let makingThumbs = false;
+async function makeLinkedThumbs(store) {
+  if (makingThumbs) return;
+  makingThumbs = true;
+  try {
+    let made = 0;
+    for (;;) {
+      const next = store.get().mediaList.find((m) => m.linked && !m.thumb && m.kind !== 'audio' && !m.missing && !triedThumbs.has(m.id));
+      if (!next) break;
+      triedThumbs.add(next.id);
+      try {
+        const url = api.convertFileSrc(next.path);
+        const blob = await withTimeout(next.kind === 'video' ? videoThumb(url) : imageThumb(url));
+        await api.saveMediaThumb(next.id, new Uint8Array(await blob.arrayBuffer()));
+        made++;
+      } catch { /* the file stays listed without a picture */ }
+      if (made % 12 === 0) await loadMedia(store); // the pictures show up as they are made
+    }
+    if (made % 12 !== 0) await loadMedia(store);
+  } finally {
+    makingThumbs = false;
+  }
 }
 
 // ----- thumbnails, made from the copy in the library (the asset route allows reading it back) -----
@@ -115,13 +167,13 @@ const baseName = (path) => path.split(/[\\/]/).pop();
 
 // Imports files by path, one at a time so the progress popup can say which one. Returns the items that worked;
 // problems and notes go to `onNote` as text.
-export async function importFromPaths(paths, store, onNote) {
+export async function importFromPaths(paths, store, onNote, folder = null) {
   const done = [];
   const progress = openProgress(paths.length);
   try {
     for (const [n, path] of paths.entries()) {
       progress.update(n + 1, baseName(path));
-      const [outcome] = await api.importMediaPaths([path]);
+      const [outcome] = await api.importMediaPaths([path], folder);
       if (outcome.error) { onNote(outcome.error); continue; }
       const item = outcome.item;
       if (outcome.duplicate) { // already in the library: select it, but do not process or delete it
@@ -182,8 +234,10 @@ export function initFileDrop() {
   api.listen('tauri://drag-drop', (e) => {
     mark(false);
     const paths = e.payload?.paths ?? [];
+    const p = e.payload?.position; // where it was dropped (window pixels), for a drop onto a folder
+    const at = p ? { x: p.x / devicePixelRatio, y: p.y / devicePixelRatio } : null;
     for (let i = dropHandlers.length - 1; paths.length && i >= 0; i--) {
-      if (dropHandlers[i](paths) !== false) return;
+      if (dropHandlers[i](paths, at) !== false) return;
     }
   });
 }

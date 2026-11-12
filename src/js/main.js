@@ -29,7 +29,8 @@ import { createMediaView } from './media-view.js';
 import { createScreens } from './screens.js';
 import { loadServiceTimer, timerWidget, createServiceTimerSection } from './service-timer.js';
 import { loadThemes, loadDesigns, resolveTheme, enrichTheme, designOf } from './theme.js';
-import { loadMedia, initFileDrop, pushDropHandler } from './media.js';
+import { createViewBar } from './view-bar.js';
+import { loadMedia, refreshLinked, initFileDrop, pushDropHandler } from './media.js';
 import { resolveBackground } from './background.js';
 import { renderSlideRow, fromSongSlide, slidesHaveChords, stanzaMarks } from './slide-view.js';
 import { renderSlideCard, cardable, slidesAsGrid, onSlideView, watchSlideView, redrawCards } from './slide-cards.js';
@@ -61,6 +62,7 @@ const store = createStore({
   display: loadDisplay(),  // output look: colors, font, transliteration, transition
   media: {},             // library images by id
   mediaList: [],         // library images, most recently used first
+  mediaFolders: [],      // the folders of the library: { id, name, kind, path, available }
   themes: {},            // themes by id
   themeList: [],
   designs: {},           // designed slides by id
@@ -102,6 +104,7 @@ attachContextMenu(songs, {
 
 // ---------- Slides ----------
 watchSlideView(store);
+for (const slot of document.querySelectorAll('[data-view-bar]')) slot.replaceWith(createViewBar(store)); // List / Grid and the card size, at the bottom of the panes of slides
 const slides = createListbox({
   label: 'Slides',
   pageKeys: false,
@@ -193,7 +196,7 @@ loadSongLanguages();
 window.addEventListener('songs-changed', () => { loadSongLanguages(); runSearch(); });
 
 runSearch();
-loadMedia(store); // the library, for backgrounds and the Media tab
+loadMedia(store).then(() => refreshLinked(store, { force: true })).catch(() => {}); // the library, for backgrounds and the Media tab; then the linked folders are looked at again
 loadThemes(store);
 loadDesigns(store);
 initFileDrop(); // register the file-drop listeners once
@@ -821,6 +824,7 @@ initSplitter($('split-t2'), { container: root, variable: '--w-props', min: 260, 
 initSplitter($('dz-split-t1'), { container: root, variable: '--w-list', ...widths['--w-list'] });
 initSplitter($('dz-split-t2'), { container: root, variable: '--w-props', min: 260, max: 620, storageKey: 'w-props', invert: true });
 // The media library gets most of the width; the preview beside it stays small.
+initSplitter($('split-m0'), { container: root, variable: '--w-folders', min: 150, max: 420, storageKey: 'w-folders' });
 initSplitter($('split-m1'), { container: root, variable: '--w-media', min: 320, max: 1200, storageKey: 'w-media' });
 initSplitter($('split-e1'), { container: root, variable: '--w-list', ...widths['--w-list'] });
 initSplitter($('split-e2'), { container: root, variable: '--w-right', ...widths['--w-right'] });

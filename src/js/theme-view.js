@@ -1519,12 +1519,15 @@ export function createThemeView({ store, mode = 'theme' }) {
   }
 
   // ----- adding, removing and arranging layers -----
+  // New files imported from these pickers go to the "Theme assets" folder (made the first time).
+  const assetsFolder = () => api.themeAssetsFolder().catch(() => null);
+
   function pickImage(onPick) {
-    openMediaPicker({ store, onPick });
+    openMediaPicker({ store, importTo: assetsFolder, onPick });
   }
 
   function pickBackground(onPick) {
-    openMediaPicker({ store, kind: 'visual', title: 'Choose a picture or video', confirmLabel: 'Use it', onPick });
+    openMediaPicker({ store, kind: 'visual', title: 'Choose a picture or video', confirmLabel: 'Use it', importTo: assetsFolder, onPick });
   }
 
   function addLayer(value) {

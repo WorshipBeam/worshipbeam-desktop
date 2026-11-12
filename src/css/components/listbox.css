@@ -29,7 +29,7 @@
 /* Grid of cards (Media tab). Selected: muted while the grid is not focused, accent while it is, like the list. */
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--cell-min, 104px), 1fr));
   align-content: start;
   grid-auto-rows: max-content; /* rows keep the height of their cards: with a fixed height, automatic rows would shrink to fit instead of scrolling */
   gap: 8px;
@@ -52,7 +52,8 @@
 .cell:active { background: var(--pressed); }
 .cell[aria-selected="true"] { background: var(--sel-muted); }
 .grid:focus .cell[aria-selected="true"] { background: var(--sel-strong); color: var(--sel-text); }
-.cell.multi, #media-list-body .row.multi { background: var(--sel-muted); }
+.cell.multi, .mb-library .row.multi { background: var(--sel-muted); }
+.cell.missing, .row.missing { opacity: 0.5; }
 .cell-art { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 3px; background: #000; }
 .cell-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .cell-audio { display: grid; place-items: center; background: var(--panel-alt); color: var(--text-dim); }

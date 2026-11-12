@@ -54,9 +54,9 @@ const KIND_WORDS = { image: 'images', video: 'videos', audio: 'audio files' };
 
 // Imports files into the library. Returns the new items of the wanted kinds (anything else is still added to the
 // library, and the note says so). onStatus(text) gets the problems and warnings to show, or '' when there are none.
-export async function importIntoLibrary({ store, paths, kinds, onStatus }) {
+export async function importIntoLibrary({ store, paths, kinds, onStatus, folder = null }) {
   const notes = [];
-  const done = await importFromPaths(paths, store, (msg) => notes.push(msg));
+  const done = await importFromPaths(paths, store, (msg) => notes.push(msg), folder);
   const wanted = done.filter((m) => kinds.includes(m.kind));
   if (wanted.length < done.length) notes.push(`Only ${kinds.map((k) => KIND_WORDS[k]).join(' and ')} can be used here. The others were added to the Media library.`);
   onStatus(notes.join(' '));
@@ -64,8 +64,8 @@ export async function importIntoLibrary({ store, paths, kinds, onStatus }) {
 }
 
 // The Import button: ask for files, then import them.
-export async function chooseAndImport({ store, kinds, onStatus }) {
+export async function chooseAndImport({ store, kinds, onStatus, folder = null }) {
   onStatus('');
   const paths = await pickMediaFiles(kinds);
-  return paths.length ? importIntoLibrary({ store, paths, kinds, onStatus }) : [];
+  return paths.length ? importIntoLibrary({ store, paths, kinds, onStatus, folder }) : [];
 }

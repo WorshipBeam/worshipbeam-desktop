@@ -866,8 +866,8 @@ pub fn list_items(
             },
             "image" | "video" | "audio" => {
                 let label = match kind.as_str() { "image" => "Image", "video" => "Video", _ => "Audio" };
-                match media_id.and_then(|m| conn.query_row("SELECT name FROM media WHERE id=?", [m], |q| q.get::<_, String>(0)).ok()) {
-                    Some(name) => (custom_title.clone().unwrap_or(name), label.to_string(), false),
+                match media_id.and_then(|m| conn.query_row("SELECT name, missing FROM media WHERE id=?", [m], |q| Ok((q.get::<_, String>(0)?, q.get::<_, i64>(1)? != 0))).ok()) {
+                    Some((name, gone)) => (custom_title.clone().unwrap_or(name), label.to_string(), gone),
                     None => (format!("({} was deleted)", label.to_lowercase()), label.to_string(), true),
                 }
             }

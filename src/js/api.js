@@ -43,7 +43,17 @@ export const biblePassage = (translations, book, chapter, verseStart, verseEnd) 
 export const { convertFileSrc } = window.__TAURI__.core;
 export const listMedia = () => invoke('list_media');
 // Files are imported by path: Rust copies them, so even a large video never passes through the webview.
-export const importMediaPaths = (paths) => invoke('import_media_paths', { paths });
+export const importMediaPaths = (paths, folder = null) => invoke('import_media_paths', { paths, folder });
+export const listMediaFolders = () => invoke('list_media_folders');
+export const createMediaFolder = (name) => invoke('create_media_folder', { name });
+export const renameMediaFolder = (id, name) => invoke('rename_media_folder', { id, name });
+export const deleteMediaFolder = (id) => invoke('delete_media_folder', { id });
+export const mediaFolderUsage = (id) => invoke('media_folder_usage', { id });
+export const linkMediaFolder = (path) => invoke('link_media_folder', { path });
+export const scanMediaFolders = (id = null) => invoke('scan_media_folders', { id });
+export const moveMedia = (ids, folder) => invoke('move_media', { ids, folder });
+export const themeAssetsFolder = () => invoke('theme_assets_folder');
+export const chooseFolder = () => window.__TAURI__.dialog.open({ directory: true, multiple: false });
 export const chooseFiles = (options) => window.__TAURI__.dialog.open(options);
 export const saveMediaThumb = (id, bytes) => invoke('save_media_thumb', bytes, { headers: { 'x-id': String(id) } });
 export const renameMedia = (id, name) => invoke('rename_media', { id, name });

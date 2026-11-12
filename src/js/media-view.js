@@ -1,127 +1,32 @@
 import * as api from './api.js';
 import { on } from './shortcuts.js';
-import { getPref, setPref } from './prefs.js';
-import { icon } from './icons.js';
-import { createListbox } from './components/listbox.js';
-import { createGrid } from './components/grid.js';
-import { createTabs } from './components/tabs.js';
 import { openModal } from './components/modal.js';
+import { createSelect } from './components/select.js';
 import { el, field, input, confirmDialog } from './components/form.js';
-import { mediaUrl, describeMedia, loadMedia, pushDropHandler } from './media.js';
+import { mediaUrl, describeMedia, loadMedia, refreshLinked } from './media.js';
 import { updateDisplay } from './display.js';
 import { createAudioPlayer } from './media-player.js';
-import { renderMediaRow, renderMediaCell, importIntoLibrary, chooseAndImport } from './media-row.js';
 import { showError } from './components/error-dialog.js';
 import { attachContextMenu } from './components/context-menu.js';
+import { createMediaBrowser, NO_FOLDER } from './media-browser.js';
 
-const TABS = [{ id: 'all', label: 'All' }, { id: 'image', label: 'Images' }, { id: 'video', label: 'Videos' }, { id: 'audio', label: 'Audio' }];
-const EMPTY = {
-  all: 'No media yet. Import images, videos or audio, or drop files here.',
-  image: 'No images yet. Import some, or drop files here.',
-  video: 'No videos yet. Import some, or drop files here.',
-  audio: 'No audio yet. Import some, or drop files here.',
-};
-const ALL = ['image', 'video', 'audio'];
-
-// Media tab: the library of images, videos and audio, in tabs by type and as a list or a grid of pictures.
-// Import (button or drop), preview, rename, delete.
+// Media tab: the library of images, videos and audio, in folders (made in the app, or linked from the computer), with
+// a search, a list or a grid, a preview, rename, move and delete. The browsing itself is media-browser.js, which the
+// pickers use too.
 export function createMediaView({ store }) {
   const $ = (id) => document.getElementById(id);
   const previewPlayers = [];
-  let selectedId = null;
-  let picks = new Set(); // several items selected (Shift or Ctrl/Cmd+click), for deleting them together
-  let tab = TABS.some((t) => t.id === getPref('mediaTab')) ? getPref('mediaTab') : 'all';
-  let view = getPref('mediaView') === 'list' ? 'list' : 'grid';
 
-  const select = (m) => {
-    selectedId = m?.id ?? null;
-    if (picks.size) { picks.clear(); markPicks(); }
-    showPreview(m ?? null);
-  };
-  const list = createListbox({
-    label: 'Media library',
-    rowHeight: 52,
-    getLabel: (m) => m.name,
-    renderRow(row, m) { // rows are drawn again as the list scrolls, so the picked ones are marked here
-      row.classList.toggle('multi', picks.size > 1 && picks.has(m.id));
-      renderMediaRow(row, m);
-    },
-    onSelect: select,
+  const browser = createMediaBrowser({
+    store,
+    manage: true,
+    prefs: 'media',
+    onSelect: (m) => showPreview(m),
   });
-  const grid = createGrid({
-    label: 'Media library, grid',
-    getLabel: (m) => m.name,
-    renderCell(cell, m) {
-      cell.classList.toggle('multi', picks.size > 1 && picks.has(m.id));
-      renderMediaCell(cell, m);
-    },
-    onSelect: select,
-  });
-  const active = () => (view === 'grid' ? grid : list);
-  $('media-list-body').prepend(list.el, grid.el);
-
-  function markPicks() {
-    const widget = active();
-    widget.items.forEach((m, n) => widget.markRow(n, 'multi', picks.size > 1 && picks.has(m.id)));
-  }
-
-  // Shift+click selects a range, Ctrl/Cmd+click adds or removes one. The preview keeps showing the main selection.
-  for (const [widget, rowClass] of [[list, '.row'], [grid, '.cell']]) {
-    widget.el.addEventListener('click', (ev) => {
-      const rowEl = ev.target.closest(rowClass);
-      if (!rowEl || !(ev.shiftKey || ev.metaKey || ev.ctrlKey)) return;
-      ev.stopPropagation();
-      widget.focus();
-      const items = widget.items;
-      const index = Number(rowEl.dataset.index);
-      const id = items[index].id;
-      if (ev.shiftKey) {
-        const a = Math.max(0, items.findIndex((m) => m.id === selectedId));
-        picks = new Set(items.slice(Math.min(a, index), Math.max(a, index) + 1).map((m) => m.id));
-      } else {
-        if (picks.size < 2) picks = new Set(selectedId == null ? [] : [selectedId]);
-        if (picks.has(id) && id !== selectedId) picks.delete(id);
-        else picks.add(id);
-      }
-      markPicks();
-    }, true);
-  }
-
-  // ----- tabs and the list / grid switch -----
-  const tabs = createTabs({
-    label: 'Media type',
-    tabs: TABS,
-    value: tab,
-    onChange: (id) => { tab = id; setPref('mediaTab', id); render(selectedId); },
-  });
-  $('media-tabs-slot').append(tabs.el);
-
-  const seg = el('div', 'seg');
-  seg.setAttribute('role', 'group');
-  seg.setAttribute('aria-label', 'View');
-  const viewButtons = {};
-  for (const [id, label] of [['list', 'List'], ['grid', 'Grid']]) {
-    const b = el('button', 'seg-btn');
-    b.type = 'button';
-    b.title = `${label} view`;
-    b.setAttribute('aria-label', `${label} view`);
-    b.append(icon(id === 'grid' ? 'layout-grid' : 'list', 14));
-    b.addEventListener('click', () => setView(id));
-    viewButtons[id] = b;
-    seg.append(b);
-  }
-  $('media-view-toggle').append(seg);
-
-  function setView(next) {
-    view = next;
-    setPref('mediaView', next);
-    render(selectedId);
-    active().focus();
-  }
-
-  function showStatus(text) {
-    if (text) showError(text, 'Import problem');
-  }
+  $('media-folders-pane').append(browser.foldersEl);
+  $('media-library-pane').append(browser.libraryEl);
+  const { list, grid } = browser;
+  const current = () => browser.selected;
 
   // Empties the preview, freeing a playing video's decoder and a picture's decoded copy.
   function releasePreview() {
@@ -138,6 +43,10 @@ export function createMediaView({ store }) {
     // decoding (CPU, graphics and file reads) for as long as the app runs.
     if (!m || $('media-panes').hidden) return;
     const box = $('media-preview');
+    if (m.missing) {
+      box.append(el('div', 'media-info hint', 'This file is not in its folder any more.'));
+      return;
+    }
     let shown;
     if (m.kind === 'audio') {
       const player = createAudioPlayer(m, { origin: { tab: 'media', mediaId: m.id } }); // the top bar leads back to this file
@@ -161,46 +70,6 @@ export function createMediaView({ store }) {
     box.append(shown, el('div', 'media-info hint', describeMedia(m)));
   }
 
-  // Draws the tab counts and the chosen type, in the chosen view. Only the visible one gets the items.
-  function render(keepId = selectedId) {
-    const all = store.get().mediaList;
-    tabs.setCount('all', all.length);
-    for (const kind of ALL) tabs.setCount(kind, all.filter((m) => m.kind === kind).length);
-    const items = tab === 'all' ? all : all.filter((m) => m.kind === tab);
-    list.el.hidden = view !== 'list' || !items.length;
-    grid.el.hidden = view !== 'grid' || !items.length;
-    for (const [id, b] of Object.entries(viewButtons)) b.setAttribute('aria-pressed', String(id === view));
-    const empty = $('media-empty');
-    empty.hidden = items.length > 0;
-    empty.textContent = EMPTY[tab];
-    const widget = active();
-    widget.setItems(items);
-    const at = items.findIndex((m) => m.id === keepId);
-    const pick = at >= 0 ? at : items.length ? 0 : -1;
-    if (pick >= 0) widget.select(pick, { notify: false });
-    select(items[pick] ?? null);
-  }
-
-  const current = () => store.get().mediaList.find((m) => m.id === selectedId) ?? null;
-
-  // After an import: show what was added, even if it is not in the type that is showing.
-  function showImported(done) {
-    if (!done.length) return;
-    const last = done[done.length - 1];
-    if (tab !== 'all' && tab !== last.kind) {
-      tab = 'all';
-      tabs.select('all', { notify: false });
-      setPref('mediaTab', 'all');
-    }
-    render(last.id);
-    active().focus();
-  }
-
-  // Used by the Import button and by dropping files onto the Media tab. The status line only shows problems and
-  // warnings; the list itself shows what was added.
-  const importPaths = async (paths) => showImported(await importIntoLibrary({ store, paths, kinds: ALL, onStatus: showStatus }));
-  const importFiles = async () => showImported(await chooseAndImport({ store, kinds: ALL, onStatus: showStatus }));
-
   function rename() {
     const m = current();
     if (!m) return;
@@ -222,7 +91,40 @@ export function createMediaView({ store }) {
             try {
               await api.renameMedia(m.id, name.value);
               await loadMedia(store);
-              render(m.id);
+              browser.render(m.id);
+              close();
+            } catch (e) {
+              showError(e);
+            }
+          },
+        },
+      ],
+    });
+  }
+
+  // Files the library copied can be filed in any folder made in the app (or in none).
+  function moveTo() {
+    const chosen = browser.picks.size > 1 ? store.get().mediaList.filter((x) => browser.picks.has(x.id)) : [current()].filter(Boolean);
+    if (!chosen.length || chosen.some((x) => x.linked)) return;
+    let target = chosen[0].folder_id ?? NO_FOLDER;
+    const pickFolder = createSelect({ label: 'Folder', onChange: (v) => { target = v === NO_FOLDER ? NO_FOLDER : Number(v); } });
+    pickFolder.setOptions([
+      { value: NO_FOLDER, label: 'Unfiled' },
+      ...store.get().mediaFolders.filter((f) => f.kind !== 'linked').map((f) => ({ value: String(f.id), label: f.name })),
+    ]);
+    pickFolder.setValue(String(target));
+    openModal({
+      title: chosen.length > 1 ? `Move ${chosen.length} files` : 'Move to folder',
+      build(body) { body.append(field('Folder', 'media-move-folder', pickFolder.el)); },
+      actions: [
+        { label: 'Cancel', onClick: (close) => close() },
+        {
+          label: 'Move',
+          primary: true,
+          async onClick(close) {
+            try {
+              await api.moveMedia(chosen.map((x) => x.id), target === NO_FOLDER ? null : target);
+              await loadMedia(store);
               close();
             } catch (e) {
               showError(e);
@@ -236,7 +138,11 @@ export function createMediaView({ store }) {
   async function remove() {
     const m = current();
     if (!m) return;
-    const chosen = picks.size > 1 ? store.get().mediaList.filter((x) => picks.has(x.id)) : [m];
+    const chosen = browser.picks.size > 1 ? store.get().mediaList.filter((x) => browser.picks.has(x.id)) : [m];
+    if (chosen.some((x) => x.linked)) {
+      showError('Files in a linked folder are not deleted from here. Delete them in the folder on your computer, or unlink the folder.', 'Linked folder');
+      return;
+    }
     const { display } = store.get();
     const live = chosen.some((x) => display.bgMode === 'media' && display.bgMedia === x.id);
     let events = 0;
@@ -266,59 +172,54 @@ export function createMediaView({ store }) {
     for (const x of chosen) await api.deleteMedia(x.id);
     if (live) updateDisplay(store, { bgMode: 'color', bgMedia: null });
     // Land on the neighbor of what was deleted.
-    const widget = active();
+    const widget = browser.active();
     const before = widget.items;
     const at = widget.selectedIndex;
-    picks.clear();
+    browser.clearPicks();
     await loadMedia(store);
     const after = before.slice(at + 1).find((x) => !gone.has(x.id)) ?? before.slice(0, at).reverse().find((x) => !gone.has(x.id)) ?? null;
-    render(after ? after.id : null);
-    active().focus();
+    browser.render(after ? after.id : null);
+    browser.focus();
   }
 
-  $('btn-media-import').addEventListener('click', importFiles);
-  // Files dropped on the window land here while the Media tab is showing.
-  pushDropHandler((paths) => (store.get().tab === 'media' ? (importPaths(paths), true) : false));
-  $('media-list-body').classList.add('drop-zone');
-  // Right-click (or the Menu key) on a picture, video or sound. With several selected, only Delete applies.
+  // Right-click (or the Menu key) on a picture, video or sound. With several selected, only Move and Delete apply.
   for (const widget of [list, grid]) {
     attachContextMenu(widget, {
-      keep: (m) => picks.size > 1 && picks.has(m.id),
+      keep: (m) => browser.picks.size > 1 && browser.picks.has(m.id),
       build(m) {
-        const several = picks.size > 1;
-        const act = (fn) => () => { if (several || selectedId === m.id) fn(); };
+        const several = browser.picks.size > 1;
+        const act = (fn) => () => { if (several || current()?.id === m.id) fn(); };
+        const stays = m.linked; // a file in a linked folder is not moved or deleted from here
         return [
           { label: 'Rename…', disabled: several, onClick: act(rename) },
+          { label: 'Move to folder…', disabled: stays, onClick: act(moveTo) },
           'separator',
-          { label: several ? `Delete ${picks.size} items…` : 'Delete…', onClick: act(remove) },
+          { label: several ? `Delete ${browser.picks.size} items…` : 'Delete…', disabled: stays, onClick: act(remove) },
         ];
       },
     });
   }
   on('item.delete', (e) => (e.key === 'Delete' && (document.activeElement === list.el || document.activeElement === grid.el) ? remove() : false));
   store.subscribe((_, changed) => {
-    if (changed.includes('mediaList')) render();
     if (changed.includes('tab') && store.get().tab !== 'media') releasePreview();
   });
+  // Coming back to the app after changing a linked folder: look at it again (not more than once in a few seconds).
+  window.addEventListener('focus', () => { if (store.get().tab === 'media') refreshLinked(store); });
 
   let wanted = null; // a file to select on the next activate (the clip in the top bar leads here)
   return {
-    focus: () => active().focus(),
+    focus: () => browser.focus(),
     want: (id) => { wanted = id; },
     activate: () => {
       if (wanted != null) {
         const id = wanted;
         wanted = null; // first, so a failure below cannot leave it for the next visit
-        const m = store.get().mediaList.find((x) => x.id === id);
-        if (m && tab !== 'all' && tab !== m.kind) { // the type that is showing does not hold it
-          tab = 'all'; // for now only: the type you chose to keep stays the saved one
-          tabs.select('all', { notify: false });
-        }
-        render(id);
+        browser.showItem(id);
       } else {
-        render();
+        browser.render();
       }
-      active().focus();
+      browser.focus();
+      refreshLinked(store, { force: true }); // files that were added or removed in a linked folder
     },
   };
 }

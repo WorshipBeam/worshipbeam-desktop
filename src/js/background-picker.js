@@ -1,11 +1,10 @@
 import * as api from './api.js';
 import { openModal } from './components/modal.js';
 import { createSelect } from './components/select.js';
-import { createListbox } from './components/listbox.js';
 import { colorControl, BG_PRESETS } from './components/color-control.js';
 import { el, button } from './components/form.js';
-import { thumbUrl, mediaUrl, loadMedia, pushDropHandler } from './media.js';
-import { renderMediaRow, importIntoLibrary, chooseAndImport } from './media-row.js';
+import { thumbUrl, mediaUrl, loadMedia } from './media.js';
+import { createMediaPicker } from './media-picker.js';
 import { toPayload } from './background.js';
 import { resolveTheme } from './theme.js';
 import { showError } from './components/error-dialog.js';
@@ -79,36 +78,16 @@ export function openBackgroundPicker({ store, title = 'Background', current, inh
   panels.color.append(colors.el);
   colors.sync();
 
-  // ----- image list -----
-  const list = createListbox({
-    label: 'Images and videos',
-    rowHeight: 52,
-    getLabel: (m) => m.name,
-    renderRow: renderMediaRow,
-    onSelect: (m) => { mediaId = m.id; showPreview(); },
-  });
-  const listBox = el('div', 'picker-list short');
-  listBox.append(list.el);
-  const emptyNote = el('div', 'form-hint', 'The library is empty. Use Import to add an image or video, or drop files here.');
-
-  function refreshList(selectId = mediaId) {
-    const items = store.get().mediaList.filter((m) => m.kind !== 'audio');
-    list.setItems(items);
-    emptyNote.hidden = items.length > 0;
-    listBox.hidden = items.length === 0;
-    const i = items.findIndex((m) => m.id === selectId);
-    if (i >= 0) { list.select(i, { notify: false }); mediaId = items[i].id; }
-  }
-
+  // ----- image list: the library's folders and files -----
   const BACKGROUND_KINDS = ['image', 'video']; // audio cannot be a background
-  const showStatus = (text) => { if (text) showError(text, 'Import problem'); };
-  function added(done) {
-    if (!done.length) return;
-    refreshList(done[done.length - 1].id);
-    showPreview();
-  }
-  const importPaths = async (paths) => added(await importIntoLibrary({ store, paths, kinds: BACKGROUND_KINDS, onStatus: showStatus }));
-  const importFiles = async () => added(await chooseAndImport({ store, kinds: BACKGROUND_KINDS, onStatus: showStatus }));
+  const picker = createMediaPicker({
+    store,
+    kinds: BACKGROUND_KINDS,
+    selectedId: mediaId,
+    onSelect: (m) => { if (m) { mediaId = m.id; showPreview(); } },
+    onActivate: () => document.querySelector('.modal-actions .btn.primary')?.click(),
+  });
+  picker.el.classList.add('short');
 
   const dimSelect = createSelect({ label: 'Darken the image', onChange: (v) => { dim = Number(v); showPreview(); } });
   dimSelect.setOptions(DIMS.map(([value, label]) => ({ value, label })));
@@ -122,10 +101,8 @@ export function openBackgroundPicker({ store, title = 'Background', current, inh
   const fitField = el('div', 'dim-row');
   fitField.append(el('span', 'hint', 'Fit'), fitSelect.el);
 
-  panels.media = el('div', 'bg-panel drop-zone');
-  const importRow = el('div', 'bg-import-row');
-  importRow.append(button('Import', 'btn small', importFiles));
-  panels.media.append(importRow, emptyNote, listBox, fitField, dimField);
+  panels.media = el('div', 'bg-panel');
+  panels.media.append(picker.el, fitField, dimField);
 
   async function apply(close) {
     if (mode === 'media' && mediaId == null) { showError('Choose an image or video, or import one.'); return; }
@@ -139,15 +116,13 @@ export function openBackgroundPicker({ store, title = 'Background', current, inh
     }
   }
 
-  // Files dropped while this dialog is open are imported into the library.
-  const popDrop = pushDropHandler((paths) => { if (mode !== 'media') setMode('media'); importPaths(paths); return true; });
-
   openModal({
     title,
-    onClose: popDrop,
+    wide: true,
+    onClose: () => picker.browser.destroy(),
     build(body) {
       body.append(tabs, ...Object.values(panels), preview);
-      refreshList();
+      picker.init();
       setMode(mode);
       (tabButtons[mode]).focus();
     },

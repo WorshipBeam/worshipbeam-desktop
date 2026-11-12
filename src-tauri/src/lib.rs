@@ -12,6 +12,7 @@ mod legacy_data;
 mod log;
 mod lyrics;
 mod media;
+mod media_folders;
 mod online_songs;
 mod remote;
 mod run_sheet;
@@ -462,13 +463,101 @@ async fn list_media(s: State<'_, Dbs>) -> Result<Vec<media::MediaItem>, String> 
 }
 
 /// Imports files by path (from the file chooser or a drop). The files are copied by the OS, so even a
-/// multi-gigabyte video never passes through the webview.
+/// multi-gigabyte video never passes through the webview. `folder` is where they are filed.
 #[tauri::command]
-async fn import_media_paths(app: tauri::AppHandle, paths: Vec<String>) -> Result<Vec<media::ImportOutcome>, String> {
+async fn import_media_paths(app: tauri::AppHandle, paths: Vec<String>, folder: Option<i64>) -> Result<Vec<media::ImportOutcome>, String> {
     // On a worker thread of its own: copying a big video must not hold up the other commands.
     tauri::async_runtime::spawn_blocking(move || {
         let s = app.state::<Dbs>();
-        media::import_paths(&s.events, &s.media_dir, &paths)
+        if let Some(f) = folder {
+            let c = s.events.lock().map_err(err)?;
+            if media_folders::list(&c).map_err(err)?.iter().any(|x| x.id == f && x.kind == "linked") {
+                return Err("A linked folder shows the files that are in it on disk. Copy the file into that folder instead.".to_string());
+            }
+        }
+        let mut outcomes = media::import_paths(&s.events, &s.media_dir, &paths);
+        if folder.is_some() {
+            let c = s.events.lock().map_err(err)?;
+            for o in outcomes.iter_mut() {
+                if let Some(item) = o.item.as_mut().filter(|_| !o.duplicate) {
+                    let _ = media_folders::move_media(&c, &[item.id], folder);
+                    item.folder_id = folder;
+                }
+            }
+        }
+        Ok(outcomes)
+    })
+    .await
+    .map_err(err)?
+}
+
+#[tauri::command]
+async fn list_media_folders(s: State<'_, Dbs>) -> Result<Vec<media_folders::Folder>, String> {
+    let c = s.events.lock().map_err(err)?;
+    media_folders::list(&c).map_err(err)
+}
+
+#[tauri::command]
+async fn create_media_folder(s: State<'_, Dbs>, name: String) -> Result<media_folders::Folder, String> {
+    let c = s.events.lock().map_err(err)?;
+    media_folders::create(&c, &name)
+}
+
+#[tauri::command]
+async fn rename_media_folder(s: State<'_, Dbs>, id: i64, name: String) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    media_folders::rename(&c, id, &name)
+}
+
+#[tauri::command]
+async fn media_folder_usage(s: State<'_, Dbs>, id: i64) -> Result<media::Usage, String> {
+    let c = s.events.lock().map_err(err)?;
+    media_folders::usage(&c, id).map_err(err)
+}
+
+#[tauri::command]
+async fn delete_media_folder(s: State<'_, Dbs>, id: i64) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    media_folders::delete(&c, &s.media_dir, id)
+}
+
+#[tauri::command]
+async fn move_media(s: State<'_, Dbs>, ids: Vec<i64>, folder: Option<i64>) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    media_folders::move_media(&c, &ids, folder)
+}
+
+#[tauri::command]
+async fn theme_assets_folder(s: State<'_, Dbs>) -> Result<i64, String> {
+    let c = s.events.lock().map_err(err)?;
+    media_folders::theme_folder(&c)
+}
+
+/// Lets the app show the files of a linked folder (the webview may only read the folders it is allowed).
+fn allow_folder(app: &tauri::AppHandle, path: &str) {
+    let _ = app.asset_protocol_scope().allow_directory(path, true);
+}
+
+#[tauri::command]
+async fn link_media_folder(app: tauri::AppHandle, path: String) -> Result<media_folders::Folder, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let s = app.state::<Dbs>();
+        let folder = media_folders::link(&s.events, &s.media_dir, &path)?;
+        if let Some(p) = &folder.path {
+            allow_folder(&app, p);
+        }
+        Ok(folder)
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Looks at the linked folders again (all of them, or one) and says what changed. The disk is read on a worker thread.
+#[tauri::command]
+async fn scan_media_folders(app: tauri::AppHandle, id: Option<i64>) -> Result<media_folders::ScanReport, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let s = app.state::<Dbs>();
+        media_folders::scan(&s.events, &s.media_dir, id)
     })
     .await
     .map_err(err)
@@ -721,6 +810,7 @@ fn import_theme_file(app: &tauri::AppHandle, kind: theme_file::Kind, path: &str)
         let c = s.events.lock().map_err(err)?;
         let item = media::commit_staged(&c, &s.media_dir, staged)?;
         let _ = media::rename(&c, item.id, name);
+        let _ = media_folders::file_in_theme_folder(&c, item.id); // the pictures of a theme or design have their own folder
         new_ids.push(Some(item.id));
     }
     for slide in &mut file.slides {
@@ -948,6 +1038,11 @@ pub fn run() {
             let events_conn = Connection::open(data.join("events.db"))?;
             events::open(&events_conn)?;
             media::clean_staging(&data.join("media"));
+            for folder in media_folders::list(&events_conn)?.iter().filter(|f| f.kind == "linked") {
+                if let Some(p) = &folder.path {
+                    allow_folder(app.handle(), p);
+                }
+            }
             // The scan of the installed fonts takes a second or two: it starts now, on a thread of its own, so the font lists
             // are ready by the time one is opened. A call that comes before it is done simply waits for it.
             std::thread::spawn(|| {
@@ -1012,6 +1107,15 @@ pub fn run() {
             rename_media,
             media_usage,
             delete_media,
+            list_media_folders,
+            create_media_folder,
+            rename_media_folder,
+            delete_media_folder,
+            media_folder_usage,
+            link_media_folder,
+            scan_media_folders,
+            move_media,
+            theme_assets_folder,
             set_event_background,
             set_item_background,
             set_item_transition,

@@ -122,4 +122,3 @@
 /* The sign in the toolbar while the remote control is on. */
 .remote-on { display: inline-flex; align-items: center; justify-content: center; color: var(--live); }
 .remote-on[hidden] { display: none; }
-.card-size { width: 100%; max-width: 220px; align-self: center; }
