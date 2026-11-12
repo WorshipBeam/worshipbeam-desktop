@@ -52,6 +52,11 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   // is drawn, so stepping through the service still goes through them.
   const collapsed = new Set(JSON.parse(getPref('collapsedSections', '[]')));
   let hidden = new Set(); // ids of the items inside collapsed sections
+  // The display settings an item uses of its own: the event's, with the item's own on top (null when there are none).
+  const displayOfItem = (it) => {
+    const merged = { ...(event?.display ?? {}), ...(it?.display ?? {}) };
+    return Object.keys(merged).length ? merged : null;
+  };
   let auto = null; // the section that is playing its items: { sectionId, steps: [{ itemId, slide }], pos, timer, paused, ends, remaining, startedAt, driving }
   const remoteListeners = new Set();
   const itemsChanged = () => remoteListeners.forEach((f) => f());
@@ -162,7 +167,9 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     label: 'Slides of this item',
     pageKeys: false,
     renderRow(row, slide, i) {
-      const { display, showChords } = store.get();
+      const { display: general, showChords } = store.get();
+      const own = displayOfItem(items[shown]);
+      const display = own ? { ...general, ...own } : general; // the event's and the item's own display settings replace the general ones
       slide.start = () => goLive(i); // a video player starts its video by taking the item live
       slide.setRepeat = (value) => saveMedia(slide.item, { repeat: value });
       slide.setFit = (fit) => saveFileFit(slide, fit);
@@ -172,7 +179,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       const mark = stanzaMarks(slides)[i];
       if (slide.design) row.classList.add('single-card'); // one preview, not stretched across the row
       if (slidesAsGrid() && (slide.media || slide.audio)) renderMediaGridCard(row, slide, n, { store });
-      else if ((slide.design || slidesAsGrid()) && cardable(slide)) renderSlideCard(row, slide, n, { store, themeId: themeOf(item, i), bg: item?.eff ?? null, first: i === 0 || !!slide.design, title: item?.title, eventName: event?.name, eventDate: event?.date, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.key : null, mark });
+      else if ((slide.design || slidesAsGrid()) && cardable(slide)) renderSlideCard(row, slide, n, { store, display, themeId: themeOf(item, i), bg: item?.eff ?? null, first: i === 0 || !!slide.design, title: item?.title, eventName: event?.name, eventDate: event?.date, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.key : null, mark });
       else renderSlideRow(row, slide, n, display, showChords, mark);
     },
     onPick: (_, i) => { if (store.get().autoLive && !slides[i]?.audio) goLive(i); }, // audio never starts by itself
@@ -311,6 +318,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     syncButtons();
     refreshMarks();
     refreshLiveBackground();
+    refreshLiveDisplay();
     const i = selectItemId == null ? (items.length ? 0 : -1) : items.findIndex((it) => it.id === selectItemId);
     if (i >= 0) {
       runList.select(i, { notify: false });
@@ -376,7 +384,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     }
     if (item.kind === 'song') {
       if (item.missing) return [];
-      const song = await api.getSong(item.song_id, songOptions(store, item.song_id, item.theme_eff ?? null));
+      const song = await api.getSong(item.song_id, songOptions(store, item.song_id, item.theme_eff ?? null, item.display?.maxLines ?? event?.display?.maxLines ?? null));
       songMeta.set(item.id, { id: song.id, key: song.key, original_key: song.original_key });
       const list = song.slides.map((s) => fromSongSlide(s, song.lang));
       return store.get().display.blankBeforeSong === 'yes' ? [blankSlide(song.lang), ...list] : list;
@@ -452,6 +460,14 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       || (live.transition ?? null) !== (it?.transition ?? null)
       || (live.theme ?? null) !== (it ? themeOf(it, live.index) : null);
     if (it && changed) setLive({ ...live, bg: bgOf(it, live.index), transition: it.transition ?? null, theme: themeOf(it, live.index) });
+  }
+
+  // The live item's own display settings can change when the run sheet is edited.
+  function refreshLiveDisplay() {
+    const { live } = store.get();
+    if (live?.kind !== 'event') return;
+    const it = items.find((x) => live.key.startsWith(`${x.id}:`));
+    if (it && JSON.stringify(live.display ?? null) !== JSON.stringify(displayOfItem(it))) setLive({ ...live, display: displayOfItem(it) });
   }
 
   // The text of the next slide, for stage screens: in this item, else the first slide of the next item.
@@ -546,6 +562,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       next: upNext === undefined ? null : upNext,
       bg: bgOf(items[shown], slideIndex),
       bgfx: sectionFx(shown),
+      display: displayOfItem(items[shown]),
       transition: items[shown].transition ?? null,
       theme: themeOf(items[shown], slideIndex),
       songKey: items[shown].kind === 'song' ? songMeta.get(items[shown].id)?.key ?? null : null,
@@ -1378,7 +1395,49 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     refreshSlides,
     toggleTimer,
     edit: editItem,
+    eventDisplay: {
+      available: () => !!event && !showingTemplates,
+      get: () => event?.display ?? {},
+      async set(key, value) {
+        if (!event) return;
+        const next = { ...(event.display ?? {}) };
+        if (value == null) delete next[key]; else next[key] = value;
+        const stored = Object.keys(next).length ? next : null;
+        try {
+          await api.setEventDisplay(event.id, stored);
+          event.display = stored;
+          await refreshSlides(); // lines per slide changes the slides themselves
+          refreshLiveDisplay();
+          notifyBackground();
+        } catch (e) {
+          showError(e, 'Could not save the setting');
+        }
+      },
+      onChange: (cb) => bgListeners.push(cb),
+    },
     backgroundTarget: {
+      // The item's own display settings (transliteration, stanza numbers, lines per slide ...), set from the right pane.
+      itemDisplay: {
+        kind: () => selectedItem()?.kind ?? null,
+        get: () => selectedItem()?.display ?? {},
+        async set(key, value) {
+          const it = selectedItem();
+          if (!it) return;
+          const next = { ...(it.display ?? {}) };
+          if (value == null) delete next[key]; else next[key] = value;
+          try {
+            await api.setItemDisplay(it.id, Object.keys(next).length ? next : null);
+            await loadItems(it.id, Math.max(slidesList.selectedIndex, 0)); // lines per slide changes the slides themselves
+          } catch (e) {
+            showError(e, 'Could not save the setting');
+          }
+        },
+      },
+      // The heading of the item rows in the display settings: what is selected, or nothing (then there are no item rows).
+      title: () => {
+        const it = selectedItem();
+        return !it ? null : it.kind === 'section' ? 'This section' : 'This item';
+      },
       describe: describeSelectedBackground,
       open: changeBackground,
       onChange: (cb) => bgListeners.push(cb),

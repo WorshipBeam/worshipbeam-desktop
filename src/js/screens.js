@@ -3,6 +3,7 @@ import { createSelect } from './components/select.js';
 import { colorControl, BG_PRESETS } from './components/color-control.js';
 import { el, button, input, toggle as switchControl } from './components/form.js';
 import { reportVideo } from './media-player.js';
+import { themeSwatch } from './theme-swatch.js';
 import { getJson, setJson } from './prefs.js';
 import { showError } from './components/error-dialog.js';
 
@@ -188,7 +189,7 @@ export function createScreens({ store, outputStateFor }) {
 
   function pick(label, options, value, onChange) {
     const sel = createSelect({ label, onChange });
-    sel.setOptions(options.map(([v, text]) => ({ value: v, label: text })));
+    sel.setOptions(options.map(([v, text, icon]) => ({ value: v, label: text, ...(icon ? { icon } : {}) })));
     sel.setValue(value);
     return sel.el;
   }
@@ -266,7 +267,7 @@ export function createScreens({ store, outputStateFor }) {
       box.append(row('Address', line));
     }
 
-    const themes = store.get().themeList.map((t) => [t.id, t.name]);
+    const themes = store.get().themeList.map((t) => [t.id, t.name, () => themeSwatch(t, store)]);
     box.append(row('Theme', pick('Theme', [['', 'Follow the live theme'], ...themes], c.themeId ?? '', (v) => {
       patch(key, { themeId: v === '' ? null : Number(v) });
       pushAll();

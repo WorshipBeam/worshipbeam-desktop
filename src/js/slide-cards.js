@@ -48,7 +48,8 @@ function backgroundFor(ctx, display, media) {
 }
 
 function stateFor(slide, ctx) {
-  const { display, media } = ctx.store.get();
+  const { display: base, media } = ctx.store.get();
+  const display = ctx.display ?? base; // the item's own display settings, when it has any
   return {
     columns: slide.columns.map((c) => buildColumn(c, modeFor(c, display), hiddenMarks(display))),
     widget: null,

@@ -868,6 +868,18 @@ async fn set_item_theme(s: State<'_, Dbs>, id: i64, theme_id: Option<i64>) -> Re
 }
 
 #[tauri::command]
+async fn set_event_display(s: State<'_, Dbs>, id: i64, display: Option<events::ItemDisplay>) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    events::set_event_display(&c, id, display)
+}
+
+#[tauri::command]
+async fn set_item_display(s: State<'_, Dbs>, id: i64, display: Option<events::ItemDisplay>) -> Result<(), String> {
+    let c = s.events.lock().map_err(err)?;
+    events::set_item_display(&c, id, display)
+}
+
+#[tauri::command]
 async fn set_item_transition(s: State<'_, Dbs>, id: i64, transition: Option<String>) -> Result<(), String> {
     let c = s.events.lock().map_err(err)?;
     events::set_item_transition(&c, id, transition)
@@ -1147,6 +1159,8 @@ pub fn run() {
             set_event_notes,
             set_event_theme,
             set_item_theme,
+            set_item_display,
+            set_event_display,
             touch_media,
             list_events,
             copy_event,

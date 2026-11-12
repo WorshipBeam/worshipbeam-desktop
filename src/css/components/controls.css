@@ -86,7 +86,9 @@
   transform: rotate(45deg) translateY(-2px);
   opacity: 0.7;
 }
-.select-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; text-align: left; }
+.select-icon { display: inline-flex; flex: none; }
+.select-icon[hidden] { display: none; }
 
 .select-popup {
   position: fixed;

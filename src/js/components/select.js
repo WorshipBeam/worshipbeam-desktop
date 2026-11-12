@@ -4,7 +4,7 @@ import { placePopup } from './popup.js';
 
 // Dropdown built from a button + popup listbox, so it looks the same on every OS and can grow.
 // Single mode: value is a string. Multi mode: value is an array in selection order (min 1, max `max`).
-// options: [{ value, label, short?, sub?, lang? }]
+// options: [{ value, label, short?, sub?, lang?, icon? }]  (icon() returns a small element drawn before the label, in the list and on the button)
 // searchable: a search box above the list narrows it as you type (for long lists, such as the installed fonts).
 // action: { label, onClick } adds a last row that runs onClick instead of choosing a value (e.g. "Manage Bibles…").
 export function createSelect({ label, multi = false, max = 2, placeholder = '', searchable = false, action = null, onChange = () => {} }) {
@@ -14,9 +14,12 @@ export function createSelect({ label, multi = false, max = 2, placeholder = '', 
   btn.setAttribute('aria-haspopup', 'listbox');
   btn.setAttribute('aria-expanded', 'false');
   btn.setAttribute('aria-label', label);
+  const btnIcon = document.createElement('span');
+  btnIcon.className = 'select-icon';
+  btnIcon.hidden = true;
   const btnText = document.createElement('span');
   btnText.className = 'select-text';
-  btn.append(btnText);
+  btn.append(btnIcon, btnText);
 
   let options = [];
   let shown = []; // what the open list shows: the options, narrowed by the search
@@ -35,6 +38,9 @@ export function createSelect({ label, multi = false, max = 2, placeholder = '', 
     const picked = (multi ? value : [value]).map(find).filter(Boolean);
     btnText.textContent = picked.length ? picked.map((o) => o.short ?? o.label).join(' + ') : placeholder;
     btnText.lang = picked.length === 1 ? picked[0].lang ?? '' : '';
+    const icon = picked.length === 1 ? picked[0].icon : null;
+    btnIcon.hidden = !icon;
+    btnIcon.replaceChildren(...(icon ? [icon()] : []));
   }
 
   function close() {
@@ -90,6 +96,7 @@ export function createSelect({ label, multi = false, max = 2, placeholder = '', 
           row.append(c);
           row.classList.toggle('disabled', !isOn(o) && value.length >= max);
         }
+        if (o.icon) row.append(o.icon());
         const t = document.createElement('span');
         t.className = 'grow';
         t.lang = o.lang ?? '';

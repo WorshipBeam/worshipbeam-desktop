@@ -12,6 +12,7 @@ import { createMonitor } from './monitor.js';
 import { resolveBackground } from './background.js';
 import { loadThemes, loadDesigns, enrichTheme } from './theme.js';
 import { loadMedia } from './media.js';
+import { themeSwatch } from './theme-swatch.js';
 import { getJson, setJson } from './prefs.js';
 import { openMediaPicker } from './media-picker.js';
 import { updateDisplay, TEXT_ANIMATIONS, BAR_ANIMATIONS } from './display.js';
@@ -172,23 +173,42 @@ export function createThemeView({ store, mode = 'theme' }) {
 
   // ----- theme list -----
   let themePicks = new Set(); // several themes selected (Shift or Ctrl/Cmd+click), for deleting them together
+  let query = ''; // what the search box above the list holds
+  const norm = (text) => text.normalize('NFC').toLowerCase();
+  // The themes the list shows: all of them, or the ones whose name holds what was typed.
+  const shown = () => {
+    const q = norm(query.trim());
+    return q ? rows().filter((t) => norm(t.name).includes(q)) : rows();
+  };
+
   const themeList = createListbox({
     label: design ? 'Designs' : 'Themes',
     getLabel: (t) => t.name,
     renderRow(r, t) {
       r.classList.toggle('multi', themePicks.size > 1 && themePicks.has(t.id));
-      r.append(el('span', 'grow', t.name));
+      r.append(themeSwatch(t, store, { design }), el('span', 'grow', t.name));
       if (!design && t.id === defaultId()) r.append(el('span', 'dim', 'default'));
     },
     onSelect: async (t) => {
       if (themePicks.size) { themePicks.clear(); markThemes(); }
       if (t.id === currentId) return;
       if (await confirmLeave()) { choose(t.id); return; }
-      const i = rows().findIndex((x) => x.id === currentId);
+      const i = themeList.items.findIndex((x) => x.id === currentId);
       if (i >= 0) themeList.select(i, { notify: false }); // stay on the theme being edited
     },
   });
   $('themes-list-body').append(themeList.el);
+  const searchBox = input('', '', design ? 'Search designs' : 'Search themes');
+  searchBox.classList.add('mb-search');
+  searchBox.setAttribute('aria-label', design ? 'Search designs' : 'Search themes');
+  const searchRow = el('div', 'mb-search-row');
+  searchRow.append(searchBox);
+  $('themes-list-body').before(searchRow);
+  searchBox.addEventListener('input', () => { query = searchBox.value; showList(); });
+  searchBox.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && query) { e.preventDefault(); e.stopPropagation(); searchBox.value = ''; query = ''; showList(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); themeList.focus(); }
+  });
 
   function markThemes() {
     themeList.items.forEach((t, n) => themeList.markRow(n, 'multi', themePicks.size > 1 && themePicks.has(t.id)));
@@ -1361,12 +1381,12 @@ export function createThemeView({ store, mode = 'theme' }) {
     return [row('Shape', type.el), ...groupRow(id), ...boxRows(L, { shape: true }), opacity];
   }
 
-  // The theme's own background. Left on "Use the event's", the background chosen for the event or item shows.
+  // The theme's own background. Left on "Use the current background", the background chosen elsewhere (item, section, event or the default) shows.
   function backgroundRows() {
     const B = () => draft.background;
     const mode = B().mode;
     const rows = [
-      row('Background', choice('Background', B, 'mode', [['inherit', 'Use the event\'s background'], ['color', 'Color'], ['gradient', 'Gradient'], ['image', 'Picture or video']], { rebuild: true }), 'The event\'s or item\'s background shows behind this theme. Choose another option to give the theme a background of its own, which replaces it. A plain green color is for a lower third keyed over video.'),
+      row('Background', choice('Background', B, 'mode', [['inherit', 'Use the current background'], ['color', 'Color'], ['gradient', 'Gradient'], ['image', 'Picture or video']], { rebuild: true }), 'The background that is chosen outside the theme shows behind it: the item\'s, section\'s or event\'s in a run sheet, else the default in Settings > Output. Choose another option to give the theme a background of its own, which replaces it. A plain green color is for a lower third keyed over video.'),
     ];
     if (mode === 'inherit') return rows;
     if (mode === 'color' || mode === 'gradient') {
@@ -1383,7 +1403,7 @@ export function createThemeView({ store, mode = 'theme' }) {
         row('Fit', choice('Picture or video fit', B, 'fit', [['cover', 'Fill (crop)'], ['contain', 'Fit inside'], ['stretch', 'Stretch']])),
         row('Darken', num(B, 'dim', { min: 0, max: 80, step: 5, unit: '%' }).el),
       );
-      if (!B().media_id) rows.push(hint('Choose a picture or video from your media library. Until then the event\'s background shows.'));
+      if (!B().media_id) rows.push(hint('Choose a picture or video from your media library. Until then the current background shows.'));
     }
     return rows;
   }
@@ -1393,7 +1413,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     const T = () => draft;
     const others = rows().filter((t) => t.id !== currentId);
     const copy = createSelect({ label: 'Copy layers from', placeholder: 'Choose a theme' });
-    copy.setOptions(others.map((t) => ({ value: String(t.id), label: t.name })));
+    copy.setOptions(others.map((t) => ({ value: String(t.id), label: t.name, icon: () => themeSwatch(t, store, { design }) })));
     const copyBtn = button('Copy layers', async () => {
       const t = byId()[Number(copy.value)];
       if (!t) return;
@@ -1768,12 +1788,24 @@ export function createThemeView({ store, mode = 'theme' }) {
     syncTools();
   }
 
+  // Draws the list (narrowed by the search) with the theme being edited selected, when it is in it.
+  function showList() {
+    const items = shown();
+    themeList.setItems(items);
+    const i = items.findIndex((t) => t.id === currentId);
+    if (i >= 0) themeList.select(i, { notify: false });
+  }
+
   function renderThemes(selectId = currentId) {
-    const items = rows();
+    const all = rows();
+    // A theme that was just made, imported or chosen must be seen: the search that hides it is cleared.
+    if (query && selectId != null && all.some((t) => t.id === selectId) && !shown().some((t) => t.id === selectId)) { query = ''; searchBox.value = ''; }
+    const items = shown();
     themeList.setItems(items);
     const i = items.findIndex((t) => t.id === selectId);
-    themeList.select(i >= 0 ? i : 0, { notify: false });
-    return items[i >= 0 ? i : 0];
+    if (i >= 0) themeList.select(i, { notify: false });
+    const k = all.findIndex((t) => t.id === selectId);
+    return all[k >= 0 ? k : 0];
   }
 
   async function duplicateTheme() {
@@ -1797,7 +1829,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     if (!id) return;
     renameInList({
       list: themeList,
-      index: rows().findIndex((t) => t.id === id),
+      index: themeList.items.findIndex((t) => t.id === id),
       value: byId()[id].name,
       label: `${design ? 'Design' : 'Theme'} name`,
       onDone: (value) => { if (value) applyRename(id, value); },
@@ -2041,9 +2073,7 @@ export function createThemeView({ store, mode = 'theme' }) {
 
   store.subscribe((_, changed2) => {
     if (changed2.includes(listKey)) {
-      themeList.setItems(rows());
-      const i = rows().findIndex((t) => t.id === currentId);
-      if (i >= 0) themeList.select(i, { notify: false });
+      showList();
     }
     if (changed2.includes('outputAspect') && shape.preset === 'output') applyShape();
     if (changed2.includes('display') || changed2.includes('media')) {

@@ -501,3 +501,11 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .section-panel .setting-row { grid-template-columns: 140px minmax(0, 1fr); }
 .section-panel .input[type="number"] { width: 90px; }
 .input-unit { display: flex; align-items: center; gap: 8px; }
+
+/* A theme's small picture in the list: its background with "Aa" in its text color */
+.theme-swatch { position: relative; display: inline-grid; place-items: center; flex: none; width: 30px; height: 18px; overflow: hidden; border: 1px solid var(--border); border-radius: 3px; background: #000; }
+.theme-swatch.plain { background: var(--panel-alt); border-style: dashed; }
+.theme-swatch-text { font-size: 10px; font-weight: 700; line-height: 1; text-shadow: 0 0 2px rgba(0, 0, 0, 0.6); }
+
+/* The open event's display settings, under the timer */
+.event-settings[hidden], .event-settings .settings[hidden] { display: none; }

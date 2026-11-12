@@ -30,6 +30,7 @@ import { createScreens } from './screens.js';
 import { loadServiceTimer, timerWidget, createServiceTimerSection } from './service-timer.js';
 import { loadThemes, loadDesigns, resolveTheme, enrichTheme, designOf } from './theme.js';
 import { createViewBar } from './view-bar.js';
+import { createEventSettings } from './event-settings.js';
 import { loadMedia, refreshLinked, initFileDrop, pushDropHandler } from './media.js';
 import { resolveBackground } from './background.js';
 import { renderSlideRow, fromSongSlide, slidesHaveChords, stanzaMarks } from './slide-view.js';
@@ -219,13 +220,14 @@ const plainBackground = (display) => ({ kind: 'color', color: display.bgMode ===
 const slideOf = (live) => (live ? `${live.kind}|${live.key}|${live.index}` : null);
 
 // A section can change its background its own way: while one of its items is live, that replaces the setting.
-const displayOf = (live, display) => (live?.bgfx ? { ...display, bgTransition: live.bgfx.name, ...(live.bgfx.ms != null ? { bgTransitionMs: live.bgfx.ms } : {}) } : display);
+// The item that is live can also have display settings of its own (transliteration, stanza numbers ...), which replace the general ones.
+const displayOf = (live, display) => ({ ...display, ...(live?.display ?? {}), ...(live?.bgfx ? { bgTransition: live.bgfx.name, ...(live.bgfx.ms != null ? { bgTransitionMs: live.bgfx.ms } : {}) } : {}) });
 
 function outputState() {
   const { live, black, blank, cleared, display, media } = store.get();
   return {
     slide: slideOf(live),
-    columns: blank ? [] : (live?.columns ?? []).map((c) => buildColumn(c, modeFor(c, display), hiddenMarks(display))),
+    columns: blank ? [] : (live?.columns ?? []).map((c) => buildColumn(c, modeFor(c, displayOf(live, display)), hiddenMarks(displayOf(live, display)))),
     widget: blank ? null : live?.widget ?? null,
     background: cleared ? plainBackground(display) : resolveBackground(live?.bg, display, media),
     transition: live?.transition ?? null,
@@ -458,7 +460,7 @@ setVideoCommander((cmd) => { screens.sendVideo(cmd); for (const m of monitors) m
 function renderLiveMonitor(s) {
   const state = s.previewScreen ? screens.heldState(s.previewScreen) ?? outputStateFor(screens.configOf(s.previewScreen)) : {
     slide: slideOf(s.live),
-    columns: s.live && !s.blank ? s.live.columns.map((c) => buildColumn(c, modeFor(c, s.display), hiddenMarks(s.display))) : [],
+    columns: s.live && !s.blank ? s.live.columns.map((c) => buildColumn(c, modeFor(c, displayOf(s.live, s.display)), hiddenMarks(displayOf(s.live, s.display)))) : [],
     widget: s.blank ? null : s.live?.widget ?? null,
     background: s.cleared ? plainBackground(s.display) : resolveBackground(s.live?.bg, s.display, s.media),
     transition: s.live?.transition ?? null,
@@ -867,6 +869,12 @@ const eventsBackground = {
   getTheme: () => eventsTarget?.getTheme() ?? null,
   setTheme: (id) => eventsTarget?.setTheme(id),
   themeDisabled: () => !eventsTarget || eventsTarget.themeDisabled(),
+  itemDisplay: {
+    kind: () => eventsTarget?.itemDisplay?.kind() ?? null,
+    get: () => eventsTarget?.itemDisplay?.get() ?? {},
+    set: (key, value) => eventsTarget?.itemDisplay?.set(key, value),
+  },
+  title: () => eventsTarget?.title?.() ?? null,
   getTransition: () => eventsTarget?.getTransition() ?? null,
   setTransition: (t) => eventsTarget?.setTransition(t),
   transitionDisabled: () => !eventsTarget || eventsTarget.transitionDisabled(),
@@ -878,7 +886,7 @@ for (const slot of document.querySelectorAll('.settings-slot')) {
   const toggle = document.createElement('button');
   toggle.type = 'button';
   toggle.className = 'settings-toggle';
-  toggle.textContent = 'Display settings';
+  toggle.textContent = slot.closest('#events-panes') ? 'Item settings' : slot.closest('#bible-panes') ? 'Bible display' : 'Songs display';
   // On the Events tab the Background setting edits the selected run-sheet item.
   const tab = slot.closest('#events-panes') ? 'events' : slot.closest('#bible-panes') ? 'bible' : 'songs';
   const panel = createDisplayPanel(store, slot.closest('#events-panes') ? {
@@ -887,6 +895,8 @@ for (const slot of document.querySelectorAll('.settings-slot')) {
     theme: { get: eventsBackground.getTheme, set: eventsBackground.setTheme, disabled: eventsBackground.themeDisabled },
     background: eventsBackground,
     backgroundLabel: 'Item background',
+    itemTitle: eventsBackground.title,
+    itemDisplay: eventsBackground.itemDisplay,
     itemTransition: { get: eventsBackground.getTransition, set: eventsBackground.setTransition, disabled: eventsBackground.transitionDisabled },
     itemText: { get: eventsBackground.getText, set: eventsBackground.setText, reset: eventsBackground.resetText, disabled: eventsBackground.textDisabled, canReset: eventsBackground.canResetText },
   } : { tab, openThemes: () => switchTab('themes') });
@@ -1013,6 +1023,7 @@ pushDropHandler((paths) => {
   return true;
 });
 eventsView = createEventsView({ store, setLive, versions, defaultTranslations: bibleVersionIds ? [bibleVersionIds] : [], editSong: editSongById });
+document.querySelector('.event-settings-slot')?.append(createEventSettings(eventsView.eventDisplay)); // the open event's display settings, under the timer
 const remoteControl = initRemote({
   store,
   eventsView,

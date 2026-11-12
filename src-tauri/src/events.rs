@@ -5,7 +5,7 @@ use crate::db::nfc;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-const SCHEMA_VERSION: i64 = 15;
+const SCHEMA_VERSION: i64 = 17;
 
 fn items_ddl(table: &str) -> String {
     format!(
@@ -171,7 +171,7 @@ pub fn open(conn: &Connection) -> rusqlite::Result<()> {
              timer_mode, duration_secs, target_time, clock_format, show_seconds,
              bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit, transition, theme_id, media_id, autoplay, repeat",
         );
-        for extra in ["media_fit", "design_id"] {
+        for extra in ["media_fit", "design_id", "display"] {
             if has(extra)? {
                 cols.push_str(", ");
                 cols.push_str(extra);
@@ -191,13 +191,28 @@ pub fn open(conn: &Connection) -> rusqlite::Result<()> {
                clock_format TEXT, show_seconds INTEGER,
                bg_mode TEXT NOT NULL DEFAULT 'inherit', bg_color TEXT, bg_media INTEGER, bg_dim INTEGER NOT NULL DEFAULT 0,
                bg_text TEXT, bg_fit TEXT, transition TEXT, theme_id INTEGER,
-               media_id INTEGER, autoplay INTEGER, repeat INTEGER, media_fit TEXT, design_id INTEGER);
+               media_id INTEGER, autoplay INTEGER, repeat INTEGER, media_fit TEXT, design_id INTEGER, display TEXT);
              INSERT INTO event_items_new ({cols}) SELECT {cols} FROM event_items;
              DROP TABLE event_items;
              ALTER TABLE event_items_new RENAME TO event_items;
              CREATE INDEX event_items_event ON event_items(event_id, position);"
         ))?;
         tx.commit()?;
+    }
+    if version < 16 {
+        // An item can have its own display settings (transliteration, lines per slide ...): a small JSON text, or none. The
+        // column may already be there (the table is rebuilt above with it when an older version of the app had reset the version).
+        let has: i64 = conn.query_row("SELECT count(*) FROM pragma_table_info('event_items') WHERE name='display'", [], |r| r.get(0))?;
+        if has == 0 {
+            conn.execute_batch("ALTER TABLE event_items ADD COLUMN display TEXT;")?;
+        }
+    }
+    if version < 17 {
+        // An event can have display settings of its own, which its items follow unless they have their own.
+        let has: i64 = conn.query_row("SELECT count(*) FROM pragma_table_info('events') WHERE name='display'", [], |r| r.get(0))?;
+        if has == 0 {
+            conn.execute_batch("ALTER TABLE events ADD COLUMN display TEXT;")?;
+        }
     }
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
@@ -349,6 +364,8 @@ pub struct EventRow {
     pub theme_id: Option<i64>,
     pub template: bool,
     pub notes: String,
+    /// The event's own display settings, when it has any.
+    pub display: Option<ItemDisplay>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -368,11 +385,11 @@ fn clean_event(input: EventInput) -> Result<String, String> {
 pub fn list_events(conn: &Connection, templates: bool) -> rusqlite::Result<Vec<EventRow>> {
     let mut st = conn.prepare(
         "SELECT e.id, e.name, e.date, (SELECT count(*) FROM event_items i WHERE i.event_id = e.id AND i.kind <> 'section'),
-                e.bg_mode, e.bg_color, e.bg_media, e.bg_dim, e.bg_text, e.bg_fit, e.theme_id, e.template, e.notes
+                e.bg_mode, e.bg_color, e.bg_media, e.bg_dim, e.bg_text, e.bg_fit, e.theme_id, e.template, e.notes, e.display
          FROM events e WHERE e.template = ?1 ORDER BY COALESCE(e.date, '') DESC, e.id DESC",
     )?;
     let rows = st.query_map([templates], |r| {
-        Ok(EventRow { id: r.get(0)?, name: r.get(1)?, date: r.get(2)?, items: r.get(3)?, bg: bg_from_row(r)?, theme_id: r.get("theme_id")?, template: r.get("template")?, notes: r.get("notes")? })
+        Ok(EventRow { id: r.get(0)?, name: r.get(1)?, date: r.get(2)?, items: r.get(3)?, bg: bg_from_row(r)?, theme_id: r.get("theme_id")?, template: r.get("template")?, notes: r.get("notes")?, display: parse_item_display(r.get::<_, Option<String>>("display")?.as_deref()) })
     })?;
     rows.collect()
 }
@@ -387,7 +404,7 @@ pub fn create_event(conn: &Connection, input: EventInput) -> Result<i64, String>
 /// The columns of an item that are copied with it (everything except its own id and the event it belongs to).
 const ITEM_COLUMNS: &str = "position, kind, title, song_id, lang, translations, book, chapter, verse_start, verse_end, body,
     timer_mode, duration_secs, target_time, clock_format, show_seconds, bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit,
-    transition, theme_id, media_id, autoplay, repeat, media_fit, design_id";
+    transition, theme_id, media_id, autoplay, repeat, media_fit, design_id, display";
 
 /// A copy of an event with all its items, background, theme and transitions: a duplicate, or (when `as_template`)
 /// a template to start new events from. Copying a template with `as_template` false starts an event from it.
@@ -396,8 +413,8 @@ pub fn copy_event(conn: &Connection, id: i64, name: &str, as_template: bool) -> 
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     let n = tx
         .execute(
-            "INSERT INTO events (name, date, bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit, theme_id, template, notes)
-             SELECT ?1, date('now', 'localtime'), bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit, theme_id, ?2, notes FROM events WHERE id=?3",
+            "INSERT INTO events (name, date, bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit, theme_id, template, notes, display)
+             SELECT ?1, date('now', 'localtime'), bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit, theme_id, ?2, notes, display FROM events WHERE id=?3",
             params![name, as_template, id],
         )
         .map_err(|e| e.to_string())?;
@@ -602,6 +619,67 @@ fn clean_section(body: Option<&str>) -> Result<Option<String>, String> {
         return Ok(s.color);
     }
     serde_json::to_string(&s).map(Some).map_err(|e| e.to_string())
+}
+
+/// Display settings that one item can have of its own, using the names of the app's display settings. A missing one follows
+/// the setting for every item. Stored in the item as JSON.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ItemDisplay {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translit_bible: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hide_numbers: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hide_repeats: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_lines: Option<i64>,
+}
+
+impl ItemDisplay {
+    fn is_empty(&self) -> bool {
+        *self == ItemDisplay::default()
+    }
+}
+
+fn parse_item_display(raw: Option<&str>) -> Option<ItemDisplay> {
+    raw.and_then(|r| serde_json::from_str::<ItemDisplay>(r).ok()).filter(|d| !d.is_empty())
+}
+
+/// Checks display settings and gives the text to store (none when every one is missing).
+fn display_text(display: Option<ItemDisplay>) -> Result<Option<String>, String> {
+    let one_of = |v: &Option<String>, allowed: &[&str], what: &str| match v {
+        Some(x) if !allowed.contains(&x.as_str()) => Err(format!("Choose a valid {what}.")),
+        _ => Ok(()),
+    };
+    let d = display.unwrap_or_default();
+    one_of(&d.translit, &["off", "both", "only"], "transliteration")?;
+    one_of(&d.translit_bible, &["off", "both", "only"], "transliteration")?;
+    one_of(&d.show_version, &["show", "hide"], "choice")?;
+    one_of(&d.hide_numbers, &["show", "hide"], "choice")?;
+    one_of(&d.hide_repeats, &["show", "hide"], "choice")?;
+    if d.max_lines.is_some_and(|n| !(0..=20).contains(&n)) {
+        return Err("Lines per slide can be 0 to 20.".into());
+    }
+    if d.is_empty() { Ok(None) } else { serde_json::to_string(&d).map(Some).map_err(|e| e.to_string()) }
+}
+
+/// Gives an item its own display settings (none, or all missing, makes it follow the event's again).
+pub fn set_item_display(conn: &Connection, id: i64, display: Option<ItemDisplay>) -> Result<(), String> {
+    let text = display_text(display)?;
+    let n = conn.execute("UPDATE event_items SET display=?1 WHERE id=?2", params![text, id]).map_err(|e| e.to_string())?;
+    if n == 0 { Err("Not found".into()) } else { Ok(()) }
+}
+
+/// Gives an event its own display settings, which its items follow unless they have their own.
+pub fn set_event_display(conn: &Connection, id: i64, display: Option<ItemDisplay>) -> Result<(), String> {
+    let text = display_text(display)?;
+    let n = conn.execute("UPDATE events SET display=?1 WHERE id=?2", params![text, id]).map_err(|e| e.to_string())?;
+    if n == 0 { Err("Event not found".into()) } else { Ok(()) }
 }
 
 /// The colors a section can have.
@@ -885,6 +963,8 @@ pub struct ItemView {
     pub theme_eff: Option<i64>,
     /// A section's settings (its color, whether it plays its items by itself and how, its own background change).
     pub section: Option<SectionSettings>,
+    /// The item's own display settings, when it has any.
+    pub display: Option<ItemDisplay>,
 }
 
 /// 300 -> "5:00", 3725 -> "1:02:05".
@@ -925,7 +1005,7 @@ pub fn list_items(
     let mut st = conn.prepare(
         "SELECT id, kind, title, song_id, translations, book, chapter, verse_start, verse_end, body, lang,
                 timer_mode, duration_secs, target_time, clock_format, show_seconds, media_id, autoplay, repeat, media_fit, design_id,
-                bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit, transition, theme_id
+                bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit, transition, theme_id, display
          FROM event_items WHERE event_id=? ORDER BY position",
     )?;
     let mut rows = st.query([event_id])?;
@@ -1023,11 +1103,13 @@ pub fn list_items(
             }
         };
         let section = (kind == "section").then(|| section_settings(body.as_deref()));
+        let display = parse_item_display(r.get::<_, Option<String>>("display")?.as_deref());
         out.push(ItemView {
             id, kind, title, subtitle, missing, song_id, translations, book, chapter, verse_start: vs, verse_end: ve, body,
             custom_title, lang, timer_mode, duration_secs, target_time, clock_format,
             show_seconds: show_seconds.unwrap_or(false), media_id, autoplay, repeat, media_fit, design_id, bg, eff: current.clone(), transition, theme_id, theme_eff: theme_id.or(section_theme).or(event_theme),
             section,
+            display,
         });
     }
     Ok(out)
@@ -1429,6 +1511,43 @@ mod tests {
         assert_eq!(got[1], Some(("media".to_string(), Some(first))));
         assert_eq!(got[2], Some(("color".to_string(), Some(b))));
         let _ = a;
+    }
+
+    #[test]
+    fn an_item_can_have_its_own_display_settings() {
+        let c = db();
+        let ev = event(&c, "E");
+        let a = add_item(&c, ev, slide("a")).unwrap();
+        let names = |_: &str, _: &str| None;
+        let own = |c: &Connection| list_items(c, &songs_db(), &names, ev).unwrap()[0].display.clone();
+        assert_eq!(own(&c), None);
+        set_item_display(&c, a, Some(ItemDisplay { translit: Some("both".into()), max_lines: Some(2), hide_numbers: Some("hide".into()), ..Default::default() })).unwrap();
+        let got = own(&c).unwrap();
+        assert_eq!((got.translit.as_deref(), got.max_lines, got.hide_numbers.as_deref(), got.show_version.clone()), (Some("both"), Some(2), Some("hide"), None));
+        // A copy of the event keeps them.
+        let copy = copy_event(&c, ev, "Copy", false).unwrap();
+        assert_eq!(list_items(&c, &songs_db(), &names, copy).unwrap()[0].display, Some(got));
+        // Bad values are refused; clearing every one goes back to the general settings.
+        for bad in [
+            ItemDisplay { translit: Some("both ".into()), ..Default::default() },
+            ItemDisplay { show_version: Some("yes".into()), ..Default::default() },
+            ItemDisplay { max_lines: Some(99), ..Default::default() },
+        ] {
+            assert!(set_item_display(&c, a, Some(bad)).is_err());
+        }
+        set_item_display(&c, a, Some(ItemDisplay::default())).unwrap();
+        assert_eq!(own(&c), None);
+        assert_eq!(set_item_display(&c, 999, None).unwrap_err(), "Not found");
+        // An event has them too, and a copy keeps them.
+        set_event_display(&c, ev, Some(ItemDisplay { show_version: Some("hide".into()), ..Default::default() })).unwrap();
+        assert_eq!(list_events(&c, false).unwrap().iter().find(|e| e.id == ev).unwrap().display.as_ref().and_then(|d| d.show_version.as_deref()), Some("hide"));
+        let copy2 = copy_event(&c, ev, "Copy 2", false).unwrap();
+        assert_eq!(list_events(&c, false).unwrap().iter().find(|e| e.id == copy2).unwrap().display.as_ref().and_then(|d| d.show_version.as_deref()), Some("hide"));
+        assert!(set_event_display(&c, ev, Some(ItemDisplay { translit: Some("x".into()), ..Default::default() })).is_err());
+        set_event_display(&c, ev, None).unwrap();
+        assert_eq!(list_events(&c, false).unwrap().iter().find(|e| e.id == ev).unwrap().display, None);
+        // The JSON on its wire uses the names of the display settings.
+        assert_eq!(serde_json::to_string(&ItemDisplay { translit_bible: Some("only".into()), max_lines: Some(0), ..Default::default() }).unwrap(), r#"{"translitBible":"only","maxLines":0}"#);
     }
 
     #[test]

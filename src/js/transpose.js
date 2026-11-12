@@ -55,7 +55,8 @@ export function normalizeKey(text) {
 
 // How a song is loaded for showing: lines per slide (the theme's choice, else the display setting), and its key change.
 // `themeId` is the theme the song is shown with (null: the default theme).
-export const songOptions = (store, songId, themeId = null) => ({ maxLines: linesPerSlide(store, themeId), transpose: getTranspose(songId) });
+// `itemLines`: lines per slide that the run-sheet item has chosen for itself (it beats the theme's and the display setting).
+export const songOptions = (store, songId, themeId = null, itemLines = null) => ({ maxLines: itemLines ?? linesPerSlide(store, themeId), transpose: getTranspose(songId) });
 
 // A designed slide has no line limit. Only the number is read, so the theme is not copied.
 export function linesPerSlide(store, themeId = null) {

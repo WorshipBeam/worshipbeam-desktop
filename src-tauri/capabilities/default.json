@@ -103,6 +103,8 @@
     "allow-set-event-theme",
     "allow-set-item-background",
     "allow-set-item-theme",
+    "allow-set-item-display",
+    "allow-set-event-display",
     "allow-set-item-transition",
     "allow-song-languages",
     "allow-take-opened-files",

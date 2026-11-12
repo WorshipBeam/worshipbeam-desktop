@@ -82,6 +82,8 @@ export const importTheme = (path) => invoke('import_theme', { path });
 export const setEventNotes = (id, notes) => invoke('set_event_notes', { id, notes });
 export const setEventTheme = (id, themeId) => invoke('set_event_theme', { id, themeId });
 export const setItemTheme = (id, themeId) => invoke('set_item_theme', { id, themeId });
+export const setEventDisplay = (id, display) => invoke('set_event_display', { id, display });
+export const setItemDisplay = (id, display) => invoke('set_item_display', { id, display });
 export const setItemTransition = (id, transition) => invoke('set_item_transition', { id, transition });
 export const setItemBackground = (id, background) => invoke('set_item_background', { id, background });
 // options: { maxLines, transpose } change how the song is shown; the stored text is never changed.

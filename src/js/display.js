@@ -1,6 +1,7 @@
 import { createSelect } from './components/select.js';
 import { colorControl, FG_PRESETS } from './components/color-control.js';
 import { openBackgroundPicker } from './background-picker.js';
+import { themeSwatch } from './theme-swatch.js';
 import * as api from './api.js';
 import { getJson, setJson } from './prefs.js';
 import { CHORD_SIZES, CHORD_COLORS, CHORD_WEIGHTS, applyChordVars } from './chord-style.js';
@@ -167,7 +168,33 @@ const ONLY_ON = {
   'Item animation': ['events'],
 };
 
-export function createDisplayPanel(store, { tab = 'songs', background = null, backgroundLabel = 'Background', itemTransition = null, itemText = null, theme = null, openThemes = () => {} } = {}) {
+// The display settings an item can have of its own: [setting, label, choices, kinds of item it is for].
+const SHOW_HIDE = [['show', 'Show'], ['hide', 'Hide']];
+const TRANSLIT_CHOICES = [['off', 'Original only'], ['both', 'Original + Latin'], ['only', 'Latin only']];
+const ITEM_DISPLAY = [
+  ['translit', 'Transliteration', TRANSLIT_CHOICES, ['song', 'slide'], 'Song transliteration'],
+  ['translitBible', 'Transliteration', TRANSLIT_CHOICES, ['bible'], 'Bible transliteration'],
+  ['showVersion', 'Bible version', SHOW_HIDE, ['bible']],
+  ['hideNumbers', 'Stanza numbers', SHOW_HIDE, ['song', 'slide']],
+  ['hideRepeats', 'Repeat marks', SHOW_HIDE, ['song', 'slide']],
+  ['maxLines', 'Lines per slide', [[0, 'All lines'], [1, '1 line'], [2, '2 lines'], [3, '3 lines'], [4, '4 lines'], [6, '6 lines']], ['song']],
+];
+
+// Rows for the display settings that an item or an event can have of its own, each with a "same as" choice first.
+// `kind`: the kind of item they are for (null: every setting, for an event). `set(key, value | null)` saves a choice.
+export function displaySettingRows({ values, kind = null, sameLabel, set }) {
+  const box = document.createElement('div');
+  for (const [key, label, options, kinds, eventLabel] of ITEM_DISPLAY) {
+    if (kind != null && !kinds.includes(kind)) continue;
+    const sel = createSelect({ label, onChange: (v) => set(key, v === '' ? null : key === 'maxLines' ? Number(v) : v) });
+    sel.setOptions([{ value: '', label: sameLabel }, ...options.map(([value, text]) => ({ value: String(value), label: text }))]);
+    sel.setValue(values[key] == null ? '' : String(values[key]));
+    box.append(row(kind == null ? eventLabel ?? label : label, sel.el));
+  }
+  return box;
+}
+
+export function createDisplayPanel(store, { tab = 'songs', background = null, backgroundLabel = 'Default background', itemTransition = null, itemText = null, theme = null, itemTitle = null, itemDisplay = null, openThemes = () => {} } = {}) {
   const get = (k) => () => store.get().display[k];
   const set = settingSetter(store);
 
@@ -187,7 +214,7 @@ export function createDisplayPanel(store, { tab = 'songs', background = null, ba
   {
     const tabKey = tab === 'bible' ? 'themeIdBible' : 'themeIdSongs';
     const sel = createSelect({
-      label: theme ? 'Theme for this item' : 'Theme',
+      label: theme ? 'Theme for this item' : tab === 'bible' ? 'Theme for the Bible' : 'Theme for songs',
       onChange: (v) => (theme ? theme.set(v === '' ? null : v) : updateDisplay(store, { [tabKey]: v === '' ? null : v })),
     });
     const edit = document.createElement('button');
@@ -198,10 +225,10 @@ export function createDisplayPanel(store, { tab = 'songs', background = null, ba
     const wrap = document.createElement('div');
     wrap.className = 'theme-row';
     wrap.append(sel.el, edit);
-    controls.splice(1, 0, [theme ? 'Item theme' : 'Theme', {
+    controls.splice(1, 0, [theme ? 'Item theme' : tab === 'bible' ? 'Theme for the Bible' : 'Theme for songs', {
       el: wrap,
       sync() {
-        const list = store.get().themeList.map((t) => ({ value: t.id, label: t.name }));
+        const list = store.get().themeList.map((t) => ({ value: t.id, label: t.name, icon: () => themeSwatch(t, store) }));
         sel.setOptions(theme ? [{ value: '', label: 'Same as the event' }, ...list] : [{ value: '', label: 'Same as default' }, ...list]);
         sel.setValue(theme ? theme.get() ?? '' : store.get().display[tabKey] ?? '');
         sel.el.disabled = theme ? theme.disabled() : false;
@@ -241,9 +268,41 @@ export function createDisplayPanel(store, { tab = 'songs', background = null, ba
   const shown = controls.filter(([label]) => !ONLY_ON[label] || ONLY_ON[label].includes(tab));
   const body = document.createElement('div');
   body.className = 'settings';
-  for (const [label, c] of shown) body.append(row(label, c.el));
+  // On the Events tab the panel holds only what the selected item (or section) has of its own; the defaults for every item
+  // are in the display settings of the Songs and Bible tabs. With nothing selected there is a line saying so.
+  const ITEM_ROWS = [backgroundLabel, 'Item theme', 'Item text color', 'Item animation'];
+  let itemHeading = null;
+  let itemBox = null;
+  let noItem = null;
+  let drawItemDisplay = () => {};
+  if (tab === 'events' && itemTitle) {
+    itemHeading = document.createElement('div');
+    itemHeading.className = 'form-section';
+    itemBox = document.createElement('div');
+    for (const [label, c] of shown.filter(([l]) => ITEM_ROWS.includes(l))) itemBox.append(row(label, c.el));
+    // The display settings the selected item can have of its own, for the kind of item it is.
+    const own = document.createElement('div');
+    itemBox.append(own);
+    drawItemDisplay = () => {
+      own.replaceChildren(displaySettingRows({ values: itemDisplay?.get() ?? {}, kind: itemDisplay?.kind() ?? 'none', sameLabel: 'Same as the event', set: (k, v) => itemDisplay.set(k, v) }));
+    };
+    // The defaults for every item are not repeated here: they are in the Songs and Bible tabs' display settings.
+    noItem = document.createElement('div');
+    noItem.className = 'form-hint';
+    noItem.textContent = 'Select an item or a section to change its settings.';
+    body.append(itemHeading, itemBox, noItem);
+  } else {
+    for (const [label, c] of shown) body.append(row(label, c.el));
+  }
 
   const sync = () => {
+    if (itemHeading) {
+      const title = itemTitle();
+      itemHeading.hidden = itemBox.hidden = !title;
+      noItem.hidden = !!title;
+      itemHeading.textContent = title ?? '';
+      drawItemDisplay();
+    }
     for (const [, c] of shown) c.sync();
   };
   store.subscribe((_, changed) => { if (changed.includes('display') || changed.includes('media') || changed.includes('themeList')) sync(); });

@@ -5,6 +5,7 @@ import { createListbox } from './components/listbox.js';
 import { el, field, input, textarea, confirmDialog } from './components/form.js';
 import { createLanguageSelect } from './components/language-select.js';
 import { openBackgroundPicker } from './background-picker.js';
+import { themeSwatch } from './theme-swatch.js';
 import { openBibleDownloads, createVersionSelect } from './bible-library.js';
 import { describeBackground, toPayload } from './background.js';
 import { getPref, setPref } from './prefs.js';
@@ -53,7 +54,7 @@ export function openEventDialog({ store, event = null, templates = [], onSaved, 
   // The event's theme (an item can still use its own).
   let themeId = event?.theme_id ?? null;
   const themeSel = createSelect({ label: 'Theme', onChange: (v) => { themeId = v === '' ? null : Number(v); } });
-  themeSel.setOptions([{ value: '', label: 'Default theme' }, ...store.get().themeList.map((t) => ({ value: t.id, label: t.name }))]);
+  themeSel.setOptions([{ value: '', label: 'Default theme' }, ...store.get().themeList.map((t) => ({ value: t.id, label: t.name, icon: () => themeSwatch(t, store) }))]);
   themeSel.setValue(themeId ?? '');
 
   // The event's own starting background (used until a run-sheet item sets another).

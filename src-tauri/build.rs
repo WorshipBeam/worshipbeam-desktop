@@ -88,6 +88,8 @@ const COMMANDS: &[&str] = &[
     "set_event_theme",
     "set_item_background",
     "set_item_theme",
+    "set_item_display",
+    "set_event_display",
     "set_item_transition",
     "song_languages",
     "take_opened_files",
