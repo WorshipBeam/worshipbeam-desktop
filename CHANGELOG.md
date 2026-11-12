@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Folders in the Media tab. A folder on the left holds your pictures, videos and audio, with a search for folders and one for files, a List and Grid view, and a size slider for the thumbnails. Drag files onto a folder, or use Move to folder in the right-click menu. Select all (Cmd/Ctrl+A) picks everything showing.
+- Linked folders. Link a folder on your computer and its pictures, videos and audio show in the Media tab without being copied. The list follows the folder: it is looked at again when the app starts, when you open the Media tab, when you come back to the window and when you open the folder.
+- The pictures of a theme or design go to a "Theme assets" folder.
+- The folders and their search are in the dialogs that choose a picture, video or audio file too, and you can make or link a folder there.
+- One run-sheet item can hold several pictures, videos or audio files, with a slide for each. Each picture or video has its own Fit, Fill or Stretch.
+- Picture, video and audio items look like the Media tab in the List and Grid views of the Slides pane, with a small player on the cards.
+- A section can play its items one after another. Turn on Auto-play in the section's settings, which are shown where its slides would be, then press Play on the section. Videos and audio play to their end; everything else, lyric slides included, stays for the time you set. At the end it stops, starts again, or starts again in a random order.
+- A section can have its own theme and background, and its own background change effect.
+- Display settings for one event, in a new Event settings section under the timer, and for one item (transliteration, stanza numbers, repeat marks, lines per slide, Bible version). An item that is left on "Same as the event" follows the event, which follows the defaults.
+- A search box for themes and designs, and a small picture of each theme in the list and in every list of themes.
+
+### Changed
+
+- The Events tab's right pane has Item settings, with the item or section that is selected. The defaults are in the Songs and Bible tabs.
+- The List and Grid buttons and the card size slider for slides are at the bottom of the Slides pane instead of in Settings.
+- Videos no longer have an Auto play setting: a video starts when it goes live.
+- A theme's Background choice "Use the event's background" is now "Use the current background".
+
+### Fixed
+
+- Picture, video and audio lists in the Media tab showed their rows squeezed.
+
 ## [1.0.0] - 2026-11-09
 
 ### Added
