@@ -326,7 +326,21 @@ export function createMediaBrowser({ store, kinds = ['image', 'video', 'audio'],
     if (picks.size > 1) return [...picks].map((id) => all.find((m) => m.id === id)).filter(Boolean);
     return selectedId == null ? [] : all.filter((m) => m.id === selectedId);
   };
+  // Picks every file that is shown (the folder, the type and the search together).
+  function selectAll() {
+    const items = active().items;
+    if (items.length < 2) return;
+    picks = new Set(items.map((m) => m.id));
+    markPicks();
+  }
   if (manage || multi) {
+    for (const widget of [list, grid]) {
+      // Here and not in the shortcut registry: the registry is off while a dialog is open, and the pickers are dialogs. The
+      // physical key is read too, so it works with an Indic keyboard layout, where the key is not an "a".
+      widget.el.addEventListener('keydown', (e) => {
+        if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (e.code === 'KeyA' || e.key.toLowerCase() === 'a')) { e.preventDefault(); selectAll(); }
+      });
+    }
     for (const [widget, rowClass] of [[list, '.row'], [grid, '.cell']]) {
       widget.el.addEventListener('click', (ev) => {
         const rowEl = ev.target.closest(rowClass);
@@ -573,6 +587,7 @@ export function createMediaBrowser({ store, kinds = ['image', 'video', 'audio'],
     folderList,
     get selected() { return state().mediaList.find((m) => m.id === selectedId) ?? null; },
     get picks() { return picks; },
+    selectAll,
     chosen,
     // Picks these files (the file of an item that is being edited), showing the first.
     setPicks(ids) {

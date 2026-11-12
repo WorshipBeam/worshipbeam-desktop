@@ -182,7 +182,7 @@ export function createMediaView({ store }) {
     browser.focus();
   }
 
-  // Right-click (or the Menu key) on a picture, video or sound. With several selected, only Move and Delete apply.
+  // Right-click (or the Menu key) on a picture, video or sound. Select all always applies; with several selected, Rename does not.
   for (const widget of [list, grid]) {
     attachContextMenu(widget, {
       keep: (m) => browser.picks.size > 1 && browser.picks.has(m.id),
@@ -191,6 +191,8 @@ export function createMediaView({ store }) {
         const act = (fn) => () => { if (several || current()?.id === m.id) fn(); };
         const stays = m.linked; // a file in a linked folder is not moved or deleted from here
         return [
+          { label: 'Select all', keys: 'Mod+A', disabled: browser.active().items.length < 2, onClick: () => browser.selectAll() },
+          'separator',
           { label: 'Rename…', disabled: several, onClick: act(rename) },
           { label: 'Move to folder…', disabled: stays, onClick: act(moveTo) },
           'separator',
