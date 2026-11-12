@@ -12,7 +12,7 @@ import { loadMedia, itemFiles, filesBody } from './media.js';
 import { createVersionSelect } from './bible-library.js';
 import { createTransposeControl } from './components/transpose-control.js';
 import { songOptions, getTranspose, keyChoices } from './transpose.js';
-import { toggleAudio, stopAudio, startAudio, audioPlayingId, onPlayback, playingMediaIds, setPlaybackOrigin, onVideoEnded, onAudioEnded, playVideoWhenReady, pauseNowPlaying, lengthOf } from './media-player.js';
+import { toggleAudio, stopAudio, startAudio, audioPlayingId, onPlayback, playingMediaIds, setPlaybackOrigin, onVideoEnded, onAudioEnded, pauseNowPlaying, lengthOf } from './media-player.js';
 import { createSectionPanel } from './section-panel.js';
 import { renderMediaGridCard } from './media-card.js';
 import { openCameraItemDialog, cameraOf } from './camera-item-dialog.js';
@@ -166,7 +166,6 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       slide.start = () => goLive(i); // a video player starts its video by taking the item live
       slide.setRepeat = (value) => saveMedia(slide.item, { repeat: value });
       slide.setFit = (fit) => saveFileFit(slide, fit);
-      slide.setAutoplay = (value) => saveMedia(slide.item, { autoplay: value });
       slide.origin = { eventId: event?.id, itemId: slide.item?.id };
       const item = items[shown];
       const n = slides[0]?.blank ? i - 1 : i; // the blank slide is not counted, so the first lyric slide is still 1
@@ -440,7 +439,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     ? (() => {
       const files = itemFiles(item);
       const file = files[Math.min(slideIndex, files.length - 1)] ?? { id: item.media_id, fit: null };
-      return { mode: 'media', color: null, media_id: file.id, dim: 0, text: null, fit: FIT_MODES[file.fit ?? item.media_fit ?? 'fit'] ?? 'contain', once: item.kind === 'video', autoplay: item.autoplay, loop: item.repeat, own: true };
+      return { mode: 'media', color: null, media_id: file.id, dim: 0, text: null, fit: FIT_MODES[file.fit ?? item.media_fit ?? 'fit'] ?? 'contain', once: item.kind === 'video', autoplay: true, loop: item.repeat, own: true };
     })()
     : item.eff ?? null;
 
@@ -926,7 +925,6 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       wait = ((lengthOf(slide.audio.id) || 300) + 5) * 1000;
     } else if (slide?.media?.kind === 'video' && !it.repeat) {
       a.ends = { video: slide.media.id };
-      if (it.autoplay === false) playVideoWhenReady(slide.media.id); // a video that waits for Play outside a section is started here
       wait = ((lengthOf(slide.media.id) || 120) + 5) * 1000;
     }
     a.remaining = wait;
@@ -1161,7 +1159,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   const notifyBackground = () => bgListeners.forEach((f) => f());
   function describeSelectedBackground() {
     const it = selectedItem();
-    if (!it || it.kind === 'section') return { color: '#000000', image: null, label: it ? 'Not for a section' : 'Select an item', disabled: true };
+    if (!it) return { color: '#000000', image: null, label: 'Select an item', disabled: true };
     const { display, media } = store.get();
     const d = describeBackground(it.eff, display, media);
     return { ...d, label: it.bg.mode === 'inherit' ? `${d.label} (same as above)` : d.label, disabled: false };
@@ -1169,10 +1167,10 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
 
   function changeBackground() {
     const it = selectedItem();
-    if (!it || it.kind === 'section') return;
+    if (!it) return;
     openBackgroundPicker({
       store,
-      title: `Background from "${it.title}" on`,
+      title: it.kind === 'section' ? `Background of the section "${it.title}"` : `Background from "${it.title}" on`,
       current: it.bg,
       inheritLabel: 'Same as the item above',
       onPick: async (bg) => {
@@ -1387,7 +1385,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       // Text color of the selected item. It is stored with the background (and so inherited with it): changing
       // it on an item that only inherits copies the background it shows into the item first.
       getText: () => selectedItem()?.eff?.text ?? resolveTheme(themeOf(selectedItem()), store).color,
-      textDisabled: () => !selectedItem() || selectedItem().kind === 'section',
+      textDisabled: () => !selectedItem(),
       canResetText: () => !!selectedItem() && selectedItem().bg.mode !== 'inherit' && !!selectedItem().bg.text,
       async setText(text) {
         const it = selectedItem();

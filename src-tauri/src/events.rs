@@ -1415,6 +1415,23 @@ mod tests {
     }
 
     #[test]
+    fn a_section_can_set_the_background_for_the_items_under_it() {
+        let c = db();
+        let ev = event(&c, "E");
+        let first = add_item(&c, ev, ItemInput { kind: "section".into(), title: Some("A".into()), ..Default::default() }).unwrap();
+        let a = add_item(&c, ev, slide("a")).unwrap();
+        let b = add_item(&c, ev, slide("b")).unwrap();
+        let sunrise = image(&c);
+        set_item_background(&c, first, Bg { mode: "media".into(), media_id: Some(sunrise), dim: 30, ..Bg::default() }).unwrap();
+        // The section's background reaches the items under it; one with its own keeps that.
+        set_item_background(&c, b, Bg { mode: "color".into(), color: Some("#101010".into()), ..Bg::default() }).unwrap();
+        let got = bg_of(&c, ev);
+        assert_eq!(got[1], Some(("media".to_string(), Some(first))));
+        assert_eq!(got[2], Some(("color".to_string(), Some(b))));
+        let _ = a;
+    }
+
+    #[test]
     fn an_item_uses_its_own_theme_else_the_events() {
         let c = db();
         let ev = event(&c, "E");

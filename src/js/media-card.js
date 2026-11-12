@@ -36,18 +36,6 @@ function fitControl(img, slide, { label = true } = {}) {
   return group;
 }
 
-function autoplayControl(slide) {
-  const group = el('div', 'seg');
-  const b = el('button', 'seg-btn text', 'Auto play');
-  b.type = 'button';
-  b.title = 'Start the video as soon as it goes live';
-  const show = () => b.setAttribute('aria-pressed', String(slide.item?.autoplay !== false));
-  b.addEventListener('click', () => { slide.setAutoplay?.(slide.item?.autoplay === false); show(); });
-  show();
-  group.append(b);
-  return group;
-}
-
 // Clicking a setting is not picking the slide (that could send it live): the card keeps its clicks.
 // The list is found when the button is pressed: a click that redraws the card has detached it by the time it ends.
 function keepClicks(card) {
@@ -69,7 +57,7 @@ export function renderMediaCard(body, slide) {
   const media = slide.audio ?? slide.media;
   const card = el('div', 'media-card');
   keepClicks(card);
-  const first = !slide.fileIndex; // the item's own settings (auto play) are shown once, on its first card
+  const first = !slide.fileIndex; // the item's own setting (repeat) is changed from its first card
 
   let art;
   let img = null;
@@ -90,7 +78,6 @@ export function renderMediaCard(body, slide) {
   line.append(art, name, el('span', 'dim', describeMedia(media)));
   const options = el('div', 'media-options');
   if (!slide.audio) options.append(fitControl(img, slide));
-  if (media.kind === 'video' && first) options.append(autoplayControl(slide));
   if (options.childElementCount) line.append(options);
   card.append(line);
 
@@ -98,13 +85,13 @@ export function renderMediaCard(body, slide) {
     card.append(createAudioPlayer(slide.audio, { repeat: !!slide.item?.repeat, onRepeat: first ? slide.setRepeat : null, origin: slide.origin }).el);
   } else if (media.kind === 'video') {
     // The video plays in the Live preview or on the output, so only its controls are needed here.
-    card.append(createVideoPlayer(media, { start: slide.start, autoplay: () => slide.item?.autoplay !== false, repeat: !!slide.item?.repeat, onRepeat: slide.setRepeat }).el);
+    card.append(createVideoPlayer(media, { start: slide.start, autoplay: true, repeat: !!slide.item?.repeat, onRepeat: slide.setRepeat }).el);
   }
   body.append(card);
 }
 
 // The Grid view: a card like the Media tab's and the song slides' cards. The picture is drawn on a screen of the output's
-// shape, so what Fit, Fill and Stretch do shows. The player is not here: the clip in the top bar plays and pauses it.
+// shape, so what Fit, Fill and Stretch do shows. A video or a sound has a small player: play and pause, position, volume.
 export function renderMediaGridCard(row, slide, index, ctx) {
   const media = slide.audio ?? slide.media;
   row.classList.add('slide-card', 'media-grid-card');
@@ -137,5 +124,12 @@ export function renderMediaGridCard(row, slide, index, ctx) {
   const name = el('div', 'media-card-name', media.name);
   name.title = `${media.name} · ${describeMedia(media)}`;
   label.append(top, name);
+  if (slide.audio || media.kind === 'video') {
+    const player = slide.audio
+      ? createAudioPlayer(slide.audio, { repeat: !!slide.item?.repeat, onRepeat: !slide.fileIndex ? slide.setRepeat : null, origin: slide.origin })
+      : createVideoPlayer(media, { start: slide.start, autoplay: true, repeat: !!slide.item?.repeat, onRepeat: slide.setRepeat });
+    player.el.classList.add('compact');
+    label.append(player.el);
+  }
   row.append(box, label);
 }

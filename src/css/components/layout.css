@@ -476,7 +476,7 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .row.offline { opacity: 0.55; }
 .row.droppable.drop-over, .row.drop-over { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--hover); }
 .drag-chip { position: fixed; left: 0; top: 0; z-index: 1000; max-width: 220px; padding: 3px 8px; border-radius: var(--radius); background: var(--accent); color: var(--accent-text); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); }
-.mb-picker { display: flex; height: 380px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; margin-top: 4px; }
+.mb-picker { display: flex; height: 380px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; margin: 4px 0 12px; } /* room below it for the fields that follow */
 .mb-picker .mb-folders { flex: none; width: 170px; border-right: 1px solid var(--border); }
 .mb-picker .pane-head { padding-left: 8px; }
 .mb-picker.short { height: 300px; }
@@ -500,3 +500,4 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .section-more { margin-top: 5px; }
 .section-panel .setting-row { grid-template-columns: 140px minmax(0, 1fr); }
 .section-panel .input[type="number"] { width: 90px; }
+.input-unit { display: flex; align-items: center; gap: 8px; }

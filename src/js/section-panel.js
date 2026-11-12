@@ -25,6 +25,13 @@ export function createSectionPanel({ onChange }) {
   };
 
   // A heading with its settings under it.
+  // A number field with its unit after it.
+  const withUnit = (field, unit) => {
+    const box = el('div', 'input-unit');
+    box.append(field, el('span', 'hint', unit));
+    return box;
+  };
+
   const group = (title, build) => {
     const wrap = el('div', 'section-group');
     const body = el('div', 'section-group-body');
@@ -50,7 +57,7 @@ export function createSectionPanel({ onChange }) {
           if (Number.isFinite(n) && n >= 1 && n <= 3600) save({ seconds: n });
           else seconds.value = String(section.seconds ?? 8);
         });
-        return row('Time per slide', seconds, 'How long a picture, a lyric slide, a live video or any other slide stays. Videos and audio play to their end.');
+        return row('Time per slide', withUnit(seconds, 'seconds'), 'How long a picture, a lyric slide, a live video or any other slide stays. Videos and audio play to their end.');
       };
       const endSelect = createSelect({ label: 'When it reaches the last one', onChange: (v) => save({ end: v }) });
       endSelect.setOptions(ENDS);
@@ -62,7 +69,7 @@ export function createSectionPanel({ onChange }) {
       body.append(row('Auto-play', sw, 'Puts a Play button on the section. It plays the items under it one after another.'), more);
     }));
 
-    root.append(group('Background change', (body) => {
+    root.append(group('Background change effect', (body) => {
       const fx = createSelect({ label: 'Background change', onChange: (v) => { speedRow.hidden = !v; save({ bgfx: v || null, ...(v ? {} : { bgfx_ms: null }) }); } });
       fx.setOptions([{ value: '', label: 'Same as the default' }, ...BG_CHANGES.map(([value, label]) => ({ value, label }))]);
       fx.setValue(section.bgfx ?? '');
@@ -79,9 +86,9 @@ export function createSectionPanel({ onChange }) {
         else if (Number.isFinite(n) && n >= 0 && n <= 5000) save({ bgfx_ms: n });
         else speed.value = section.bgfx_ms == null ? '' : String(section.bgfx_ms);
       });
-      const speedRow = row('Speed (ms)', speed, 'How long the change lasts, from 0 to 5000 milliseconds. Empty uses the default speed.');
+      const speedRow = row('Speed', withUnit(speed, 'milliseconds'), 'How long the change lasts, from 0 to 5000 milliseconds. Empty uses the default speed.');
       speedRow.hidden = !section.bgfx;
-      body.append(row('Effect', fx.el, 'How the background changes while an item of this section goes live. It replaces the setting in Settings > Output for this section.'), speedRow);
+      body.append(row('Effect', fx.el, 'How the background changes while an item of this section goes live. It replaces the setting in Settings > Output for this section. The background itself is chosen in the display settings on the right.'), speedRow);
     }));
   }
 

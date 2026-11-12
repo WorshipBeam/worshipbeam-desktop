@@ -256,3 +256,9 @@
   font-size: 12px; font-weight: 400; line-height: 1.4; text-transform: none;
   pointer-events: none; user-select: none; white-space: normal;
 }
+
+/* The small player on a card of the Grid view: play and pause, position and volume (no times, no repeat) */
+.audio-player.compact .audio-row { flex-wrap: wrap; gap: 4px 8px; }
+.audio-player.compact .audio-time, .audio-player.compact .audio-row > button[aria-label^="Repeat"], .audio-player.compact .audio-row > button[title^="Repeat"] { display: none; }
+.audio-player.compact .audio-seek { flex: 1 1 60px; min-width: 60px; }
+.audio-player.compact .audio-volume { flex: 1 1 50px; width: auto; max-width: 90px; }

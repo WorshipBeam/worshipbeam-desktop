@@ -30,6 +30,7 @@ const norm = (s) => s.normalize('NFC').toLowerCase();
 //   kinds     which kinds of file can be chosen here (the type tabs appear when there is more than one).
 //   manage    folders can be made, renamed, deleted and linked, and files dragged into them (the Media tab).
 //   prefs     the prefix of the saved choices (folder, type, view, size); screens keep their own.
+//   addFolders  the + button (a new folder, or a linked folder) without the rest of manage; manage includes it.
 //   multi     Shift and Ctrl/Cmd+click pick several files (the Media tab always can); chosen() lists them, in the order they were picked.
 //   onPicks(n) runs when the number of picked files changes.
 //   importTo  the folder that new files go into when "All media" is showing (the theme designer uses its own).
@@ -37,7 +38,7 @@ const norm = (s) => s.normalize('NFC').toLowerCase();
 //
 // Returns { foldersEl, libraryEl, list, grid, selected, picks, folder, render(keepId), setFolder(id), showItem(id),
 // importFiles(), focus(), destroy() }.
-export function createMediaBrowser({ store, kinds = ['image', 'video', 'audio'], manage = false, prefs = 'media', importTo = null, multi = false, onPicks = () => {}, onSelect = () => {}, onActivate = () => {} }) {
+export function createMediaBrowser({ store, kinds = ['image', 'video', 'audio'], manage = false, prefs = 'media', importTo = null, multi = false, addFolders = false, onPicks = () => {}, onSelect = () => {}, onActivate = () => {} }) {
   const key = (name) => `${prefs}${name}`;
   const types = [{ id: 'all', label: 'All' }, ...kinds.filter((k) => TYPE_LABELS[k]).map((k) => ({ id: k, label: TYPE_LABELS[k] }))];
   let type = types.some((t) => t.id === getPref(key('Tab'))) ? getPref(key('Tab')) : 'all';
@@ -108,7 +109,7 @@ export function createMediaBrowser({ store, kinds = ['image', 'video', 'audio'],
     b.addEventListener('click', onClick);
     return b;
   };
-  if (manage) {
+  if (manage || addFolders) {
     // One plus button with a menu: a folder made here, or a folder on the computer shown as it is.
     const add = iconButton('plus', 'Add a folder', () => {
       const r = add.getBoundingClientRect();
@@ -289,11 +290,13 @@ export function createMediaBrowser({ store, kinds = ['image', 'video', 'audio'],
     if (!items.length) {
       const q = search.trim();
       emptyAction.hidden = !(q && folder !== ALL_FOLDERS);
+      // What can be chosen here, in words: a dialog that only takes audio says "audio", not "pictures, videos or audio".
+      const what = kinds.length >= 3 ? 'pictures, videos or audio' : kinds.map((k) => KIND_WORDS[k]).join(' or ');
       emptyText.textContent = q ? `Nothing in ${folderName()} matches "${q}".`
         : f && !f.available ? 'This folder cannot be found. If it is on a drive, plug the drive in.'
-        : linked ? 'This folder has no pictures, videos or audio.'
-        : folder === ALL_FOLDERS || type !== 'all' ? `No ${type === 'all' ? 'media' : KIND_WORDS[type]} yet. Import files, or drop them here.`
-        : 'This folder is empty. Import files here, or drag files onto it from another folder.';
+        : linked ? `This folder has no ${what}.`
+        : folder === ALL_FOLDERS || type !== 'all' ? `No ${type === 'all' ? what : KIND_WORDS[type]} yet. Import files, or drop them here.`
+        : `This folder has no ${what}. Import files here${manage ? ', or drag files onto it from another folder' : ''}.`;
     }
     const widget = active();
     widget.setItems(items);
@@ -519,7 +522,8 @@ export function createMediaBrowser({ store, kinds = ['image', 'video', 'audio'],
     setFolder(ALL_FOLDERS);
     folderList.focus();
   }
-  if (manage) {
+  let offDelete = () => {};
+  if (manage || addFolders) { // the folders can be renamed, deleted and unlinked from the Media tab and from the dialogs
     attachContextMenu(folderList, {
       build(f) {
         if (f.kind === 'all' || f.kind === 'none') return null;
@@ -530,7 +534,7 @@ export function createMediaBrowser({ store, kinds = ['image', 'video', 'audio'],
         ];
       },
     });
-    on('item.delete', (e) => {
+    offDelete = on('item.delete', (e) => {
       if (e.key !== 'Delete' || document.activeElement !== folderList.el) return false;
       const f = folderList.selectedItem;
       if (f && f.kind !== 'all' && f.kind !== 'none') { deleteFolder(f); return true; }
@@ -590,6 +594,7 @@ export function createMediaBrowser({ store, kinds = ['image', 'video', 'audio'],
     },
     destroy() {
       offDrop();
+      offDelete();
       unsubscribe?.();
     },
   };

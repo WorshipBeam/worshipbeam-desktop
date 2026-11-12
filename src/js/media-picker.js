@@ -9,7 +9,7 @@ const WORDS = { visual: ['picture or video', 'Pictures and videos', 'a picture o
 // chosen. It is the same browser as the Media tab, without the folder management. `importTo` is the folder that files
 // imported from here go to (the theme designer's pictures go to the theme folder).
 export function createMediaPicker({ store, kinds, selectedId = null, importTo = null, multi = false, onPicks = () => {}, onActivate = () => {}, onSelect = () => {} }) {
-  const browser = createMediaBrowser({ store, kinds, manage: false, prefs: 'picker', importTo, multi, onPicks, onSelect, onActivate });
+  const browser = createMediaBrowser({ store, kinds, manage: false, addFolders: true, prefs: 'picker', importTo, multi, onPicks, onSelect, onActivate });
   const box = el('div', 'mb-picker drop-zone');
   box.append(browser.foldersEl, browser.libraryEl);
   return { browser, el: box, init: () => { if (Array.isArray(selectedId)) browser.setPicks(selectedId); else if (selectedId != null) browser.showItem(selectedId); } };
