@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Import Bibles from OSIS XML files, in addition to Zefania XML. Notes and headings are left out, and extra books such as Tobit are kept.
 - Folders in the Media tab. A folder on the left holds your pictures, videos and audio, with a search for folders and one for files, a List and Grid view, and a size slider for the thumbnails. Drag files onto a folder, or use Move to folder in the right-click menu. Select all (Cmd/Ctrl+A) picks everything showing.
 - Linked folders. Link a folder on your computer and its pictures, videos and audio show in the Media tab without being copied. The list follows the folder: it is looked at again when the app starts, when you open the Media tab, when you come back to the window and when you open the folder.
 - The pictures of a theme or design go to a "Theme assets" folder.

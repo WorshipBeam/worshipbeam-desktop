@@ -67,7 +67,7 @@ async function queueDownload(id, versions) {
 // Every language the app knows can be chosen for an imported Bible; the file's own language is picked when it can be recognized.
 const IMPORT_LANGUAGES = ALL_LANGUAGE_CODES.map((code) => ({ value: code, label: languageName(code) })).sort((a, b) => a.label.localeCompare(b.label));
 
-const isXml = (p) => /\.xml$/i.test(p);
+const isXml = (p) => /\.(xml|osis)$/i.test(p);
 
 // A popup with a progress bar while Bible files are read and added. It appears only if the work is not quick, and
 // keeps Escape and clicks from closing it. set(message, fraction): a fraction of 0 to 1, or null for a bar that just moves.
@@ -95,7 +95,7 @@ function openBibleProgress(title) {
 
 const STAGES = { reading: ['Reading the file', 0.05], saving: ['Saving verses', 0.1], finishing: ['Finishing', 0.97] };
 
-// Shows what is in the chosen Zefania XML files and lets the name, abbreviation and language be changed before they are added.
+// Shows what is in the chosen Zefania or OSIS XML files and lets the name, abbreviation and language be changed before they are added.
 // Returns true when at least one Bible was added.
 async function importFiles(paths, versions) {
   const reading = openBibleProgress('Reading Bibles');
@@ -146,7 +146,7 @@ async function importFiles(paths, versions) {
           cards.push({ preview: p, name, abbr, lang });
           body.append(card);
         }
-        if (!good.length) body.append(el('div', 'form-hint', 'None of these files can be added. Choose Zefania XML Bible files (.xml).'));
+        if (!good.length) body.append(el('div', 'form-hint', 'None of these files can be added. Choose Zefania or OSIS XML Bible files (.xml).'));
       },
       actions: [
         { label: 'Cancel', onClick: (close) => answer(null, close) },
@@ -210,7 +210,7 @@ function createBibleSettings(versions) {
   const importBtn = el('button', 'btn small', 'Import files…');
   const updateAll = el('button', 'btn small primary', 'Update all');
   importBtn.type = updateAll.type = 'button';
-  importBtn.title = 'Add Bibles from Zefania XML files (you can also drop them here)';
+  importBtn.title = 'Add Bibles from Zefania or OSIS XML files (you can also drop them here)';
 
   const stateOf = (item) => {
     if (downloads.busy === item.id) return downloads.progress || 'Starting';
@@ -249,7 +249,7 @@ function createBibleSettings(versions) {
   box.append(list.el);
   const actions = el('div', 'bible-actions');
   actions.append(importBtn, el('span', 'grow'), updateAll);
-  root.append(tabs.el, toolbar, box, actions, status, el('div', 'form-hint', 'Downloaded and imported Bibles work offline. To import your own, choose Import files or drop them here. Supported: Zefania XML (.xml).'));
+  root.append(tabs.el, toolbar, box, actions, status, el('div', 'form-hint', 'Downloaded and imported Bibles work offline. To import your own, choose Import files or drop them here. Supported: Zefania and OSIS XML (.xml).'));
 
   function allItems() {
     const remoteById = new Map((remote ?? []).map((r) => [r.id, r]));
@@ -348,7 +348,7 @@ function createBibleSettings(versions) {
     else if (e.key === 'Escape' && search.value) { e.preventDefault(); e.stopPropagation(); search.value = ''; query = ''; render(); }
   });
   importBtn.addEventListener('click', async () => {
-    const picked = await api.chooseFiles({ multiple: true, filters: [{ name: 'Zefania XML Bible', extensions: ['xml'] }] });
+    const picked = await api.chooseFiles({ multiple: true, filters: [{ name: 'Zefania or OSIS XML Bible', extensions: ['xml', 'osis'] }] });
     if (picked) startImport(Array.isArray(picked) ? picked : [picked]);
   });
   updateAll.addEventListener('click', () => {

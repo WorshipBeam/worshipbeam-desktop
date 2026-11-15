@@ -1,4 +1,4 @@
-//! Imports a Bible from a Zefania XML file (`<XMLBIBLE>`) or a plain `<bible><book><chapter><verse>` XML file into the same `<id>.sqlite` format the downloaded Bibles use.
+//! Imports a Bible from an OSIS XML file (`<osis>`), a Zefania XML file (`<XMLBIBLE>`) or a plain `<bible><book><chapter><verse>` XML file into the same `<id>.sqlite` format the downloaded Bibles use.
 //! Imported Bibles have ids that start with `my_`, so they never clash with the online ones.
 
 use crate::db::nfc;
@@ -375,8 +375,12 @@ fn parse(xml: &str) -> Result<Parsed, String> {
     if !seen_root {
         return Err("This is not a Bible XML file (there is no XMLBIBLE or bible tag).".into());
     }
+    finish(info, books, verses)
+}
+
+/// Drops unusable verses and books, and sets each book's chapter count to its last chapter that has verses.
+fn finish(info: Info, mut books: BTreeMap<usize, (String, i64)>, mut verses: Vec<(usize, i64, i64, String)>) -> Result<Parsed, String> {
     verses.retain(|v| v.2 > 0);
-    // The book list holds only books that have verses, with the chapters that have verses.
     let mut last_chapter: BTreeMap<usize, i64> = BTreeMap::new();
     for v in &verses {
         let c = last_chapter.entry(v.0).or_insert(0);
@@ -390,6 +394,254 @@ fn parse(xml: &str) -> Result<Parsed, String> {
         return Err("No verses were found in this file.".into());
     }
     Ok(Parsed { info, books, verses })
+}
+
+/// OSIS book ids in the same order as `BOOKS`.
+const OSIS_BOOKS: [&str; 66] = [
+    "Gen", "Exod", "Lev", "Num", "Deut", "Josh", "Judg", "Ruth", "1Sam", "2Sam", "1Kgs", "2Kgs", "1Chr", "2Chr", "Ezra", "Neh", "Esth", "Job", "Ps", "Prov", "Eccl", "Song",
+    "Isa", "Jer", "Lam", "Ezek", "Dan", "Hos", "Joel", "Amos", "Obad", "Jonah", "Mic", "Nah", "Hab", "Zeph", "Hag", "Zech", "Mal", "Matt", "Mark", "Luke", "John", "Acts", "Rom",
+    "1Cor", "2Cor", "Gal", "Eph", "Phil", "Col", "1Thess", "2Thess", "1Tim", "2Tim", "Titus", "Phlm", "Heb", "Jas", "1Pet", "2Pet", "1John", "2John", "3John", "Jude", "Rev",
+];
+
+/// OSIS ids of the other books Bibles carry, with the name `EXTRA_BOOKS` knows them by. They become books 67 and up in this order.
+const OSIS_EXTRA: [(&str, &str); 18] = [
+    ("Tob", "Tobit"), ("Jdt", "Judith"), ("AddEsth", "Esther Greek"), ("Wis", "Wisdom of Solomon"), ("Sir", "Sirach"), ("Bar", "Baruch"), ("EpJer", "Letter of Jeremiah"),
+    ("PrAzar", "Song of the Three Young Men"), ("Sus", "Susanna"), ("Bel", "Bel and the Dragon"), ("1Macc", "1 Maccabees"), ("2Macc", "2 Maccabees"), ("3Macc", "3 Maccabees"),
+    ("4Macc", "4 Maccabees"), ("PrMan", "Prayer of Manasseh"), ("1Esd", "1 Esdras"), ("2Esd", "2 Esdras"), ("AddPs", "Psalm 151"),
+];
+
+/// The book number (as in `BOOKS`, extras after) and the name to remember for an OSIS book id; 0 when there is no room for another book.
+/// Ids this app does not know are numbered after the known extras, in the order they appear.
+fn osis_book(id: &str, unknown: &mut Vec<String>) -> (usize, String) {
+    let id = id.trim();
+    if let Some(i) = OSIS_BOOKS.iter().position(|b| b.eq_ignore_ascii_case(id)) {
+        return (i + 1, String::new());
+    }
+    // Some files use the older ids WisSol and EsthGr.
+    let id = match id.to_ascii_lowercase().as_str() {
+        "wissol" => "Wis",
+        "esthgr" => "AddEsth",
+        _ => id,
+    };
+    if let Some(i) = OSIS_EXTRA.iter().position(|b| b.0.eq_ignore_ascii_case(id)) {
+        return (BOOKS.len() + 1 + i, OSIS_EXTRA[i].1.into());
+    }
+    if id.is_empty() {
+        return (0, String::new());
+    }
+    let at = unknown.iter().position(|u| u == id).unwrap_or_else(|| {
+        unknown.push(id.into());
+        unknown.len() - 1
+    });
+    let n = BOOKS.len() + OSIS_EXTRA.len() + 1 + at;
+    if n > MAX_BOOK { (0, String::new()) } else { (n, id.into()) }
+}
+
+/// Book id, chapter and verse of an OSIS reference ("Gen.1.1"). A work prefix ("KJV:"), a verse range or list (only the first verse is kept) and a part mark ("!b") are accepted.
+fn osis_ref(id: &str) -> Option<(&str, i64, i64)> {
+    let first = id.split_whitespace().next()?.split('-').next()?.split('!').next()?;
+    let mut parts = first.rsplit(':').next()?.split('.');
+    let (book, chapter, verse) = (parts.next()?, parts.next()?, parts.next()?);
+    Some((book, chapter.parse().ok().filter(|c| (1..=999).contains(c))?, verse.parse().ok().filter(|v| (1..=999).contains(v))?))
+}
+
+/// The end of the tag at the start of `rest` (a `>` that is not inside a quoted value): the tag's inside and what follows it.
+fn split_tag(rest: &str) -> Result<(&str, &str), String> {
+    let mut quote = None;
+    for (i, c) in rest.char_indices().skip(1) {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '>') => return Ok((&rest[1..i], &rest[i + 1..])),
+            _ => {}
+        }
+    }
+    Err("The file ends in the middle of a tag.".into())
+}
+
+/// True when the file's root element is `<osis>` (OSIS XML) rather than Zefania. The prolog, comments and a DOCTYPE before the root are skipped.
+fn is_osis(xml: &str) -> bool {
+    let mut rest = xml;
+    while let Some(lt) = rest.find('<') {
+        rest = &rest[lt..];
+        let skip_to = if rest.starts_with("<!--") {
+            rest.find("-->").map(|e| e + 3)
+        } else if rest.starts_with("<?") {
+            rest.find("?>").map(|e| e + 2)
+        } else if rest.starts_with("<!") {
+            // A DOCTYPE may hold an internal subset in [ ].
+            match (rest.find('['), rest.find('>')) {
+                (Some(o), Some(c)) if o < c => rest.find("]>").map(|e| e + 2),
+                (_, Some(c)) => Some(c + 1),
+                _ => None,
+            }
+        } else {
+            let name: String = rest[1..].chars().take_while(|c| !c.is_whitespace() && *c != '>' && *c != '/').collect();
+            return name.rsplit(':').next().is_some_and(|n| n.eq_ignore_ascii_case("osis"));
+        };
+        match skip_to {
+            Some(n) => rest = &rest[n..],
+            None => return false,
+        }
+    }
+    false
+}
+
+/// Reads the Bible out of OSIS XML. Verses are either `<verse osisID="Gen.1.1">text</verse>` or milestones
+/// (`<verse sID=".."/>text<verse eID=".."/>`). Notes and headings are dropped, keeping the words; Strong's and other markup are ignored.
+fn parse_osis(xml: &str) -> Result<Parsed, String> {
+    let mut info = Info::default();
+    let mut books: BTreeMap<usize, (String, i64)> = BTreeMap::new();
+    let mut unknown: Vec<String> = Vec::new();
+    let mut too_many_books = false;
+    let mut verses = Vec::new();
+    let (mut book, mut chapter, mut verse) = (0usize, 0i64, None::<i64>);
+    let mut text = String::new();
+    let mut skip = 0u32;
+    let mut titles: Vec<bool> = Vec::new();
+    let (mut in_header, mut seen_root) = (false, false);
+    let mut info_field: Option<String> = None;
+
+    let mut rest = xml;
+    while let Some(lt) = rest.find('<') {
+        if skip == 0 && (verse.is_some() || info_field.is_some()) {
+            text.push_str(&decode_entities(&rest[..lt]));
+        }
+        rest = &rest[lt..];
+        if let Some(body) = rest.strip_prefix("<!--") {
+            rest = body.find("-->").map_or("", |e| &body[e + 3..]);
+            continue;
+        }
+        if let Some(body) = rest.strip_prefix("<![CDATA[") {
+            let end = body.find("]]>").unwrap_or(body.len());
+            if skip == 0 && (verse.is_some() || info_field.is_some()) {
+                text.push_str(&body[..end]);
+            }
+            rest = body.get(end + 3..).unwrap_or("");
+            continue;
+        }
+        let (tag, after) = split_tag(rest)?;
+        rest = after;
+        if tag.starts_with('?') || tag.starts_with('!') {
+            continue;
+        }
+        let closing = tag.starts_with('/');
+        let self_closing = tag.ends_with('/');
+        let body = tag.trim_start_matches('/').trim_end_matches('/');
+        let full = body.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+        let name = full.rsplit(':').next().unwrap_or("");
+
+        if in_header || name == "header" {
+            match (name, closing) {
+                ("header", c) => in_header = !c && !self_closing,
+                ("title" | "identifier" | "language" | "publisher" | "rights", false) if !self_closing => {
+                    info_field = Some(name.to_string());
+                    text.clear();
+                }
+                (n, true) if info_field.as_deref() == Some(n) => {
+                    let value = clean(&text);
+                    let slot = match n {
+                        "title" => &mut info.title,
+                        "identifier" => &mut info.identifier,
+                        "language" => &mut info.language,
+                        "publisher" => &mut info.publisher,
+                        _ => &mut info.rights,
+                    };
+                    if slot.is_empty() {
+                        *slot = value;
+                    }
+                    info_field = None;
+                    text.clear();
+                }
+                _ => {}
+            }
+            continue;
+        }
+
+        match (name, closing) {
+            ("osis", false) => seen_root = true,
+            ("osistext", false) => {
+                seen_root = true;
+                info.biblename = attr(body, "osisidwork").unwrap_or_default();
+                info.language = attr(body, "xml:lang").unwrap_or_default();
+            }
+            ("div", false) if attr(body, "type").is_some_and(|t| t.eq_ignore_ascii_case("book")) => {
+                flush_verse(&mut verse, book, chapter, &mut text, &mut verses);
+                skip = 0;
+                titles.clear();
+                chapter = 0;
+                let (n, given) = osis_book(&attr(body, "osisid").unwrap_or_default(), &mut unknown);
+                book = n;
+                if n != 0 {
+                    books.entry(n).or_insert((given, 0));
+                } else {
+                    too_many_books = true;
+                }
+            }
+            ("chapter", c) => {
+                flush_verse(&mut verse, book, chapter, &mut text, &mut verses);
+                skip = 0;
+                titles.clear();
+                if !c && attr(body, "eid").is_none() {
+                    chapter = attr(body, "osisid").and_then(|id| id.split('.').nth(1).and_then(|n| n.parse().ok())).filter(|n| (1..=999).contains(n)).unwrap_or(0);
+                }
+            }
+            ("verse", true) | ("verse", false) if closing || attr(body, "eid").is_some() => {
+                flush_verse(&mut verse, book, chapter, &mut text, &mut verses);
+                skip = 0;
+                titles.clear();
+            }
+            ("verse", false) => {
+                flush_verse(&mut verse, book, chapter, &mut text, &mut verses);
+                skip = 0;
+                titles.clear();
+                // A verse without a usable reference gets 0: it is dropped later, but its text is not added to the verse before it.
+                verse = Some(0);
+                let id = attr(body, "osisid").or_else(|| attr(body, "sid"));
+                if let Some((b, c, v)) = id.as_deref().and_then(osis_ref) {
+                    let (n, given) = osis_book(b, &mut unknown);
+                    if n != 0 {
+                        books.entry(n).or_insert((given, 0));
+                        (book, chapter, verse) = (n, c, Some(v));
+                    } else {
+                        too_many_books = true;
+                    }
+                } else if let Some(v) = attr(body, "n").and_then(|n| n.trim().parse::<i64>().ok()).filter(|v| (1..=999).contains(v)) {
+                    verse = Some(v);
+                }
+            }
+            ("note", false) if !self_closing => skip += 1,
+            ("note", true) => skip = skip.saturating_sub(1),
+            ("title", false) if !self_closing => {
+                // A heading is not scripture, unless the file marks it as part of the text (a psalm's title line).
+                let drop = !attr(body, "canonical").is_some_and(|c| c.eq_ignore_ascii_case("true"));
+                titles.push(drop);
+                skip += u32::from(drop);
+            }
+            ("title", true) => skip = skip.saturating_sub(u32::from(titles.pop().unwrap_or(false))),
+            ("lb" | "l" | "lg" | "p" | "br", _) if verse.is_some() => text.push(' '),
+            _ => {}
+        }
+    }
+    flush_verse(&mut verse, book, chapter, &mut text, &mut verses);
+    if !seen_root {
+        return Err("This is not an OSIS Bible file (there is no osis tag).".into());
+    }
+    if too_many_books {
+        return Err("This file has more books than a Bible; it cannot be added.".into());
+    }
+    // The parts of one verse (Gen.1.5!a, Gen.1.5!b) or a verse split in two places are joined into one verse.
+    let mut joined: Vec<(usize, i64, i64, String)> = Vec::with_capacity(verses.len());
+    for v in verses {
+        match joined.last_mut() {
+            Some(last) if (last.0, last.1, last.2) == (v.0, v.1, v.2) => {
+                last.3.push(' ');
+                last.3.push_str(&v.3);
+            }
+            _ => joined.push(v),
+        }
+    }
+    finish(info, books, joined)
 }
 
 /// The language code found from the file's language field (a code or a name), then from names in the Bible name, title or
@@ -471,15 +723,16 @@ struct Loaded {
 }
 
 fn load(source: &std::path::Path) -> Result<Loaded, String> {
-    if source.extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref() != Some("xml") || !source.is_absolute() {
-        return Err("Choose a Zefania XML Bible file (.xml).".into());
+    if !matches!(source.extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref(), Some("xml" | "osis")) || !source.is_absolute() {
+        return Err("Choose a Zefania or OSIS XML Bible file (.xml).".into());
     }
     if std::fs::metadata(source).map_err(|_| "Could not read that file.".to_string())?.len() > MAX_FILE_BYTES {
         return Err("That file is larger than a Bible should be.".into());
     }
     let bytes = std::fs::read(source).map_err(|_| "Could not read that file.".to_string())?;
     let xml = std::str::from_utf8(&bytes).map_err(|_| "The file is not UTF-8 text, so it cannot be read.".to_string())?;
-    let parsed = parse(xml.trim_start_matches('\u{feff}'))?;
+    let xml = xml.trim_start_matches('\u{feff}');
+    let parsed = if is_osis(xml) { parse_osis(xml)? } else { parse(xml)? };
     let stem = source.file_stem().and_then(|n| n.to_str()).unwrap_or("").to_string();
     let info = &parsed.info;
     let title = [&info.title, &info.biblename, &stem].into_iter().find(|t| !t.is_empty()).cloned().unwrap_or_else(|| "Imported Bible".into());
@@ -541,7 +794,7 @@ struct ImportProgress {
     total: u64,
 }
 
-/// Adds the Bible in a Zefania XML file to the app, with the name, abbreviation and language the user confirmed.
+/// Adds the Bible in a Zefania or OSIS XML file to the app, with the name, abbreviation and language the user confirmed.
 #[tauri::command]
 pub async fn import_bible(app: tauri::AppHandle, path: String, choices: Option<Choices>) -> Result<(), String> {
     use tauri::Manager;
@@ -612,6 +865,66 @@ mod tests {
         assert_eq!(p.books[&1].1, 2);
         let texts: Vec<_> = p.verses.iter().map(|v| (v.1, v.2, v.3.as_str())).collect();
         assert_eq!(texts, vec![(1, 1, "ആദിയില്‍ ദൈവം & ഭൂമിയും സൃഷ്ടിച്ചു."), (1, 3, "മൂന്ന് വരി"), (2, 1, "രണ്ടു")]);
+    }
+
+    const OSIS: &str = "<?xml version=\"1.0\"?><osis xmlns=\"http://www.bibletechnologies.net/2003/OSIS/namespace\"><osisText osisIDWork=\"KJV\" xml:lang=\"en\">\
+        <header><work osisWork=\"KJV\"><title>King James</title><identifier type=\"OSIS\">Bible.KJV</identifier><rights>Public domain</rights></work></header>\
+        <div type=\"book\" osisID=\"Gen\"><chapter osisID=\"Gen.1\"><title>Heading</title>\
+        <verse osisID=\"Gen.1.1\">In the <w lemma=\"x\">beginning</w> God<note>skip me</note> created.</verse>\
+        <verse osisID=\"Gen.1.2 Gen.1.3\"><l>line one</l><l>line two</l></verse></chapter>\
+        <chapter sID=\"Gen.2\" osisID=\"Gen.2\"/><verse sID=\"Gen.2.1\" osisID=\"Gen.2.1\"/>\u{0d25}\u{0d4d}<p>x</p> milestone<verse eID=\"Gen.2.1\"/><chapter eID=\"Gen.2\"/></div>\
+        <div type=\"book\" osisID=\"Tob\"><chapter osisID=\"Tob.1\"><verse osisID=\"Tob.1.1\">tobit one</verse></chapter></div>\
+        <div type=\"book\" osisID=\"Ps\"><chapter osisID=\"Ps.3\"><verse osisID=\"Ps.3.1\"><title type=\"psalm\" canonical=\"true\">A psalm.</title> Lord!</verse></chapter></div></osisText></osis>";
+
+    #[test]
+    fn osis_container_and_milestone_verses_are_read() {
+        assert!(is_osis(OSIS));
+        assert!(!is_osis(SAMPLE));
+        let p = parse_osis(OSIS).unwrap();
+        assert_eq!((p.info.title.as_str(), p.info.identifier.as_str(), p.info.biblename.as_str(), p.info.language.as_str()), ("King James", "Bible.KJV", "KJV", "en"));
+        let v: Vec<_> = p.verses.iter().map(|v| (v.0, v.1, v.2, v.3.as_str())).collect();
+        assert_eq!(v[0], (1, 1, 1, "In the beginning God created."));
+        assert_eq!(v[1], (1, 1, 2, "line one line two"));
+        assert_eq!(v[2], (1, 2, 1, "\u{0d25}\u{0d4d} x milestone"));
+        assert_eq!(v[3], (67, 1, 1, "tobit one"));
+        assert_eq!(v[4], (19, 3, 1, "A psalm. Lord!"));
+        assert_eq!(book_names(&p.books)[&67].0, "TOB");
+        assert_eq!(p.books[&1].1, 2);
+    }
+
+    #[test]
+    fn osis_review_fixes() {
+        // Wis / AddEsth ids, and the older WisSol
+        let mut u = Vec::new();
+        assert_eq!(osis_book("Wis", &mut u).1, "Wisdom of Solomon");
+        assert_eq!(osis_book("WisSol", &mut u).0, osis_book("Wis", &mut u).0);
+        assert_eq!(osis_book("AddEsth", &mut u).1, "Esther Greek");
+        // a self-closing header does not swallow the file
+        let p = parse_osis("<osis><osisText><header/><div type=\"book\" osisID=\"Gen\"><chapter osisID=\"Gen.1\"><verse osisID=\"Gen.1.1\">a</verse></chapter></div></osisText></osis>").unwrap();
+        assert_eq!(p.verses.len(), 1);
+        // detection skips a long comment and a DOCTYPE
+        let long = format!("<?xml version=\"1.0\"?><!-- {} <osis> --><!DOCTYPE x [ <!ENTITY a \"b\"> ]><osis/>", "x".repeat(9000));
+        assert!(is_osis(&long));
+        assert!(!is_osis("<!-- <osis> --><XMLBIBLE/>"));
+        // parts of one verse are joined; an open note does not hide the next chapter
+        let p = parse_osis("<osis><div type=\"book\" osisID=\"Gen\"><chapter osisID=\"Gen.1\"><verse osisID=\"Gen.1.5!a\">one <note>open</verse><verse osisID=\"Gen.1.5!b\">two</verse></chapter><chapter osisID=\"Gen.2\"><verse osisID=\"Gen.2.1\">three</verse></chapter></div></osis>").unwrap();
+        let v: Vec<_> = p.verses.iter().map(|v| (v.1, v.2, v.3.as_str())).collect();
+        assert_eq!(v, vec![(1, 5, "one two"), (2, 1, "three")]);
+        // too many unknown books is an error, not a partial import
+        let mut xml = String::from("<osis>");
+        for i in 0..40 {
+            xml.push_str(&format!("<div type=\"book\" osisID=\"Zz{i}\"><chapter osisID=\"Zz{i}.1\"><verse osisID=\"Zz{i}.1.1\">t</verse></chapter></div>"));
+        }
+        assert!(parse_osis(&(xml + "</osis>")).is_err());
+    }
+
+    #[test]
+    fn osis_references_are_split() {
+        assert_eq!(osis_ref("Gen.1.1"), Some(("Gen", 1, 1)));
+        assert_eq!(osis_ref("KJV:Gen.1.2-Gen.1.4"), Some(("Gen", 1, 2)));
+        assert_eq!(osis_ref("Gen.1.5!b"), Some(("Gen", 1, 5)));
+        assert_eq!(osis_ref("Gen.1"), None);
+        assert!(parse_osis("<html></html>").is_err());
     }
 
     #[test]
