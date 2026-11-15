@@ -323,6 +323,10 @@ mod tests {
         assert_eq!(parse("യോഹന്നാൻ 3:16"), r("JHN", 3, Some(16), None));
         assert_eq!(parse("1 യോഹന്നാൻ 4:8"), r("1JN", 4, Some(8), None));
         assert_eq!(parse("genesis"), r("GEN", 1, None, None));
+        assert_eq!(parse("ja 1:3"), r("JAS", 1, Some(3), None)); // a book name may be just its first letters
+        assert_eq!(parse("ja 1 3"), r("JAS", 1, Some(3), None)); // a space can stand in for the colon
+        assert_eq!(parse("1 co 2 3-5"), r("1CO", 2, Some(3), Some(5)));
+        assert_eq!(parse("ja 13"), None); // James has 5 chapters
         assert_eq!(parse("john 99"), None);
         assert_eq!(parse("nonsense 1"), None);
         assert_eq!(parse("12"), None);
