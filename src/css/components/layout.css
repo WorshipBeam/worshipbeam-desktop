@@ -98,7 +98,9 @@
 }
 /* A full-size stage (see monitor.js) scaled down to fit, so it matches the output exactly. */
 .live-monitor .stage, .theme-monitor .stage, .card-preview .stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-.pane-live { overflow: auto; }
+.pane-live { overflow: hidden; }
+/* The live monitor and status stay put; only the sections below them scroll. */
+.live-scroll { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--border); }
 .live-status { display: flex; align-items: center; gap: 6px; padding: 0 10px 4px; min-width: 0; color: var(--text); }
 .live-status[hidden] { display: none; }
 .pane-foot { display: flex; align-items: center; gap: 8px; flex: none; padding: 6px 10px; border-top: 1px solid var(--border); background: var(--panel-alt); }
