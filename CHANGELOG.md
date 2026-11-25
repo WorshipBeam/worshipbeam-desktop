@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - Picture, video and audio lists in the Media tab showed their rows squeezed.
+- The Live preview stays in place while the sections of the right pane scroll.
 
 ## [1.0.0] - 2026-11-09
 
