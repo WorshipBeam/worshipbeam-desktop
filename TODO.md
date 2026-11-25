@@ -9,10 +9,10 @@
 - [x] Crash and error log (file in the app data folder, shown in Settings)
 
 ## Presenting
-- [ ] Slide builder (own slides on the canvas editor: announcements, welcome, sermon title). Designs can now hold several slides
+- [x] Slide builder (own slides on the canvas editor: announcements, welcome, sermon title). Designs can hold several slides
 - [ ] Sermon notes and a scripture queue (several passages, next and previous verse)
 - [x] Lyrics display options (lines per slide, long stanzas split automatically, first line only for the next slide on stage screens)
-- [ ] Countdown to the service start, with a looping media playlist
+- [x] Countdown to the service start, with a looping media playlist (service timer, and sections that auto-play and repeat)
 - [ ] Quick message overlay (a short notice flashed over the output)
 - [ ] Stage notes (a private line for the worship leader)
 
@@ -20,9 +20,10 @@
 - [x] Transposing chords (per song, remembered)
 - [ ] Capo setting
 - [ ] Import and export songs (OpenSong, ProPresenter, plain text)
-- [ ] Online song catalog (search online, add to the local library)
+- [x] Online song catalog (search online, add to the local library)
 - [x] Bible search by words (not only by reference)
 - [ ] Bookmarks and favourites
+- [ ] Song tags (free-form, many per song; tags field in the song editor, tag filter next to the language filter, included in import and export). Later: right-click and bulk tagging, rename and delete tags
 
 ## Run sheets and workflow
 - [x] Duplicate an event
@@ -33,8 +34,7 @@
 
 ## Output, streaming and control
 - [ ] NDI output
-- [ ] Remote control from a phone (optional, off by default)
-- [ ] Lower-third helper for streaming (reference only)
+- [x] Remote control from a phone (optional, off by default)
 - [ ] MIDI or keyboard pedal support
 - [ ] Per-screen transitions
 
