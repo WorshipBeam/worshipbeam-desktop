@@ -66,7 +66,7 @@ body { user-select: none; -webkit-user-select: none; touch-action: manipulation;
 }
 
 .bar { display: flex; align-items: center; gap: 4px; min-height: 56px; padding: 6px var(--r-pad); border-bottom: 1px solid var(--border); background: var(--panel); }
-.bar-text { flex: 1; min-width: 0; }
+.bar-titles { flex: 1; min-width: 0; }
 .title { font-size: var(--r-title); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .subtitle { color: var(--text-dim); font-size: var(--r-small); }
 .back {
@@ -255,3 +255,46 @@ body { user-select: none; -webkit-user-select: none; touch-action: manipulation;
 :root[data-theme="dark"] { --chord-blue: #6aa7ff; --chord-green: #5fc88a; --chord-red: #ff7b72; }
 .ct { white-space: pre; }
 .ct:empty::before { content: "\200b"; }
+
+/* A section of the run sheet: a heading over its items. */
+.section-head { --section: var(--text-dim); padding: 12px var(--r-pad) 4px; border-bottom: 2px solid var(--section); color: var(--text); font-size: var(--r-small); font-weight: 700; overflow-wrap: anywhere; }
+.section-head[data-color="blue"] { --section: var(--tag-verse); }
+.section-head[data-color="orange"] { --section: var(--tag-chorus); }
+.section-head[data-color="purple"] { --section: var(--tag-prechorus); }
+.section-head[data-color="green"] { --section: var(--tag-bridge); }
+.section-head[data-color="pink"] { --section: var(--tag-tag); }
+.section-head[data-color="teal"] { --section: var(--tag-ends); }
+.section-head[data-color="gray"] { --section: var(--tag-custom); }
+
+/* The audience preview takes the place of the lists; Previous, Black and Next stay. */
+.pill[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.pill[aria-pressed="true"]:hover { filter: brightness(1.1); }
+.pill[aria-pressed="true"]:active { filter: brightness(0.9); }
+.app.previewing > .tabs, .app.previewing > .seg, .app.previewing > .chordbar, .app.previewing > .search-row, .app.previewing > .list { display: none; }
+.preview { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px 0; }
+.preview[hidden] { display: none; }
+.screen-wrap { --aspect: 1.7778; flex: 1; min-height: 0; display: grid; place-items: center; margin: 0 8px; container-type: size; }
+.screen { position: relative; width: min(100cqw, 100cqh * var(--aspect)); overflow: hidden; background: #000; color: #fff; touch-action: none; }
+.screen .stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+.ink-note { min-height: 18px; padding: 0 var(--r-pad); color: var(--text-dim); font-size: var(--r-small); text-align: center; }
+.preview .ink-mode { grid-template-columns: 1fr 1fr; margin-top: 0; }
+.ink-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 var(--r-pad); }
+.ink-colors { flex: 1; display: flex; gap: 8px; }
+.ink-colors button { appearance: none; -webkit-appearance: none; width: 36px; height: 36px; padding: 0; border: 3px solid var(--panel); border-radius: 50%; box-shadow: 0 0 0 1px var(--border); }
+.ink-colors button:hover { filter: brightness(1.12); }
+.ink-colors button:active { transform: scale(0.9); }
+.ink-colors button[aria-checked="true"] { box-shadow: 0 0 0 3px var(--accent); }
+.ink-colors button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
+.ink-colors button[data-color="red"] { background: #ff3b30; }
+.ink-colors button[data-color="yellow"] { background: #ffd60a; }
+.ink-colors button[data-color="green"] { background: #34c759; }
+.ink-colors button[data-color="blue"] { background: #0a84ff; }
+.ink-colors button[data-color="white"] { background: #ffffff; }
+/* A phone on its side: less room above and below, so the picture gets what there is. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .app.previewing .dock { padding-top: 4px; }
+  .preview { display: grid; grid-template-columns: minmax(0, 1fr) 220px; grid-template-rows: auto auto auto 1fr; padding: 4px 0; }
+  .preview[hidden] { display: none; }
+  .preview .screen-wrap { grid-row: 1 / -1; }
+  .preview > :not(.screen-wrap) { grid-column: 2; }
+}

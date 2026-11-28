@@ -55,3 +55,8 @@
 .stage .chord { color: var(--chord-color, #ffd23f); font-size: var(--chord-size, 0.7em); font-weight: var(--chord-weight, 700); }
 .stage .chord-line { justify-content: center; }
 .stage .chords-only { color: var(--chord-color, #ffd23f); font-weight: var(--chord-weight, 700); white-space: pre; }
+
+/* The remote's laser pointer and drawing, over the slide (see ink.js). */
+.ink { position: absolute; inset: 0; z-index: 10; width: 100%; height: 100%; pointer-events: none; }
+.ink-stroke { fill: none; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+.ink-laser { fill: #ff2d20; stroke: rgba(255, 80, 60, 0.45); stroke-width: 12; }

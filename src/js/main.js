@@ -10,6 +10,7 @@ import { createBibleView } from './bible.js';
 import { createSelect } from './components/select.js';
 import { buildColumn, modeFor, hiddenMarks } from './columns.js';
 import { createMonitor } from './monitor.js';
+import { createInkMemory } from './ink.js';
 import { openSongEditor } from './song-editor.js';
 import { openOnlineSongs, closeOnlineSongs } from './online-songs.js';
 import { openSongImport } from './song-import.js';
@@ -272,7 +273,20 @@ function outputStateFor(config) {
   return state;
 }
 
-const screens = createScreens({ store, outputStateFor });
+// ---------- Drawings from the remote ----------
+// Lines belong to the slide they were drawn on: they leave the screens with it and come back with it.
+const drawings = createInkMemory();
+// The slide whose lines are on the screens; null when none can be (the screen is black, or the words are hidden).
+// Its text is part of the key, so an edited or replaced slide starts clean.
+const inkKey = (s) => (s.black || s.blank ? null : `${slideOf(s.live)}|${(s.live?.columns ?? []).map((c) => c.text).join('\n')}`);
+// The short form of a key (FNV-1a). A phone sends it back with what it draws, so lines never land on another slide.
+const inkId = (key) => { let h = 0x811c9dc5; for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 0x01000193); return h >>> 0; };
+let inkShown = inkKey(store.get());
+const currentInk = () => (inkShown === null
+  ? { op: 'show', key: null, strokes: [] }
+  : { op: 'show', key: inkId(inkShown), strokes: drawings.strokes(inkShown), full: drawings.full(inkShown) });
+
+const screens = createScreens({ store, outputStateFor, drawing: currentInk });
 
 // Under each Live preview: which presenting screens follow what goes live. A screen switched off keeps what it
 // shows (the stage screen can stay on the song while the audience screen shows a QR code).
@@ -458,6 +472,7 @@ window.addEventListener('live-preview-changed', () => {
   for (const m of monitors) m.destroy();
   monitors = makeMonitors();
   renderLiveMonitor(store.get());
+  syncMonitorInk();
 });
 setVideoCommander((cmd) => { screens.sendVideo(cmd); for (const m of monitors) m.control(cmd); });
 
@@ -491,6 +506,41 @@ function renderLiveMonitor(s) {
   }
 }
 
+// A laser pointer or a drawing made on the remote, over what the audience sees: it goes to the screens and the Live
+// previews.
+function showInk(op) {
+  screens.ink(op);
+  // A Live preview that mirrors a screen which gets no ink (not following, or not showing the slide) is left alone.
+  const { previewScreen } = store.get();
+  if (previewScreen && !screens.takesInk(previewScreen)) return;
+  for (const m of monitors) m.ink(op);
+}
+// Puts on the Live previews the lines of what they show.
+function syncMonitorInk() {
+  const { previewScreen } = store.get();
+  const ink = previewScreen ? screens.previewInk(previewScreen) : currentInk();
+  for (const m of monitors) m.ink(ink);
+}
+function annotate(op) {
+  if (op.op === 'laser_off') return showInk(op);
+  // Drawn on a slide that has left, or while nothing can be drawn on.
+  if (inkShown === null || op.slide_key !== inkId(inkShown)) return undefined;
+  const taken = drawings.record(inkShown, op);
+  if (taken) showInk(taken);
+  return undefined;
+}
+store.subscribe((s, changed) => {
+  const key = inkKey(s);
+  if (key !== inkShown) {
+    inkShown = key;
+    screens.ink(currentInk());
+    syncMonitorInk();
+  } else if (changed.includes('previewScreen')) {
+    syncMonitorInk();
+  }
+});
+// A screen started or stopped following, or its settings changed.
+for (const type of ['screen-targets', 'screen-config']) window.addEventListener(type, syncMonitorInk);
 function toggleBlack() { store.set({ black: !store.get().black }); }
 function toggleBlank() { store.set({ blank: !store.get().blank }); }
 function clearOutput() { store.set({ live: null, cleared: true }); }
@@ -1057,6 +1107,8 @@ eventsView = createEventsView({ store, setLive, versions, defaultTranslations: b
 document.querySelector('.event-settings-slot')?.append(createEventSettings(eventsView.eventDisplay)); // the open event's display settings, under the timer
 const remoteControl = initRemote({
   store,
+  annotate,
+  audience: () => screens.audience(),
   eventsView,
   bible,
   bibleVersions: {

@@ -2,7 +2,7 @@
 //! for a phone or an OBS dock. The page shows the live event and sends commands back; the control window does the
 //! work. Nothing is served until the user switches it on, and every request needs the PIN's session token.
 
-use crate::browser_output::{host_ok, lan_ip, percent_decode, reply};
+use crate::browser_output::{host_ok, lan_ip, percent_decode, reply, serve_file};
 use crate::err;
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -17,6 +17,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 const MAX_CONNECTIONS: usize = 32;
 const MAX_TOKENS: usize = 40;
 const MAX_BODY: usize = 2048;
+/// Most points one drawing message carries (it has to fit in `MAX_BODY`).
+const INK_POINTS: usize = 80;
 const MAX_WRONG_PINS: u32 = 5;
 const LOCK_FOR: Duration = Duration::from_secs(30);
 const PAGE_FOLDERS: [&str; 3] = ["css/", "js/", "fonts/"];
@@ -29,6 +31,8 @@ struct Inner {
     lan: bool,
     pin: String,
     latest: Option<String>,
+    /// The audience preview, sent apart from the rest and kept for pages that connect later.
+    audience: Option<String>,
     clients: Vec<Sender<String>>,
     /// Sessions that gave the right PIN.
     tokens: Vec<String>,
@@ -51,6 +55,7 @@ impl Remote {
             g.clients.clear(); // the event threads see the closed channel and end
             g.tokens.clear();
             g.latest = None;
+            g.audience = None;
             g.pin.clear();
             g.port.take()
         };
@@ -136,6 +141,27 @@ struct Command {
     mode: Option<String>,
     /// For `key`: how many semitones from the song's own key, -5 to 6.
     semitones: Option<i64>,
+    /// For `ink`: what to do (`laser`, `laser_off`, `draw`, `undo`, `clear`).
+    op: Option<String>,
+    /// Which line is being drawn, its color, and the points as fractions of the screen's width and height.
+    stroke: Option<i64>,
+    color: Option<String>,
+    points: Option<Vec<(f64, f64)>>,
+    /// The slide the phone was showing when this was made; the app ignores it once that slide has left.
+    slide_key: Option<i64>,
+}
+
+fn valid_ink(c: &Command) -> bool {
+    let points = |max: usize| c.points.as_ref().is_some_and(|p| (1..=max).contains(&p.len()) && p.iter().all(|(x, y)| (0.0..=1.0).contains(x) && (0.0..=1.0).contains(y)));
+    let on_a_slide = c.slide_key.is_some_and(|n| n >= 0);
+    match c.op.as_deref() {
+        Some("laser_off") => true,
+        _ if !on_a_slide => false,
+        Some("undo" | "clear") => true,
+        Some("laser") => points(1),
+        Some("draw") => points(INK_POINTS) && c.stroke.is_some_and(|n| n >= 0) && matches!(c.color.as_deref(), Some("red" | "yellow" | "green" | "blue" | "white")),
+        _ => false,
+    }
 }
 
 /// Only the commands the control window understands, with plain values.
@@ -155,6 +181,7 @@ fn valid(c: &Command) -> bool {
         // A song's key: `scope` says which song (the one open in the Songs tab, or the one in the run sheet).
         // `id` is the song the phone is showing, so a tap that arrives after another song was opened changes nothing.
         "key" => matches!(c.scope.as_deref(), Some("songs" | "events")) && ok(c.id, i64::MAX) && c.semitones.is_some_and(|n| (-5..=6).contains(&n)),
+        "ink" => valid_ink(c),
         "chapter_open" => book && pos(c.chapter),
         "verse_live" => book && pos(c.chapter) && pos(c.verse),
         _ => false,
@@ -192,6 +219,7 @@ struct Request {
     host: String,
     origin: Option<String>,
     token: Option<String>,
+    range: Option<String>,
     body: Vec<u8>,
 }
 
@@ -204,6 +232,7 @@ fn read_request(stream: &TcpStream) -> Option<Request> {
     let target = parts.next()?.to_string();
     let (path, query) = target.split_once('?').unwrap_or((&target, ""));
     let (mut host, mut origin, mut token, mut length) = (String::new(), None, None, 0usize);
+    let mut range = None;
     loop {
         let mut h = String::new();
         if reader.read_line(&mut h).ok()? == 0 || h.trim().is_empty() {
@@ -215,6 +244,7 @@ fn read_request(stream: &TcpStream) -> Option<Request> {
                 "host" => host = value.to_ascii_lowercase(),
                 "origin" => origin = Some(value.to_ascii_lowercase()),
                 "x-token" => token = Some(value.to_string()),
+                "range" => range = Some(value.to_string()),
                 "content-length" => length = value.parse().ok()?,
                 _ => {}
             }
@@ -225,7 +255,7 @@ fn read_request(stream: &TcpStream) -> Option<Request> {
     }
     let mut body = vec![0u8; length];
     reader.read_exact(&mut body).ok()?;
-    Some(Request { method, path: path.to_string(), query: query.to_string(), host, origin, token, body })
+    Some(Request { method, path: path.to_string(), query: query.to_string(), host, origin, token, range, body })
 }
 
 fn json(out: &mut TcpStream, status: &str, body: &str) -> std::io::Result<()> {
@@ -240,8 +270,8 @@ fn serve_events(out: &mut TcpStream, shared: &Remote) -> std::io::Result<()> {
     let (tx, rx) = channel::<String>();
     {
         let mut g = shared.lock();
-        if let Some(latest) = &g.latest {
-            let _ = tx.send(latest.clone());
+        for kept in [&g.latest, &g.audience].into_iter().flatten() {
+            let _ = tx.send(kept.clone());
         }
         g.clients.push(tx);
     }
@@ -276,6 +306,15 @@ fn handle(mut stream: TcpStream, app: &AppHandle, shared: &Remote, port: u16, la
             stream.set_read_timeout(None)?;
             stream.set_write_timeout(Some(Duration::from_secs(15)))?; // a phone that went to sleep must not hold a connection slot for ever
             serve_events(&mut stream, shared)
+        }
+        // The pictures of the audience preview, from the media folder. An <img> cannot send a header, so the token is in the address.
+        ("GET", "/file") => {
+            let token = req.query.split('&').find_map(|kv| kv.strip_prefix("t="));
+            if !authorized(shared, token) {
+                return reply(&mut stream, "403 Forbidden", "text/plain", "", b"Forbidden");
+            }
+            stream.set_write_timeout(Some(Duration::from_secs(15)))?;
+            serve_file(&mut stream, &app.state::<crate::Dbs>().media_dir, &req.query, req.range.as_deref())
         }
         ("GET", "/api/songs") => {
             if !authorized(shared, req.token.as_deref()) {
@@ -405,9 +444,9 @@ pub async fn remote_stop(state: State<'_, Remote>) -> Result<(), String> {
 }
 
 /// What the remote pages show (the event, its items and slides, what is live), as JSON text. Sent to every connected
-/// page and kept for pages that connect later.
+/// page and kept for pages that connect later. With `audience`, it is the audience preview, which is kept separately.
 #[tauri::command]
-pub async fn remote_publish(state: State<'_, Remote>, json: String) -> Result<(), String> {
+pub async fn remote_publish(state: State<'_, Remote>, json: String, audience: Option<bool>) -> Result<(), String> {
     if json.len() > 512 * 1024 {
         return Err("The remote's state is too large.".into());
     }
@@ -416,7 +455,11 @@ pub async fn remote_publish(state: State<'_, Remote>, json: String) -> Result<()
         return Ok(());
     }
     g.clients.retain(|c| c.send(json.clone()).is_ok());
-    g.latest = Some(json);
+    if audience == Some(true) {
+        g.audience = Some(json);
+    } else {
+        g.latest = Some(json);
+    }
     Ok(())
 }
 
@@ -489,6 +532,22 @@ mod tests {
         assert!(!valid(&Command { chapter: Some(0), ..verse.clone() }) && !valid(&Command { verse: Some(0), ..verse.clone() }));
         assert!(valid(&verse) && !valid(&Command { book: Some("G E".into()), ..verse.clone() }) && !valid(&Command { verse: None, ..verse.clone() }));
         assert!(!valid(&Command { book: Some("../..".into()), ..verse }));
+    }
+
+    #[test]
+    fn pointer_and_drawing_commands_stay_on_the_screen_and_small() {
+        let ink = |json: &str| serde_json::from_str::<Command>(json).is_ok_and(|c| valid(&c));
+        assert!(ink(r#"{"action":"ink","slide_key":5,"op":"laser","points":[[0.5,1]]}"#));
+        assert!(ink(r#"{"action":"ink","slide_key":5,"op":"draw","stroke":7,"color":"red","points":[[0,0],[0.25,0.75]]}"#));
+        assert!(ink(r#"{"action":"ink","slide_key":5,"op":"clear"}"#) && ink(r#"{"action":"ink","slide_key":5,"op":"undo"}"#) && ink(r#"{"action":"ink","slide_key":5,"op":"laser_off"}"#));
+        assert!(!ink(r#"{"action":"ink"}"#) && !ink(r#"{"action":"ink","slide_key":5,"op":"erase"}"#));
+        assert!(!ink(r#"{"action":"ink","slide_key":5,"op":"laser","points":[[1.5,0]]}"#) && !ink(r#"{"action":"ink","slide_key":5,"op":"laser","points":[]}"#));
+        assert!(!ink(r#"{"action":"ink","slide_key":5,"op":"draw","stroke":7,"color":"pink","points":[[0,0]]}"#));
+        assert!(!ink(r#"{"action":"ink","slide_key":5,"op":"draw","color":"red","points":[[0,0]]}"#));
+        assert!(ink(r#"{"action":"ink","op":"laser_off"}"#));
+        assert!(!ink(r#"{"action":"ink","op":"clear"}"#) && !ink(r#"{"action":"ink","op":"laser","slide_key":-1,"points":[[0,0]]}"#));
+        let many = vec!["[0.1234,0.5678]"; INK_POINTS + 1].join(",");
+        assert!(!ink(&format!(r#"{{"action":"ink","slide_key":5,"op":"draw","stroke":1,"color":"red","points":[{many}]}}"#)));
     }
 
     #[test]

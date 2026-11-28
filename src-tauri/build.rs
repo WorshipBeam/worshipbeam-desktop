@@ -7,6 +7,7 @@ const COMMANDS: &[&str] = &[
     "bible_passage",
     "bible_versions",
     "browser_output_publish",
+    "browser_output_ink",
     "browser_output_start",
     "browser_output_stop",
     "close_all_screens",

@@ -1384,7 +1384,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
           event: event ? { id: event.id, name: event.name } : null,
           // Templates are not events: while the tab shows them the remote has no events to offer.
           events: showingTemplates ? [] : events.map((e) => ({ id: e.id, name: e.name, date: e.date ?? '', items: e.items })),
-          items: items.map((it) => ({ title: it.title, kind: it.kind, lang: it.lang ?? '' })),
+          items: items.map((it) => ({ title: it.title, kind: it.kind, lang: it.lang ?? '', color: it.section?.color ?? '' })),
           shown,
           slides: slides.map((s) => ({ ...label(s), lang: s.lang ?? '', tag: s.tag?.text ?? '', chords: remoteChords(s.song?.lines) })),
           // The key of the song that is open, for the remote's chord bar.

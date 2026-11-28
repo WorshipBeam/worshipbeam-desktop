@@ -2,6 +2,7 @@
 // The same page also runs as an OBS browser source, served by the app on this computer's own address. There it has
 // no Tauri bridge and receives the state as server-sent events instead.
 import { createStage } from './render.js';
+import { createInk } from './ink.js';
 import { initDesktopFeel } from './desktop.js';
 
 initDesktopFeel(); // no right-click menu, zoom or file-drop navigation on the output and stream windows either
@@ -9,6 +10,7 @@ initDesktopFeel(); // no right-click menu, zoom or file-drop navigation on the o
 const tauri = window.__TAURI__;
 const stageEl = document.getElementById('stage');
 const content = document.getElementById('content');
+const ink = createInk(document.body);
 
 if (tauri) {
   const { invoke } = tauri.core;
@@ -21,6 +23,7 @@ if (tauri) {
 
   me.listen('output:state', (e) => stage.render(e.payload, { animate: true })).then(() => emit('output:ready', { label }));
   me.listen('output:video', (e) => stage.control(e.payload));
+  me.listen('output:ink', (e) => ink.apply(e.payload));
   new ResizeObserver(() => stage.refit()).observe(stageEl);
 
   // Escape ends the presentation on every screen (like PowerPoint), instead of leaving fullscreen.
@@ -55,6 +58,10 @@ if (tauri) {
   };
   // EventSource reconnects by itself when the app restarts the server.
   const source = new EventSource('/events');
-  source.onmessage = (e) => stage.render(localize(JSON.parse(e.data)), { animate: true });
+  source.onmessage = (e) => {
+    const data = JSON.parse(e.data);
+    if (data.ink) ink.apply(data.ink);
+    else stage.render(localize(data), { animate: true });
+  };
   new ResizeObserver(() => stage.refit()).observe(stageEl);
 }

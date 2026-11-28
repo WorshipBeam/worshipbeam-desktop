@@ -1,5 +1,7 @@
 // The remote control page, for a phone or an OBS dock. It signs in with the PIN, shows the live event that the app
 // sends as server-sent events, and posts commands back. No framework; text goes in with textContent.
+import { createMonitor } from './monitor.js';
+
 const $ = (id) => document.getElementById(id);
 const TOKEN_KEY = 'wbRemoteToken';
 
@@ -205,6 +207,14 @@ function drawEvents() {
 // ----- run sheet -----
 function drawRunItems() {
   const rows = state.items.map((it, i) => {
+    // A section is a heading over the items that follow, not something to open.
+    if (it.kind === 'section') {
+      const head = el('div', 'section-head', it.title);
+      head.setAttribute('role', 'presentation');
+      if (it.color) head.dataset.color = it.color;
+      if (it.lang) head.lang = it.lang;
+      return head;
+    }
     const title = el('span', 'grow', it.title);
     if (it.lang) title.lang = it.lang;
     const r = row(i, 'item', [el('span', 'tag', it.kind), title, el('span', 'chev', '›')]);
@@ -455,9 +465,9 @@ function draw() {
     b.setAttribute('aria-selected', String(on));
     b.tabIndex = on ? 0 : -1;
   }
-  $('btn-back').hidden = nav.sub === TOP[nav.tab];
+  $('btn-back').hidden = nav.sub === TOP[nav.tab] || !$('preview').hidden;
   const action = nav.tab === 'run' && nav.sub === 'items' ? 'Events' : nav.tab === 'bible' && nav.sub === 'books' && state?.bible ? 'Versions' : '';
-  $('btn-action').hidden = !action;
+  $('btn-action').hidden = !action || !$('preview').hidden;
   $('btn-action').textContent = action;
   const kind = translitKind();
   $('translit').hidden = !kind;
@@ -469,6 +479,7 @@ function draw() {
   if ($('q').placeholder !== placeholder) { $('q').placeholder = placeholder; $('q').setAttribute('aria-label', placeholder); $('q').enterKeyHint = 'search'; }
   if (!state) return;
   $('btn-black').setAttribute('aria-pressed', String(!!state.black));
+  drawPreview();
   if (nav.tab === 'run') (nav.sub === 'slides' ? drawRunSlides : nav.sub === 'events' ? drawEvents : drawRunItems)();
   else if (nav.tab === 'songs') (nav.sub === 'slides' ? drawSongSlides : drawSongSearch)();
   else drawBible();
@@ -499,6 +510,139 @@ $('list').addEventListener('click', (e) => {
   }
 });
 
+// ----- the audience preview, with a laser pointer and drawing -----
+let monitor = null; // made the first time the preview is opened
+let tool = 'laser';
+let color = 'red';
+let inkSlide; // the slide the lines on this phone's preview belong to
+let inkLines = ''; // the lines the app last sent, as text, to see whether they changed
+let audience = null; // what the audience sees, as the app last sent it
+let touching = null; // { pointerId, stroke, point } while a finger is on the preview
+let laserTimer = 0; // sends a resting pointer again, so the screens know the finger is still there
+
+// Pictures are asked from this server, with the sign-in. (The app gives addresses of files on its computer.)
+const FILE = /^(?:asset:\/\/localhost|http:\/\/asset\.localhost)\/(.+)$/;
+function localize(v) {
+  if (typeof v === 'string') return v.replace(FILE, (_, path) => `/file?p=${path}&t=${encodeURIComponent(token)}`);
+  if (Array.isArray(v)) return v.map(localize);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, localize(x)]));
+  return v;
+}
+
+function drawPreview() {
+  if (!audience) return;
+  // As on the screens, lines leave with their slide and come back with it. On the same slide they change when another
+  // phone draws; while this one is drawing or still sending, its own picture is the newer one.
+  const lines = JSON.stringify(audience.ink);
+  const moved = audience.ink.key !== inkSlide;
+  if (moved) { inkQueue.length = 0; stopTouch(); } // what was not sent yet belongs to the slide that left
+  if (moved || (lines !== inkLines && !touching && !inkBusy)) {
+    monitor?.ink(audience.ink);
+    inkSlide = audience.ink.key;
+    inkLines = lines;
+  }
+  if ($('preview').hidden || !monitor) return;
+  $('screen').parentElement.style.setProperty('--aspect', String(audience.aspect));
+  monitor.setAspect(audience.aspect);
+  monitor.render(localize(audience.state), { animate: false });
+  $('ink-note').textContent = audience.state.black ? 'The screen is black.'
+    : audience.held ? 'The audience screen is not following what is live.'
+    : audience.ink.key === null ? 'The text is hidden, so drawing is off.'
+    : audience.ink.full ? 'This slide is full. Clear it to draw more.'
+    : !audience.presenting ? 'No screen is presenting.' : '';
+}
+// Whether anything can be drawn on what the audience sees.
+const canInk = () => !!audience && audience.ink.key !== null;
+
+$('btn-preview').addEventListener('click', () => {
+  const open = $('preview').hidden;
+  $('preview').hidden = !open;
+  $('app').classList.toggle('previewing', open);
+  $('btn-preview').setAttribute('aria-pressed', String(open));
+  if (open && !monitor) {
+    monitor = createMonitor($('screen'));
+    if (audience) monitor.ink(audience.ink); // lines drawn before this preview was opened
+  } else if (!open) {
+    endTouch();
+  }
+  draw();
+});
+
+// One request at a time, in order. Points made while one is on its way travel together in the next.
+const inkQueue = [];
+let inkBusy = false;
+async function sendInk(message) {
+  const op = { ...message, slide_key: inkSlide ?? undefined };
+  monitor?.ink(op); // shown here at once
+  const last = inkQueue[inkQueue.length - 1];
+  if (op.op === 'laser' && last?.op === 'laser') inkQueue[inkQueue.length - 1] = op;
+  else if (op.op === 'draw' && last?.op === 'draw' && last.stroke === op.stroke && last.points.length < 60) last.points.push(...op.points);
+  else inkQueue.push({ ...op, points: op.points && [...op.points] });
+  if (inkBusy) return;
+  inkBusy = true;
+  while (inkQueue.length) await send('ink', inkQueue.shift());
+  inkBusy = false;
+  drawPreview(); // lines that arrived meanwhile were waiting
+}
+
+function pointOf(e) {
+  const box = $('screen').getBoundingClientRect();
+  const fraction = (n) => Math.round(Math.min(1, Math.max(0, n)) * 10000) / 10000;
+  return [fraction((e.clientX - box.left) / box.width), fraction((e.clientY - box.top) / box.height)];
+}
+// The screens drop a pointer they have not heard of for a while, so a resting one is sent again until it is lifted.
+function holdLaser() {
+  clearTimeout(laserTimer);
+  laserTimer = setTimeout(() => {
+    if (!touching || touching.stroke !== null) return;
+    sendInk({ op: 'laser', points: [touching.point] });
+    holdLaser();
+  }, 5000);
+}
+function touchAt(e) {
+  const point = pointOf(e);
+  if (touching.stroke === null) {
+    touching.point = point;
+    sendInk({ op: 'laser', points: [point] });
+    holdLaser();
+  } else if (!audience.ink.full) {
+    sendInk({ op: 'draw', stroke: touching.stroke, color, points: [point] });
+  }
+}
+function stopTouch() {
+  clearTimeout(laserTimer);
+  touching = null;
+}
+function endTouch() {
+  if (!touching) return;
+  const pointing = touching.stroke === null;
+  stopTouch();
+  if (pointing) sendInk({ op: 'laser_off' });
+  else drawPreview();
+}
+$('screen').addEventListener('pointerdown', (e) => {
+  if (!e.isPrimary || e.button !== 0 || !canInk()) return;
+  e.preventDefault();
+  $('screen').setPointerCapture(e.pointerId);
+  touching = { pointerId: e.pointerId, stroke: tool === 'draw' ? crypto.getRandomValues(new Uint32Array(1))[0] : null };
+  touchAt(e);
+});
+$('screen').addEventListener('pointermove', (e) => { if (touching?.pointerId === e.pointerId) touchAt(e); });
+for (const type of ['pointerup', 'pointercancel']) $('screen').addEventListener(type, (e) => { if (touching?.pointerId === e.pointerId) endTouch(); });
+
+function choose(attribute, value) {
+  for (const b of $('preview').querySelectorAll(`button[data-${attribute}]`)) b.setAttribute('aria-checked', String(b.dataset[attribute] === value));
+}
+$('preview').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.tool) { tool = b.dataset.tool; choose('tool', tool); }
+  // Choosing a color means drawing with it.
+  if (b.dataset.color) { color = b.dataset.color; choose('color', color); tool = 'draw'; choose('tool', tool); }
+});
+$('btn-undo').addEventListener('click', () => { if (canInk()) sendInk({ op: 'undo' }); });
+$('btn-clear').addEventListener('click', () => { if (canInk()) sendInk({ op: 'clear' }); });
+
 // ----- the live feed -----
 function connect() {
   $('login').hidden = true;
@@ -509,7 +653,10 @@ function connect() {
   source = new EventSource(`/events?t=${encodeURIComponent(token)}`);
   source.onopen = () => setConnection('ok');
   source.onmessage = (e) => {
-    try { state = JSON.parse(e.data); } catch { return; }
+    let data;
+    try { data = JSON.parse(e.data); } catch { return; }
+    if (data.audience) { audience = data.audience; drawPreview(); return; }
+    state = data;
     applyChordStyle(state.chordStyle);
     setConnection('ok');
     draw();

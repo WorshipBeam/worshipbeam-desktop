@@ -1,5 +1,6 @@
 import { createStage } from './render.js';
 import { livePreviewOn } from './prefs.js';
+import { createInk } from './ink.js';
 
 const VIRTUAL_WIDTH = 1920;
 
@@ -18,6 +19,7 @@ export function createMonitor(box, { playsVideoItems = () => false, onVideo = nu
   content.className = 'content';
   stageEl.append(content);
   box.append(stageEl);
+  const ink = createInk(box);
   const stage = createStage(stageEl, content, box, { video, camera, preview: true, playItems: playsVideoItems, onVideo, scroll });
   let aspect = 16 / 9;
 
@@ -40,7 +42,8 @@ export function createMonitor(box, { playsVideoItems = () => false, onVideo = nu
   return {
     render: (state, { animate = livePreviewOn() } = {}) => stage.render(state, { animate }),
     layout,
-    destroy() { resize.disconnect(); sight?.disconnect(); stage.dispose(); stageEl.remove(); },
+    destroy() { resize.disconnect(); sight?.disconnect(); ink.dispose(); stage.dispose(); stageEl.remove(); },
+    ink: (op) => ink.apply(op),
     control: (cmd) => stage.control(cmd),
     fittedSize: (id) => stage.fittedSize(id),
     visible: () => box.offsetParent !== null, // only the preview that is on screen is drawn

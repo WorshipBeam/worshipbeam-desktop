@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="css/fonts.css">
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/stage.css">
 <link rel="stylesheet" href="css/remote.css">
 </head>
 <body>
@@ -23,11 +24,12 @@
     <button id="btn-back" class="back" type="button" aria-label="Back" hidden>
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
-    <div class="bar-text">
+    <div class="bar-titles">
       <div id="title" class="title"></div>
       <div id="subtitle" class="subtitle"></div>
     </div>
     <button id="btn-action" class="pill" type="button" hidden></button>
+    <button id="btn-preview" class="pill" type="button" aria-pressed="false">Preview</button>
     <span id="dot" class="dot" role="img" aria-label="Connecting"></span>
   </header>
   <nav class="tabs" role="tablist" aria-label="Sections">
@@ -48,6 +50,27 @@
     <input id="q" class="search" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search songs" aria-label="Search songs">
   </div>
   <div id="list" class="list" role="listbox" aria-label="Run sheet"></div>
+  <section id="preview" class="preview" aria-label="Audience preview" hidden>
+    <div class="screen-wrap">
+      <div id="screen" class="screen" role="img" aria-label="What the audience sees. Touch and drag to point or draw."></div>
+    </div>
+    <div id="ink-note" class="ink-note" role="status"></div>
+    <div class="seg ink-mode" role="radiogroup" aria-label="Tool">
+      <button type="button" role="radio" data-tool="laser" aria-checked="true">Laser</button>
+      <button type="button" role="radio" data-tool="draw" aria-checked="false">Draw</button>
+    </div>
+    <div class="ink-bar">
+      <div class="ink-colors" role="radiogroup" aria-label="Drawing color">
+        <button type="button" role="radio" data-color="red" aria-label="Red" aria-checked="true"></button>
+        <button type="button" role="radio" data-color="yellow" aria-label="Yellow" aria-checked="false"></button>
+        <button type="button" role="radio" data-color="green" aria-label="Green" aria-checked="false"></button>
+        <button type="button" role="radio" data-color="blue" aria-label="Blue" aria-checked="false"></button>
+        <button type="button" role="radio" data-color="white" aria-label="White" aria-checked="false"></button>
+      </div>
+      <button id="btn-undo" class="cbtn" type="button">Undo</button>
+      <button id="btn-clear" class="cbtn" type="button">Clear</button>
+    </div>
+  </section>
   <nav class="dock" aria-label="Remote">
     <button id="btn-prev" class="rbtn" type="button">Previous</button>
     <button id="btn-black" class="rbtn" type="button" aria-pressed="false">Black</button>

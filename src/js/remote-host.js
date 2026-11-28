@@ -14,7 +14,7 @@ export const getRemote = () => controller;
 
 const newPin = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
 
-export function initRemote({ store, eventsView, bible, bibleVersions, songs, toggleBlack, toggleBlank, clearOutput }) {
+export function initRemote({ store, eventsView, bible, bibleVersions, songs, toggleBlack, toggleBlank, clearOutput, annotate, audience }) {
   const remote = eventsView.remote;
   let running = null; // { port, ip } while the server is up
   const listeners = new Set();
@@ -47,14 +47,33 @@ export function initRemote({ store, eventsView, bible, bibleVersions, songs, tog
           }
         : null;
       const state = { ...remote.snapshot(), song: songState, bible: bible.remote.snapshot(), black: !!black, blank: !!blank, translit: { song: display.translit, bible: display.translitBible }, chordStyle: { size: display.chordSize, color: display.chordColor, weight: display.chordWeight } };
-      api.remotePublish(JSON.stringify(state)).catch(() => {});
+      api.remotePublish(JSON.stringify(state)).catch((e) => failed('state', e));
+      publishAudience();
     });
   }
+  // What the audience sees, with the lines drawn on it, is a message of its own: however large it grows, the lists on
+  // the pages keep updating.
+  function publishAudience() {
+    if (running) api.remotePublishAudience(JSON.stringify({ audience: audience() })).catch((e) => failed('preview', e));
+  }
+  const failed = (what, e) => api.logFrontendError(`The remote's ${what} could not be sent: ${e}`, 'remote').catch(() => {});
   remote.onChange(publish);
   bible.remote.onChange(publish);
   store.subscribe((_, changedKeys) => {
-    if (changedKeys.some((k) => ['live', 'black', 'blank', 'cleared', 'song', 'display'].includes(k))) publish();
+    // The last ones change only what the audience preview shows.
+    if (changedKeys.some((k) => ['live', 'black', 'blank', 'cleared', 'song', 'display', 'themes', 'media', 'designs', 'serviceTimer', 'outputOpen', 'outputAspect'].includes(k))) publish();
   });
+  // A screen's settings, or whether it follows what goes live, changed.
+  window.addEventListener('screen-config', publish);
+  window.addEventListener('screen-targets', publish);
+
+  // The lines drawn on the live slide are part of what the pages show, so a page that is opened again, and a second
+  // phone, have them too. They are sent once the drawing pauses, not for every point.
+  let inkTimer = 0;
+  function publishInk() {
+    clearTimeout(inkTimer);
+    inkTimer = setTimeout(publishAudience, 400);
+  }
 
   // ----- commands from the pages -----
   async function run(c) {
@@ -91,6 +110,14 @@ export function initRemote({ store, eventsView, bible, bibleVersions, songs, tog
   let queue = Promise.resolve();
   // A command that fails goes to the log (a popup in the middle of a service would be in the way); the next one still runs.
   api.listen('remote:command', (e) => {
+    // The pointer and drawing must keep up with the finger, so they do not wait behind other commands.
+    if (e.payload?.action === 'ink') {
+      const { op, color, stroke, points, slide_key } = e.payload;
+      if (!running) return;
+      annotate({ op, color, stroke, points, slide_key });
+      if (op === 'draw' || op === 'undo' || op === 'clear') publishInk();
+      return;
+    }
     queue = queue.then(() => run(e.payload)).catch((err) => api.logFrontendError(`Remote command ${e.payload?.action} failed: ${err}`, 'remote').catch(() => {}));
   });
 

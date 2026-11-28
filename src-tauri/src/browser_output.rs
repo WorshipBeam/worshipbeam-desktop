@@ -24,6 +24,8 @@ struct Inner {
     port: Option<u16>,
     lan: bool,
     latest: Option<String>,
+    /// The lines drawn on the slide being shown, for a page that connects later.
+    ink: Option<String>,
     clients: Vec<Sender<String>>,
 }
 
@@ -41,6 +43,7 @@ impl BrowserOutput {
             g.generation += 1;
             g.clients.clear(); // the event threads see the closed channel and end
             g.latest = None;
+            g.ink = None;
             g.port.take()
         };
         if let Some(port) = port {
@@ -153,7 +156,7 @@ pub struct Started {
     ip: String,
 }
 
-fn serve_file(out: &mut TcpStream, media_dir: &Path, query: &str, range: Option<&str>) -> std::io::Result<()> {
+pub(crate) fn serve_file(out: &mut TcpStream, media_dir: &Path, query: &str, range: Option<&str>) -> std::io::Result<()> {
     let wanted = query.split('&').find_map(|kv| kv.strip_prefix("p=")).and_then(percent_decode);
     let root = media_dir.canonicalize();
     let path = wanted.and_then(|p| PathBuf::from(p).canonicalize().ok());
@@ -187,8 +190,8 @@ fn serve_events(out: &mut TcpStream, shared: &BrowserOutput) -> std::io::Result<
     let (tx, rx) = channel::<String>();
     {
         let mut g = shared.lock();
-        if let Some(latest) = &g.latest {
-            let _ = tx.send(latest.clone());
+        for kept in [&g.latest, &g.ink].into_iter().flatten() {
+            let _ = tx.send(kept.clone());
         }
         g.clients.push(tx);
     }
@@ -291,6 +294,25 @@ pub async fn browser_output_publish(state: State<'_, BrowserOutput>, json: Strin
     }
     g.clients.retain(|c| c.send(json.clone()).is_ok());
     g.latest = Some(json);
+    Ok(())
+}
+
+/// Sends the remote's pointer or drawing to the pages that are open. With `keep`, the message holds all the lines of
+/// the slide: nothing is sent, and it is given to each page that connects later.
+#[tauri::command]
+pub async fn browser_output_ink(state: State<'_, BrowserOutput>, json: String, keep: bool) -> Result<(), String> {
+    if json.len() > 512 * 1024 {
+        return Err("The drawing message is too large.".into());
+    }
+    let mut g = state.lock();
+    if g.port.is_none() {
+        return Ok(());
+    }
+    if keep {
+        g.ink = Some(json);
+    } else {
+        g.clients.retain(|c| c.send(json.clone()).is_ok());
+    }
     Ok(())
 }
 

@@ -1201,6 +1201,7 @@ pub fn run() {
             browser_output::browser_output_start,
             browser_output::browser_output_stop,
             browser_output::browser_output_publish,
+            browser_output::browser_output_ink,
             remote::remote_start,
             remote::remote_stop,
             remote::remote_publish

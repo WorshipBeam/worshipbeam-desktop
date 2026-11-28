@@ -33,7 +33,8 @@ function loadConfig() {
 }
 
 // outputStateFor(config) builds the state a screen draws, from the live content and that screen's settings.
-export function createScreens({ store, outputStateFor }) {
+// drawing() gives the lines drawn on the live slide, as the message that puts them on a screen.
+export function createScreens({ store, outputStateFor, drawing }) {
   const $ = (id) => document.getElementById(id);
   let monitors = [];
   let config = loadConfig();
@@ -69,6 +70,53 @@ export function createScreens({ store, outputStateFor }) {
   }
   const pushAll = () => { for (const label of open.keys()) pushTo(label); };
 
+  // ----- the remote's pointer and drawing -----
+  const noInk = () => ({ op: 'show', key: null, strokes: [] });
+  const heldInk = new Map(); // label -> the lines a screen had when it stopped following
+  // The web-address page keeps nothing while it is closed, so the server holds the lines for a page that opens later.
+  let keepTimer = 0;
+  function keepInk(message) {
+    clearTimeout(keepTimer);
+    api.browserOutputInk(JSON.stringify({ ink: message }), true).catch(() => {});
+  }
+  function sendInk(label, op) {
+    if (label !== ADDRESS.label) { api.emitTo(label, 'output:ink', op); return; }
+    api.browserOutputInk(JSON.stringify({ ink: op })).catch(() => {});
+    if (op.op === 'show') keepInk(op);
+    else if (op.op === 'draw' || op.op === 'undo' || op.op === 'clear') {
+      clearTimeout(keepTimer); // once the drawing pauses, not for every point
+      keepTimer = setTimeout(() => keepInk(drawing()), 300);
+    }
+  }
+  // Puts the right lines on a screen that has just opened, started following again or changed what it shows.
+  function refreshInk(label) {
+    const key = open.get(label);
+    if (key && !held.has(label)) sendInk(label, cfg(key).shows === 'live' ? drawing() : noInk());
+  }
+  // It goes to the screens that show the live slide itself (not the band's or the information screens) and follow it.
+  function ink(op) {
+    for (const [label, key] of open) if (!held.has(label) && cfg(key).shows === 'live') sendInk(label, op);
+  }
+  const labelOf = (key) => [...open].find(([, k]) => k === key)?.[0];
+  // For a Live preview that mirrors a screen: whether new ink belongs on it, and the lines that screen has now.
+  const takesInk = (key) => cfg(key).shows === 'live' && !held.has(labelOf(key));
+  function previewInk(key) {
+    if (cfg(key).shows !== 'live') return noInk();
+    const label = labelOf(key);
+    return held.has(label) ? heldInk.get(label) ?? noInk() : drawing();
+  }
+  // What the audience sees, and the shape of that screen, for the remote's preview.
+  function audience() {
+    const showing = [...open].filter(([, key]) => cfg(key).shows === 'live');
+    const [label, key] = showing.find(([l]) => !held.has(l)) ?? showing[0] ?? [];
+    const m = monitors.find((x) => screenKey(x) === key);
+    const aspect = m ? m.width / m.height : key === STREAM.key ? 16 / 9 : store.get().outputAspect || 16 / 9;
+    const state = (held.has(label) && lastSent.get(label)) || outputStateFor(key ? cfg(key) : DEFAULT_CONFIG);
+    // A screen that keeps what it shows keeps its lines, and cannot be drawn on.
+    const ink = held.has(label) ? { ...(heldInk.get(label) ?? noInk()), key: null } : drawing();
+    return { state, ink, aspect, presenting: !!label, held: held.has(label) };
+  }
+
   // ----- choosing which screens follow what goes live -----
   const nameOf = (label) => {
     const i = monitors.findIndex((m) => windowLabel(m) === label);
@@ -80,7 +128,11 @@ export function createScreens({ store, outputStateFor }) {
     if (follow) {
       held.delete(label);
       pushTo(label); // jump straight to what is live
+      refreshInk(label);
     } else {
+      sendInk(label, { op: 'laser_off' });
+      heldInk.set(label, drawing());
+      if (label === ADDRESS.label) keepInk(heldInk.get(label));
       held.add(label);
     }
     targetsChanged();
@@ -120,6 +172,7 @@ export function createScreens({ store, outputStateFor }) {
       await syncObsServer();
       open.set(ADDRESS.label, key);
       pushTo(ADDRESS.label);
+      refreshInk(ADDRESS.label);
       syncStore();
       return;
     }
@@ -148,6 +201,7 @@ export function createScreens({ store, outputStateFor }) {
   async function stop(key) {
     if (open.get(ADDRESS.label) === key) {
       if (server !== null) await api.browserOutputPublish(JSON.stringify({ ...outputStateFor(cfg(key)), black: true, columns: [], widget: null }));
+      sendInk(ADDRESS.label, noInk()); // the page stays open after presenting ends
       open.delete(ADDRESS.label);
       syncStore();
     }
@@ -251,7 +305,7 @@ export function createScreens({ store, outputStateFor }) {
           patch(key, { network: v });
           if (server !== null) { await api.browserOutputStop(); server = null; }
           await syncObsServer();
-          if (open.has(ADDRESS.label)) pushTo(ADDRESS.label);
+          if (open.has(ADDRESS.label)) { pushTo(ADDRESS.label); refreshInk(ADDRESS.label); }
           render();
         })));
         if (c.network === 'lan') box.append(el('div', 'form-hint', server && !server.ip ? 'No network connection was found, so only this computer can open it for now.' : 'Anyone on this network who has the address can watch the screen. Use it on a network you trust. The system may ask to allow the connection through its firewall.'));
@@ -289,6 +343,7 @@ export function createScreens({ store, outputStateFor }) {
     box.append(row('Shows', pick('What this screen shows', [['live', 'The live slide'], ['chords', 'Lyrics with chords'], ['chordsonly', 'Chords only'], ['info', 'Clock, timer and info only']], c.shows, (v) => {
       patch(key, { shows: v });
       pushAll();
+      for (const label of open.keys()) refreshInk(label);
     })));
     box.append(el('div', 'form-hint', c.shows === 'info'
       ? 'No slide text. Only the items in the theme that show information (clock, service timer, next slide, title).'
@@ -316,7 +371,7 @@ export function createScreens({ store, outputStateFor }) {
     reportVideo(e.payload, { gone: true });
     syncStore();
   });
-  api.listen('output:ready', (e) => pushTo(e.payload?.label));
+  api.listen('output:ready', (e) => { pushTo(e.payload?.label); refreshInk(e.payload?.label); });
   // A video item plays on the output screens; their state drives the player in the Events tab.
   api.listen('output:video-state', (e) => {
     const { label, ...state } = e.payload;
@@ -327,6 +382,10 @@ export function createScreens({ store, outputStateFor }) {
   syncObsServer();
 
   return {
+    ink,
+    audience,
+    takesInk,
+    previewInk,
     activate: refresh,
     toggle,
     presenting,

@@ -25,6 +25,7 @@
     "allow-bible-passage",
     "allow-bible-versions",
     "allow-browser-output-publish",
+    "allow-browser-output-ink",
     "allow-browser-output-start",
     "allow-browser-output-stop",
     "allow-close-all-screens",
