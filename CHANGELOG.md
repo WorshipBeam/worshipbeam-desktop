@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Import songs from OpenLP, OpenSong, VerseView, plain text and chord files, and WorshipBeam song files, from the Songs tab or Settings > Songs. Check each song before it is added, and choose whether songs already in your library are imported again. VerseView songs typed for old non-Unicode fonts cannot be imported.
+- Export songs in Settings > Songs. Search, filter by language and select the songs to save in a WorshipBeam song file.
+- An audience preview in the remote. Point with a laser or draw in five colors, and it shows on the screens and the stream. Each slide keeps its drawings while the app is open.
 - Import Bibles from OSIS XML files, in addition to Zefania XML. Notes and headings are left out, and extra books such as Tobit are kept.
 - Folders in the Media tab. A folder on the left holds your pictures, videos and audio, with a search for folders and one for files, a List and Grid view, and a size slider for the thumbnails. Drag files onto a folder, or use Move to folder in the right-click menu. Select all (Cmd/Ctrl+A) picks everything showing.
 - Linked folders. Link a folder on your computer and its pictures, videos and audio show in the Media tab without being copied. The list follows the folder: it is looked at again when the app starts, when you open the Media tab, when you come back to the window and when you open the folder.
@@ -29,6 +32,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Sections in the remote's run sheet show as headings instead of items that open.
+- Typing in a list to jump to a title works with titles of more than one word.
 - Picture, video and audio lists in the Media tab showed their rows squeezed.
 - The Live preview stays in place while the sections of the right pane scroll.
 
