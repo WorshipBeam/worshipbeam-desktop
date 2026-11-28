@@ -30,6 +30,17 @@ export function toggle(label, value, onChange) {
   return b;
 }
 
+// A checkbox with its text; clicking either one changes it. onChange gets the new value.
+export function checkbox(label, value, onChange) {
+  const wrap = el('label', 'checkbox');
+  const box = el('input', 'checkbox-box');
+  box.type = 'checkbox';
+  box.checked = !!value;
+  box.addEventListener('change', () => onChange(box.checked));
+  wrap.append(box, el('span', '', label));
+  return wrap;
+}
+
 export function field(labelText, id, control) {
   const wrap = el('div', 'field');
   const label = el('label', '', labelText);

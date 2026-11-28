@@ -7,7 +7,7 @@ use crate::tokenchars::INDIC_TOKENCHARS;
 const VIRAMAS: [char; 10] = ['\u{94d}', '\u{9cd}', '\u{a4d}', '\u{acd}', '\u{b4d}', '\u{bcd}', '\u{c4d}', '\u{ccd}', '\u{d4d}', '\u{dca}'];
 
 /// A line made only of chord names (and spaces or bars between them). Returns the chords with their columns.
-fn chord_columns(line: &str) -> Option<Vec<(usize, String)>> {
+pub(crate) fn chord_columns(line: &str) -> Option<Vec<(usize, String)>> {
     let line = line.replace('\t', "    ");
     let mut found = Vec::new();
     let mut col = 0;
@@ -52,7 +52,7 @@ fn snap(lyric: &[char], col: usize) -> usize {
     i
 }
 
-fn merge(chords: &[(usize, String)], lyric: &str) -> String {
+pub(crate) fn merge(chords: &[(usize, String)], lyric: &str) -> String {
     let lyric = lyric.replace('\t', "    ");
     let chars: Vec<char> = lyric.chars().collect();
     let mut out = String::new();

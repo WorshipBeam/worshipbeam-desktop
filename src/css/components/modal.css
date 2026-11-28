@@ -96,6 +96,16 @@
 .bible-actions .btn[hidden] { display: none; }
 .bible-abbr { font-weight: 700; }
 
+.import-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.import-bar .select-btn { min-width: 170px; }
+.import-pick { display: flex; align-items: center; gap: 6px; }
+.import-pick[hidden] { display: none; }
+/* Shown only when the work is not over almost at once. */
+.import-progress { margin: 4px 0 2px; animation: import-reveal 100ms 300ms both; }
+.import-progress[hidden] { display: none; }
+@keyframes import-reveal { from { opacity: 0; } to { opacity: 1; } }
+.import-duplicates { margin-top: 6px; }
+.import-hint { margin-bottom: 8px; }
 .online-bar { display: flex; gap: 8px; margin-bottom: 6px; }
 .online-bar .input { flex: 1; min-width: 0; }
 .online { display: grid; grid-template-columns: 1fr 1.2fr; gap: 12px; height: 320px; margin-bottom: 8px; }

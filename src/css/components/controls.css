@@ -112,6 +112,18 @@
 
 .row.disabled { opacity: 0.45; }
 .row.disabled:hover { background: transparent; }
+/* A checkbox in a form: the native input, restyled so it looks the same on every OS. */
+.checkbox { display: flex; align-items: center; gap: 8px; width: fit-content; }
+.checkbox[hidden] { display: none; }
+.checkbox-box { appearance: none; -webkit-appearance: none; flex: none; box-sizing: border-box; display: grid; place-items: center; width: 14px; height: 14px; margin: 0; border: 1px solid var(--text-dim); border-radius: 2px; background: var(--input-bg); }
+.checkbox:hover .checkbox-box { border-color: var(--text); }
+.checkbox:active .checkbox-box { background: var(--pressed); }
+.checkbox-box:checked, .checkbox:hover .checkbox-box:checked { background: var(--accent); border-color: var(--accent); }
+.checkbox:hover .checkbox-box:checked, .checkbox:active .checkbox-box:checked { filter: brightness(1.1); }
+.checkbox-box:checked::after { content: ''; width: 3px; height: 7px; margin-top: -2px; border: solid var(--accent-text); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.checkbox-box:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.checkbox-box:disabled { opacity: 0.5; }
+
 .check { flex: none; box-sizing: border-box; display: grid; place-items: center; width: 14px; height: 14px; border: 1px solid currentColor; border-radius: 2px; opacity: 0.7; }
 .check.on { background: var(--accent); border-color: var(--accent); opacity: 1; }
 .check.on::after {

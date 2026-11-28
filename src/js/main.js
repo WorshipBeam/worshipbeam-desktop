@@ -12,6 +12,7 @@ import { buildColumn, modeFor, hiddenMarks } from './columns.js';
 import { createMonitor } from './monitor.js';
 import { openSongEditor } from './song-editor.js';
 import { openOnlineSongs, closeOnlineSongs } from './online-songs.js';
+import { openSongImport } from './song-import.js';
 import { showError } from './components/error-dialog.js';
 import { createEventsView } from './events.js';
 import { createNowPlaying } from './now-playing.js';
@@ -153,11 +154,14 @@ function focusSlides() {
 
 // ---------- Search ----------
 const search = $('search');
+// The box is shared by the Songs and Bible tabs: each keeps its own text while the other is shown.
+const searchText = { songs: '', bible: '' };
+const songQuery = () => (store.get().tab === 'songs' ? search.value : searchText.songs);
 let searchToken = 0;
 async function runSearch() {
   const token = ++searchToken;
   const { lang } = store.get();
-  const hits = await api.searchSongs(search.value, lang || null);
+  const hits = await api.searchSongs(songQuery(), lang || null);
   if (token !== searchToken) return;
   songs.setItems(hits);
 }
@@ -496,7 +500,8 @@ async function revealSong(id) {
   await runSearch();
   if (!songs.items.some((s) => s.id === id)) {
     // Hidden by the current filter: show everything so the saved song is visible.
-    search.value = '';
+    searchText.songs = '';
+    if (store.get().tab === 'songs') search.value = '';
     langSelect.setValue('');
     store.set({ lang: '' });
     await runSearch();
@@ -620,7 +625,7 @@ for (const monitor of document.querySelectorAll('.live-monitor')) {
   });
 }
 $('btn-output').addEventListener('click', () => screens.toggle());
-$('btn-settings').addEventListener('click', () => showSettings({ store, versions }));
+$('btn-settings').addEventListener('click', () => showSettings({ store, versions, importSongs }));
 // The window is closing: let the theme editor save an edit made in the last moment, then the app quits.
 window.__TAURI__.event.listen('app:closing', () => { themeView?.flush(); designView?.flush(); });
 // A newer version is shown as a small mark on the Settings button, never as a pop-up over a service.
@@ -638,25 +643,43 @@ announceLibraryUpdate(store, () => {
 });
 $('btn-song-edit').addEventListener('click', editSong);
 $('btn-song-new').addEventListener('click', newSong);
+const importSongs = (paths) => openSongImport({
+  paths,
+  onImported: () => { loadSongLanguages(); runSearch(); },
+});
+$('btn-song-import').addEventListener('click', () => importSongs());
 $('btn-song-online').addEventListener('click', () => {
   openOnlineSongs({ query: search.value, onAdded: (id) => { loadSongLanguages(); revealSong(id); } });
 });
-// Lyrics selected in the web window become a new song. If another dialog is open (an unsaved song, say), the new song
-// waits until that dialog is closed, so nothing is hidden under it.
-const openWebSong = (text) => openSongEditor({ defaultLang: store.get().lang, text, onSaved: (id) => { loadSongLanguages(); revealSong(id); } }).catch(showError);
-let waitingWebText = null; // the newest lyrics sent while a dialog was open
-const watchDialogs = new MutationObserver(() => {
-  if (document.querySelector('.modal-backdrop')) return;
-  watchDialogs.disconnect();
-  const text = waitingWebText;
-  waitingWebText = null;
-  openWebSong(text);
-});
+// Something that arrives from outside (lyrics sent by the web window, a songs file) waits until every open dialog is
+// closed, so nothing is hidden under it. One job per kind: a newer one replaces the one still waiting.
+const waiting = new Map();
+const watchDialogs = new MutationObserver(() => runWaiting());
+let startingJob = false;
+async function runWaiting() {
+  if (startingJob || document.querySelector('.modal-backdrop')) return;
+  const [kind, job] = waiting.entries().next().value ?? [];
+  if (!job) return watchDialogs.disconnect();
+  waiting.delete(kind);
+  startingJob = true;
+  try {
+    await job(); // opens its dialog; the next job waits for that one to close
+  } catch (e) {
+    showError(e);
+  }
+  startingJob = false;
+  runWaiting();
+}
+function whenNoDialog(kind, job) {
+  waiting.set(kind, job);
+  watchDialogs.observe(document.body, { childList: true });
+  runWaiting();
+}
+// Lyrics selected in the web window become a new song.
+const openWebSong = (text) => openSongEditor({ defaultLang: store.get().lang, text, onSaved: (id) => { loadSongLanguages(); revealSong(id); } });
 window.__TAURI__.event.listen('web:selection', (e) => {
   closeOnlineSongs();
-  if (!document.querySelector('.modal-backdrop')) return openWebSong(e.payload.text);
-  waitingWebText = e.payload.text; // a newer send replaces an older one, so only one editor opens
-  watchDialogs.observe(document.body, { childList: true });
+  whenNoDialog('web-song', () => openWebSong(e.payload.text));
 });
 on('song.edit', () => {
   const { tab, song } = store.get();
@@ -756,7 +779,7 @@ api.listen('menu:new-song', () => {
   store.set({ tab: 'songs' });
   newSong();
 });
-on('settings.open', () => showSettings({ store, versions }));
+on('settings.open', () => showSettings({ store, versions, importSongs }));
 
 const stepActive = (d) => {
   const { tab } = store.get();
@@ -956,7 +979,6 @@ window.addEventListener('bible-versions', () => {
   saveVersions(next);
   bible.setTranslations(next);
 });
-const searchText = { songs: '', bible: '' };
 const placeholders = {
   songs: 'Search title or lyrics',
   bible: 'Go to a verse (John 3:16) or search words',
@@ -981,18 +1003,28 @@ function openDesignView() {
   designViewLoading ??= import('./theme-view.js').then((m) => { designView = m.createThemeView({ store, mode: 'design' }); return designView; });
   designViewLoading.then((view) => { if (store.get().tab === 'designs') view.activate(); });
 }
-// A .wbtheme or .wbslide file opened from the system (double-click) is added and shown in its tab (Themes or Designs). Song files cannot be
-// imported yet, and the message says so.
+// A file opened from the system (double-click): a .wbtheme or .wbslide file is added and shown in its tab (Themes or
+// Designs), and a songs file is shown in the Import songs dialog, where it can be checked before it is added.
 async function openOpenedFiles() {
   const paths = await api.takeOpenedFiles();
-  if (paths.some((p) => !isThemeFile(p))) {
-    openModal({
-      title: 'Songs file',
-      build: (body) => body.append(el('div', 'confirm-text', 'Adding songs from a file is not available in this version.')),
-      actions: [{ label: 'OK', primary: true, onClick: (close) => close() }],
-    });
-  }
   await openThemeFiles(paths);
+  openSongFiles(paths);
+}
+// Shows the songs files among `paths` in the Import songs dialog, once no other dialog is open. Returns whether there
+// were any.
+const isSongsFile = (p) => /\.wbsongs$/i.test(p);
+const songFilesWaiting = new Set();
+function openSongFiles(paths) {
+  const found = paths.filter(isSongsFile);
+  if (!found.length) return false;
+  for (const p of found) songFilesWaiting.add(p);
+  whenNoDialog('song-files', () => {
+    const files = [...songFilesWaiting];
+    songFilesWaiting.clear();
+    switchTab('songs');
+    importSongs(files);
+  });
+  return true;
 }
 
 // Adds the theme and design files among `paths` and shows them in their tabs. Returns whether there were any.
@@ -1014,12 +1046,11 @@ async function openThemeFiles(paths) {
   }
   return themes.length + slides.length > 0;
 }
-// Theme and design files dropped on the window are added from any tab. Anything else is passed on (the Media tab and the
-// pickers take their own files).
+// Theme, design and songs files dropped on the window are added from any tab. Anything else is passed on (the Media
+// tab and the pickers take their own files).
 pushDropHandler((paths) => {
-  const found = paths.filter(isThemeFile);
-  if (!found.length) return false;
-  openThemeFiles(found);
+  if (!paths.some((p) => isThemeFile(p) || isSongsFile(p))) return false;
+  openThemeFiles(paths).then(() => openSongFiles(paths));
   return true;
 });
 eventsView = createEventsView({ store, setLive, versions, defaultTranslations: bibleVersionIds ? [bibleVersionIds] : [], editSong: editSongById });
@@ -1051,7 +1082,7 @@ const remoteControl = initRemote({
   clearOutput,
 });
 // The remote is never on without a sign: the button shows while its server is up and opens its page in Settings.
-$('btn-remote').addEventListener('click', () => showSettings({ store, versions, page: 'remote' }));
+$('btn-remote').addEventListener('click', () => showSettings({ store, versions, importSongs, page: 'remote' }));
 const showRemoteMark = () => { $('btn-remote').hidden = !remoteControl.info().running; };
 remoteControl.onChange(showRemoteMark);
 showRemoteMark();

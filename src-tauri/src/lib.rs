@@ -17,6 +17,7 @@ mod online_songs;
 mod remote;
 mod run_sheet;
 mod song_file;
+mod song_import;
 mod songs;
 mod theme_file;
 mod themes;
@@ -707,23 +708,6 @@ async fn export_songs(app: tauri::AppHandle, path: String) -> Result<usize, Stri
     .map_err(err)?
 }
 
-/// Adds the songs of a `.wbsongs` file to the library. Songs that are already there are skipped.
-#[tauri::command]
-async fn import_songs(app: tauri::AppHandle, path: String) -> Result<song_file::ImportResult, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let source = songs_file_path(&path)?;
-        if std::fs::metadata(source).map_err(err)?.len() > song_file::MAX_FILE_BYTES {
-            return Err("That file is too big to be a songs file.".to_string());
-        }
-        let text = std::fs::read_to_string(source).map_err(|_| "The file could not be read.".to_string())?;
-        let s = app.state::<Dbs>();
-        let c = s.songs.lock().map_err(err)?;
-        song_file::import(&c, &text)
-    })
-    .await
-    .map_err(err)?
-}
-
 /// Saves a theme or a designed slide, with its pictures, as one `.wbtheme` or `.wbslide` file at a place the user chose.
 /// Videos are too large to put in the file: when the background is one, the answer says so, so it is not lost silently.
 fn export_theme_file(app: &tauri::AppHandle, kind: theme_file::Kind, id: i64, path: &str) -> Result<Option<String>, String> {
@@ -1158,7 +1142,8 @@ pub fn run() {
             reset_themes,
             export_theme,
             export_songs,
-            import_songs,
+            song_import::preview_song_import,
+            song_import::import_song_files,
             import_theme,
             set_event_notes,
             set_event_theme,

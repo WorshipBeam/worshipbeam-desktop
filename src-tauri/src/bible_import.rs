@@ -169,7 +169,7 @@ struct Parsed {
     verses: Vec<(usize, i64, i64, String)>,
 }
 
-fn decode_entities(s: &str) -> String {
+pub(crate) fn decode_entities(s: &str) -> String {
     if !s.contains('&') {
         return s.to_string();
     }
@@ -209,7 +209,7 @@ fn decode_entities(s: &str) -> String {
 }
 
 /// The value of attribute `name` in the text of a start tag (`VERS vnumber="1"`).
-fn attr(tag: &str, name: &str) -> Option<String> {
+pub(crate) fn attr(tag: &str, name: &str) -> Option<String> {
     let lower = tag.to_ascii_lowercase();
     let mut from = 0;
     while let Some(at) = lower[from..].find(name) {

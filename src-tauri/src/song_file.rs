@@ -1,5 +1,5 @@
 //! Songs as a `.wbsongs` file: the whole library written out as plain JSON, and read back in.
-//! Importing only adds: a song that is already in the library (same title, language and lyrics) is skipped,
+//! Importing (here and from other apps, see `song_import`) only adds: a song that is already in the library (same title, language and lyrics) is skipped,
 //! and one with the same title but other lyrics becomes a separate song.
 
 use crate::songs::{self, SongInput};
@@ -11,15 +11,22 @@ const FORMAT: &str = "worshipbeam-songs";
 /// A songs file bigger than this is not a songs file.
 pub const MAX_FILE_BYTES: u64 = 100 * 1024 * 1024;
 
-#[derive(Serialize, Deserialize)]
-struct FileSong {
-    title: String,
-    lang: String,
-    body: String,
+/// One song as read from a file, before it is checked or added to the library.
+#[derive(Serialize, Deserialize, Debug, Default)]
+pub struct FileSong {
+    pub title: String,
+    pub lang: String,
+    pub body: String,
     #[serde(default)]
-    author: Option<String>,
+    pub author: Option<String>,
     #[serde(default)]
-    key: Option<String>,
+    pub key: Option<String>,
+    /// Why an importer cannot use this song (it is listed in the preview, never added).
+    #[serde(skip)]
+    pub problem: Option<String>,
+    /// Count the song as already there when the library has the same lyrics under any title, however they are spaced.
+    #[serde(skip)]
+    pub match_lyrics: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -39,7 +46,7 @@ pub struct ImportResult {
 pub fn export(conn: &Connection) -> Result<(String, usize), String> {
     let mut st = conn.prepare("SELECT title, lang, body, author, key FROM songs ORDER BY id").map_err(|e| e.to_string())?;
     let songs: Vec<FileSong> = st
-        .query_map([], |r| Ok(FileSong { title: r.get(0)?, lang: r.get(1)?, body: r.get(2)?, author: r.get(3)?, key: r.get(4)? }))
+        .query_map([], |r| Ok(FileSong { title: r.get(0)?, lang: r.get(1)?, body: r.get(2)?, author: r.get(3)?, key: r.get(4)?, ..Default::default() }))
         .map_err(|e| e.to_string())?
         .collect::<Result<_, _>>()
         .map_err(|e| e.to_string())?;
@@ -48,11 +55,66 @@ pub fn export(conn: &Connection) -> Result<(String, usize), String> {
     Ok((text, count))
 }
 
+/// What makes two songs the same one: title, language and lyrics.
 fn identity(title: &str, lang: &str, body: &str) -> String {
     format!("{}\0{}\0{}", crate::db::nfc(title.trim()), lang.trim().to_ascii_lowercase(), crate::db::nfc(body.replace("\r\n", "\n").trim()))
 }
 
-pub fn import(conn: &Connection, text: &str) -> Result<ImportResult, String> {
+impl FileSong {
+    /// Why this song cannot be added, if it cannot. Such a song never counts as seen, so it cannot hide another one.
+    pub fn why_not(&self) -> Option<String> {
+        self.problem.clone().or_else(|| songs::check(&self.title, &self.lang, &self.body).err().map(|e| e.0.to_string()))
+    }
+}
+
+/// The words alone: no tags, chords, transliteration, spacing, punctuation or verse numbers. None when no words are
+/// left (an instrumental of only chords, say): such songs cannot be told apart this way.
+fn lyrics_identity(lang: &str, body: &str) -> Option<String> {
+    let words: String = crate::lyrics::slides(&crate::db::nfc(body))
+        .iter()
+        .flat_map(|s| s.text.chars())
+        .filter(|c| !(c.is_whitespace() || c.is_ascii_punctuation() || c.is_ascii_digit() || matches!(c, '\u{200b}'..='\u{200d}' | '\u{2013}'..='\u{2026}')))
+        .flat_map(char::to_lowercase)
+        .collect();
+    (!words.is_empty()).then(|| format!("{}\0{words}", lang.trim().to_ascii_lowercase()))
+}
+
+/// The songs already in the library, and those met so far in the file being imported.
+pub struct Seen {
+    exact: HashSet<String>,
+    lyrics: HashSet<String>,
+}
+
+impl Seen {
+    /// `songs` are the ones about to be imported: comparing lyrics is only prepared when one of them asks for it.
+    pub fn new(conn: &Connection, songs: &[FileSong]) -> Result<Self, String> {
+        let by_lyrics = songs.iter().any(|s| s.match_lyrics);
+        let mut seen = Seen { exact: HashSet::new(), lyrics: HashSet::new() };
+        let mut st = conn.prepare("SELECT title, lang, body FROM songs").map_err(|e| e.to_string())?;
+        let mut rows = st.query([]).map_err(|e| e.to_string())?;
+        while let Some(r) = rows.next().map_err(|e| e.to_string())? {
+            let get = |i| r.get::<_, String>(i).map_err(|e| e.to_string());
+            let (title, lang, body) = (get(0)?, get(1)?, get(2)?);
+            seen.exact.insert(identity(&title, &lang, &body));
+            if by_lyrics {
+                seen.lyrics.extend(lyrics_identity(&lang, &body));
+            }
+        }
+        Ok(seen)
+    }
+
+    /// Whether the song is not there yet. It counts as there from now on.
+    pub fn insert(&mut self, s: &FileSong) -> bool {
+        let new = self.exact.insert(identity(&s.title, &s.lang, &s.body));
+        match lyrics_identity(&s.lang, &s.body).filter(|_| s.match_lyrics) {
+            Some(words) => self.lyrics.insert(words) && new,
+            None => new,
+        }
+    }
+}
+
+/// The songs of a `.wbsongs` file.
+pub fn parse(text: &str) -> Result<Vec<FileSong>, String> {
     let file: SongsFile = serde_json::from_str(text).map_err(|_| "That is not a WorshipBeam songs file.".to_string())?;
     if file.format != FORMAT {
         return Err("That is not a WorshipBeam songs file.".into());
@@ -60,19 +122,28 @@ pub fn import(conn: &Connection, text: &str) -> Result<ImportResult, String> {
     if file.version > 1 {
         return Err("That songs file was made by a newer version of WorshipBeam. Update the app to read it.".into());
     }
-    let mut have: HashSet<String> = {
-        let mut st = conn.prepare("SELECT title, lang, body FROM songs").map_err(|e| e.to_string())?;
-        let rows = st.query_map([], |r| Ok(identity(&r.get::<_, String>(0)?, &r.get::<_, String>(1)?, &r.get::<_, String>(2)?))).map_err(|e| e.to_string())?;
-        rows.collect::<Result<_, _>>().map_err(|e| e.to_string())?
-    };
+    Ok(file.songs)
+}
+
+/// Adds songs to the library in one transaction. `search_extra[i]` is the Latin spelling of song `i`, for search.
+/// Songs that are already there are skipped, unless the user asked for the `duplicates` too. `progress(done)` is called
+/// before each song.
+pub fn add(conn: &Connection, songs: Vec<FileSong>, search_extra: &[Option<String>], duplicates: bool, progress: &dyn Fn(usize)) -> Result<ImportResult, String> {
+    let mut seen = Seen::new(conn, &songs)?;
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     let mut result = ImportResult { added: 0, skipped: 0, invalid: 0 };
-    for s in file.songs {
-        if !have.insert(identity(&s.title, &s.lang, &s.body)) {
+    for (i, s) in songs.into_iter().enumerate() {
+        progress(i);
+        if s.why_not().is_some() {
+            result.invalid += 1;
+            continue;
+        }
+        if !seen.insert(&s) && !duplicates {
             result.skipped += 1;
             continue;
         }
-        let input = SongInput { title: s.title, lang: s.lang, body: s.body, stanzas: None, author: s.author, key: s.key, search_extra: None };
+        let extra = search_extra.get(i).cloned().flatten();
+        let input = SongInput { title: s.title, lang: s.lang, body: s.body, stanzas: None, author: s.author, key: s.key, search_extra: extra };
         if songs::create(&tx, input).is_ok() {
             result.added += 1;
         } else {
@@ -86,6 +157,36 @@ pub fn import(conn: &Connection, text: &str) -> Result<ImportResult, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn import(c: &Connection, text: &str) -> Result<ImportResult, String> {
+        add(c, parse(text)?, &[], false, &|_| {})
+    }
+
+    #[test]
+    fn a_song_that_cannot_be_added_does_not_hide_another() {
+        let c = library();
+        let song = |title: &str, body: &str| FileSong { title: title.into(), lang: "en".into(), body: body.into(), match_lyrics: true, ..Default::default() };
+        let songs = vec![song("", "Same words"), song("Titled", "Same words"), song("A", ""), song("B", "")];
+        assert_eq!(add(&c, songs, &[], false, &|_| {}).unwrap(), ImportResult { added: 1, skipped: 0, invalid: 3 });
+    }
+
+    #[test]
+    fn songs_with_no_words_are_not_matched_by_their_words() {
+        let c = library();
+        let song = |title: &str, body: &str| FileSong { title: title.into(), lang: "en".into(), body: body.into(), match_lyrics: true, ..Default::default() };
+        let songs = vec![song("One", "[G] [C]"), song("Two", "[Am] [F]")];
+        assert_eq!(add(&c, songs, &[], false, &|_| {}).unwrap(), ImportResult { added: 2, skipped: 0, invalid: 0 });
+    }
+
+    #[test]
+    fn duplicates_are_added_when_asked_for() {
+        let c = library();
+        song(&c, "Amazing", "en", "Amazing grace");
+        let (text, _) = export(&c).unwrap();
+        assert_eq!(add(&c, parse(&text).unwrap(), &[], true, &|_| {}).unwrap(), ImportResult { added: 1, skipped: 0, invalid: 0 });
+        let n: i64 = c.query_row("SELECT COUNT(*) FROM songs", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 2);
+    }
 
     fn library() -> Connection {
         let c = Connection::open_in_memory().unwrap();

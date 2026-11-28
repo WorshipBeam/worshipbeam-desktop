@@ -373,8 +373,20 @@ function pageBibles(versions) {
   return [heading('Bible versions', 'Download more Bibles, or remove ones you do not use.'), manage];
 }
 
+function pageSongs(importSongs) {
+  const open = el('button', 'btn', 'Import songs');
+  open.type = 'button';
+  open.addEventListener('click', () => importSongs());
+  return [
+    heading('Import songs'),
+    el('div', 'hint', 'Add songs from VerseView, OpenLP, OpenSong, text files or WorshipBeam. You can check them before they are added, and you choose whether songs already in your library are imported again.'),
+    open,
+  ];
+}
+
 let settingsDialogOpen = false;
-export function showSettings({ store, versions, page: first = 'general' }) {
+// `importSongs()` opens the Import songs dialog (the page refreshes its song list afterwards).
+export function showSettings({ store, versions, importSongs, page: first = 'general' }) {
   if (settingsDialogOpen) return;
   settingsDialogOpen = true;
   openModal({
@@ -388,6 +400,7 @@ export function showSettings({ store, versions, page: first = 'general' }) {
         general: () => general.nodes,
         output: () => pageOutput(store),
         fonts: () => pageFonts(store, versions),
+        songs: () => pageSongs(importSongs),
         bibles: () => pageBibles(versions),
         remote: () => pageRemote(),
         support: () => [createDiagnosticsSection(), el('div', 'form-section', 'Reset'), ...resetSection(store, general.select)],
@@ -397,7 +410,7 @@ export function showSettings({ store, versions, page: first = 'general' }) {
       const show = (id) => page.replaceChildren(...(pages[id] ??= builders[id]()));
       const tabs = createTabs({
         label: 'Settings sections',
-        tabs: [{ id: 'general', label: 'General' }, { id: 'output', label: 'Output' }, { id: 'fonts', label: 'Fonts' }, { id: 'bibles', label: 'Bibles' }, { id: 'remote', label: 'Remote' }, { id: 'support', label: 'Problems & reset' }],
+        tabs: [{ id: 'general', label: 'General' }, { id: 'output', label: 'Output' }, { id: 'fonts', label: 'Fonts' }, { id: 'songs', label: 'Songs' }, { id: 'bibles', label: 'Bibles' }, { id: 'remote', label: 'Remote' }, { id: 'support', label: 'Problems & reset' }],
         value: first,
         onChange: show,
       });

@@ -301,6 +301,11 @@ fn clean(input: SongInput) -> Result<SongInput, Invalid> {
     Ok(SongInput { title, lang, body, stanzas: None, author: blank(input.author), key: blank(input.key), search_extra: blank(input.search_extra) })
 }
 
+/// Why a song could not be saved, if it could not.
+pub fn check(title: &str, lang: &str, body: &str) -> Result<(), Invalid> {
+    clean(SongInput { title: title.into(), lang: lang.into(), body: body.into(), stanzas: None, author: None, key: None, search_extra: None }).map(|_| ())
+}
+
 /// What the search index holds for a song: its lyrics, any hand-written transliteration, then the automatic one.
 fn search_text(s: &SongInput) -> String {
     let plain = lyrics::plain_text(&s.body);
