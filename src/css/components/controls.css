@@ -19,6 +19,7 @@
 .btn.danger:hover:not(:disabled) { filter: brightness(1.1); }
 .btn.danger:active:not(:disabled) { filter: brightness(0.9); }
 .btn.small { height: 22px; padding: 0 8px; font-size: 12px; }
+.btn.menu-btn { display: inline-flex; align-items: center; gap: 4px; padding-right: 5px; } /* a button that opens a menu */
 .btn:disabled { opacity: 0.45; }
 
 .input {

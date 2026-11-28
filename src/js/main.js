@@ -697,9 +697,20 @@ const importSongs = (paths) => openSongImport({
   paths,
   onImported: () => { loadSongLanguages(); runSearch(); },
 });
-$('btn-song-import').addEventListener('click', () => importSongs());
-$('btn-song-online').addEventListener('click', () => {
-  openOnlineSongs({ query: search.value, onAdded: (id) => { loadSongLanguages(); revealSong(id); } });
+const searchOnline = () => openOnlineSongs({ query: search.value, onAdded: (id) => { loadSongLanguages(); revealSong(id); } });
+// One button with a menu of the places songs can come from.
+const importButton = $('btn-song-import');
+importButton.append(icon('chevron-down', 12));
+importButton.addEventListener('click', () => {
+  const r = importButton.getBoundingClientRect();
+  openContextMenu({
+    x: r.left,
+    y: r.bottom,
+    items: [
+      { label: 'From this computer…', onClick: () => importSongs() },
+      { label: 'Search online…', onClick: searchOnline },
+    ],
+  });
 });
 // Something that arrives from outside (lyrics sent by the web window, a songs file) waits until every open dialog is
 // closed, so nothing is hidden under it. One job per kind: a newer one replaces the one still waiting.
