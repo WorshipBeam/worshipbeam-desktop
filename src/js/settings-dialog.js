@@ -12,6 +12,7 @@ import { createDiagnosticsSection } from './error-log.js';
 import { createOutputSettings, updateDisplay, CHORD_SIZES, CHORD_COLORS, CHORD_WEIGHTS } from './display.js';
 import { createFontSelect } from './components/font-select.js';
 import { languageName } from './components/form.js';
+import { openSongExport } from './song-export.js';
 import { SCRIPT_OF, sampleText } from './fonts.js';
 import { openLanguagePicker } from './components/language-select.js';
 import { getJson, setJson, livePreviewOn, setPref } from './prefs.js';
@@ -377,10 +378,16 @@ function pageSongs(importSongs) {
   const open = el('button', 'btn', 'Import songs');
   open.type = 'button';
   open.addEventListener('click', () => importSongs());
+  const save = el('button', 'btn', 'Export songs');
+  save.type = 'button';
+  save.addEventListener('click', () => openSongExport());
   return [
     heading('Import songs'),
     el('div', 'hint', 'Add songs from VerseView, OpenLP, OpenSong, text files or WorshipBeam. You can check them before they are added, and you choose whether songs already in your library are imported again.'),
     open,
+    heading('Export songs'),
+    el('div', 'hint', 'Save songs from your library to a WorshipBeam file, as a backup or to import on another computer. You choose which songs go in.'),
+    save,
   ];
 }
 

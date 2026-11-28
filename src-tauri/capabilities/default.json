@@ -61,6 +61,7 @@
     "allow-download-bible",
     "allow-export-run-sheet-text",
     "allow-export-songs",
+    "allow-list-export-songs",
     "allow-export-theme",
     "allow-get-app-version",
     "allow-get-song",

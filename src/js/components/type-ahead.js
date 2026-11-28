@@ -1,15 +1,16 @@
 // Type-ahead for lists and grids: typing characters jumps to the first item whose label starts with them.
-// Unicode-aware (NFC, locale case folding) so Indic scripts work; the typed text resets after 700 ms.
+// Unicode-aware (NFC, locale case folding) so Indic scripts work; the typed text resets after a short pause.
+const PAUSE_MS = 700; // typing after a pause this long starts a new word
 export function createTypeAhead(getLabel) {
   let typed = '';
   let typedAt = 0;
   return {
     // True while characters typed a moment ago still count (a space then belongs to the word, not to the list).
-    get active() { return typed.length > 0; },
+    get active() { return typed.length > 0 && performance.now() - typedAt <= PAUSE_MS; },
     // Returns the index to jump to, or -1.
     press(ch, items, selected) {
       const now = performance.now();
-      typed = now - typedAt > 700 ? ch : typed + ch;
+      typed = now - typedAt > PAUSE_MS ? ch : typed + ch;
       typedAt = now;
       const needle = typed.normalize('NFC').toLocaleLowerCase();
       const n = items.length;

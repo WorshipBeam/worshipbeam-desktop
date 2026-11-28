@@ -112,6 +112,7 @@ export const remotePublish = (json) => invoke('remote_publish', { json });
 export const browserOutputStart = (port, lan) => invoke('browser_output_start', { port, lan });
 export const browserOutputStop = () => invoke('browser_output_stop');
 export const browserOutputPublish = (json) => invoke('browser_output_publish', { json });
-export const exportSongs = (path) => invoke('export_songs', { path });
+export const listExportSongs = (query) => invoke('list_export_songs', { query });
+export const exportSongs = (path, ids) => invoke('export_songs', { path, ids });
 export const previewSongImport = (source, paths, lang) => invoke('preview_song_import', { source, paths, lang });
 export const importSongFiles = (source, paths, lang, searchExtra, duplicates, expected) => invoke('import_song_files', { source, paths, lang, searchExtra, duplicates, expected });

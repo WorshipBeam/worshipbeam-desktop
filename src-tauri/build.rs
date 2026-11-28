@@ -44,6 +44,7 @@ const COMMANDS: &[&str] = &[
     "download_bible",
     "export_run_sheet_text",
     "export_songs",
+    "list_export_songs",
     "export_theme",
     "get_app_version",
     "get_app_build",

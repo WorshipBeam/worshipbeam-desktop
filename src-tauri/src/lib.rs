@@ -691,15 +691,27 @@ fn songs_file_path(path: &str) -> Result<&std::path::Path, String> {
     Ok(p)
 }
 
-/// Writes every song in the library to a `.wbsongs` file at a place the user chose. Returns how many songs it holds.
+/// The songs to choose from for an export: every one that matches `query` (all of them, by title, when it is empty).
 #[tauri::command]
-async fn export_songs(app: tauri::AppHandle, path: String) -> Result<usize, String> {
+async fn list_export_songs(app: tauri::AppHandle, query: String) -> Result<Vec<songs::SongHit>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let s = app.state::<Dbs>();
+        let c = s.songs.lock().map_err(err)?;
+        songs::search(&c, &query, None, i64::MAX as usize).map_err(err)
+    })
+    .await
+    .map_err(err)?
+}
+
+/// Writes the chosen songs to a `.wbsongs` file at a place the user chose. Returns how many songs it holds.
+#[tauri::command]
+async fn export_songs(app: tauri::AppHandle, path: String, ids: Vec<i64>) -> Result<usize, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let target = songs_file_path(&path)?;
         let (text, count) = {
             let s = app.state::<Dbs>();
             let c = s.songs.lock().map_err(err)?;
-            song_file::export(&c)?
+            song_file::export(&c, &ids)?
         };
         std::fs::write(target, text).map_err(err)?;
         Ok(count)
@@ -1142,6 +1154,7 @@ pub fn run() {
             reset_themes,
             export_theme,
             export_songs,
+            list_export_songs,
             song_import::preview_song_import,
             song_import::import_song_files,
             import_theme,

@@ -11,6 +11,7 @@ export function createListbox({
   getLabel = null,    // (item) => string; enables Unicode type-ahead
   onSelect = () => {},
   onActivate = () => {},
+  onToggle = null,    // (item, index) => void; for lists with a check on each row: a click or Space turns it on or off
   onPick = () => {},  // user-driven selection (click or keys), even when the row was already selected
   pageKeys = true,    // false lets PageUp/PageDown bubble to the global shortcut registry
   isHidden = null,    // (item, index) => boolean; a hidden row is not drawn and the keys step over it (a collapsed group)
@@ -151,6 +152,11 @@ export function createListbox({
     return Math.max(1, Math.floor(el.clientHeight / h) - 1);
   }
 
+  function type(ch) {
+    const i = typeAhead.press(ch, items, selected);
+    if (i >= 0) pick(i);
+  }
+
   el.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target !== el && e.target.closest('button, input, select, textarea')) return; // a control inside a row keeps its own keys
@@ -177,12 +183,16 @@ export function createListbox({
       case 'PageDown': if (pageKeys) pick(nearestShown(selected + pageSize())); else handled = false; break;
       case 'PageUp': if (pageKeys) pick(nearestShown(selected - pageSize(), -1)); else handled = false; break;
       case 'Enter': if (selected >= 0) onActivate(items[selected], selected); break;
-      case ' ': if (getLabel || selected < 0) handled = false; else onActivate(items[selected], selected); break;
+      case ' ':
+        if (typeAhead.active) type(' '); // part of what is being typed
+        else if (onToggle && selected >= 0) onToggle(items[selected], selected);
+        else if (getLabel || selected < 0) handled = false;
+        else onActivate(items[selected], selected);
+        break;
       default:
         handled = false;
-        if (getLabel && e.key.length === 1 && !(e.key === ' ' && !typeAhead.active)) {
-          const i = typeAhead.press(e.key, items, selected);
-          if (i >= 0) pick(i);
+        if (getLabel && e.key.length === 1) {
+          type(e.key);
           handled = true;
         }
     }
@@ -193,7 +203,9 @@ export function createListbox({
     const row = e.target.closest('.row');
     if (!row) return;
     el.focus();
-    pick(Number(row.dataset.index), true);
+    const i = Number(row.dataset.index);
+    pick(i, true);
+    onToggle?.(items[i], i);
   });
   inner.addEventListener('dblclick', (e) => {
     const row = e.target.closest('.row');

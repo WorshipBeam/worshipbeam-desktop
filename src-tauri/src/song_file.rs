@@ -1,4 +1,4 @@
-//! Songs as a `.wbsongs` file: the whole library written out as plain JSON, and read back in.
+//! Songs as a `.wbsongs` file: songs of the library written out as plain JSON, and read back in.
 //! Importing (here and from other apps, see `song_import`) only adds: a song that is already in the library (same title, language and lyrics) is skipped,
 //! and one with the same title but other lyrics becomes a separate song.
 
@@ -43,13 +43,22 @@ pub struct ImportResult {
     pub invalid: usize,
 }
 
-pub fn export(conn: &Connection) -> Result<(String, usize), String> {
-    let mut st = conn.prepare("SELECT title, lang, body, author, key FROM songs ORDER BY id").map_err(|e| e.to_string())?;
-    let songs: Vec<FileSong> = st
-        .query_map([], |r| Ok(FileSong { title: r.get(0)?, lang: r.get(1)?, body: r.get(2)?, author: r.get(3)?, key: r.get(4)?, ..Default::default() }))
-        .map_err(|e| e.to_string())?
-        .collect::<Result<_, _>>()
-        .map_err(|e| e.to_string())?;
+/// The songs with these ids as the text of a `.wbsongs` file, and how many of them there are.
+pub fn export(conn: &Connection, ids: &[i64]) -> Result<(String, usize), String> {
+    let wanted: HashSet<i64> = ids.iter().copied().collect();
+    let mut st = conn.prepare("SELECT id, title, lang, body, author, key FROM songs ORDER BY id").map_err(|e| e.to_string())?;
+    let mut rows = st.query([]).map_err(|e| e.to_string())?;
+    let mut songs = Vec::new();
+    while let Some(r) = rows.next().map_err(|e| e.to_string())? {
+        let text = |i| r.get::<_, String>(i).map_err(|e| e.to_string());
+        let optional = |i| r.get::<_, Option<String>>(i).map_err(|e| e.to_string());
+        if wanted.contains(&r.get(0).map_err(|e| e.to_string())?) {
+            songs.push(FileSong { title: text(1)?, lang: text(2)?, body: text(3)?, author: optional(4)?, key: optional(5)?, ..Default::default() });
+        }
+    }
+    if songs.is_empty() {
+        return Err("Select at least one song to export.".into());
+    }
     let count = songs.len();
     let text = serde_json::to_string_pretty(&SongsFile { format: FORMAT.into(), version: 1, songs }).map_err(|e| e.to_string())?;
     Ok((text, count))
@@ -158,6 +167,24 @@ pub fn add(conn: &Connection, songs: Vec<FileSong>, search_extra: &[Option<Strin
 mod tests {
     use super::*;
 
+    fn export_all(c: &Connection) -> (String, usize) {
+        let ids: Vec<i64> = c.prepare("SELECT id FROM songs").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
+        export(c, &ids).unwrap()
+    }
+
+    #[test]
+    fn only_the_chosen_songs_are_exported() {
+        let c = library();
+        song(&c, "Amazing", "en", "Amazing grace");
+        song(&c, "എന്റെ നായകൻ", "ml", "ഒന്നാം വരി");
+        song(&c, "என் தேவன்", "ta", "முதல் வரி");
+        let ids: Vec<i64> = c.prepare("SELECT id FROM songs WHERE lang IN ('ml','ta')").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
+        let (text, count) = export(&c, &ids).unwrap();
+        assert_eq!(count, 2);
+        assert_eq!(parse(&text).unwrap().iter().map(|s| s.lang.as_str()).collect::<Vec<_>>(), ["ml", "ta"]);
+        assert!(export(&c, &[]).is_err());
+    }
+
     fn import(c: &Connection, text: &str) -> Result<ImportResult, String> {
         add(c, parse(text)?, &[], false, &|_| {})
     }
@@ -182,7 +209,7 @@ mod tests {
     fn duplicates_are_added_when_asked_for() {
         let c = library();
         song(&c, "Amazing", "en", "Amazing grace");
-        let (text, _) = export(&c).unwrap();
+        let (text, _) = export_all(&c);
         assert_eq!(add(&c, parse(&text).unwrap(), &[], true, &|_| {}).unwrap(), ImportResult { added: 1, skipped: 0, invalid: 0 });
         let n: i64 = c.query_row("SELECT COUNT(*) FROM songs", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 2);
@@ -210,7 +237,7 @@ mod tests {
         let a = library();
         song(&a, "എന്റെ നായകൻ", "ml", "ഒന്നാം വരി\nരണ്ടാം വരി");
         song(&a, "Amazing", "en", "Amazing grace");
-        let (text, count) = export(&a).unwrap();
+        let (text, count) = export_all(&a);
         assert_eq!(count, 2);
         assert_eq!(import(&a, &text).unwrap(), ImportResult { added: 0, skipped: 2, invalid: 0 });
     }
@@ -219,7 +246,7 @@ mod tests {
     fn a_new_computer_gets_the_songs_and_a_changed_song_is_added_beside_the_old_one() {
         let a = library();
         song(&a, "Amazing", "en", "Amazing grace");
-        let (text, _) = export(&a).unwrap();
+        let (text, _) = export_all(&a);
         let b = library();
         song(&b, "Amazing", "en", "Amazing grace, how sweet");
         assert_eq!(import(&b, &text).unwrap(), ImportResult { added: 1, skipped: 0, invalid: 0 });
