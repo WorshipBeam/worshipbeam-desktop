@@ -1,7 +1,9 @@
 import { createSelect } from './components/select.js';
-import { colorControl, FG_PRESETS } from './components/color-control.js';
 import { openBackgroundPicker } from './background-picker.js';
 import { themeSwatch } from './theme-swatch.js';
+import { resolveTheme } from './theme.js';
+import { coveredBackground, paintSwatch } from './background.js';
+import { createWarning } from './components/help.js';
 import * as api from './api.js';
 import { getJson, setJson } from './prefs.js';
 import { CHORD_SIZES, CHORD_COLORS, CHORD_WEIGHTS, applyChordVars } from './chord-style.js';
@@ -21,7 +23,7 @@ export const DEFAULT_DISPLAY = {
   hideRepeats: 'show',   // 'show' | 'hide': repeat marks at the end of a song line, such as (2) or x2
   slideView: 'list',     // 'list' | 'grid': the slides of a song or item, as rows or as a grid of previews
   cardSize: 180,         // 120-360: the width of a slide card in the grid view, in px
-  cardBg: 'background',  // 'background' | 'white' | 'black': what the grid cards after the first one sit on
+  cardBg: 'black',       // 'background' | 'white' | 'black': what the grid cards after the first one sit on (black costs the least memory)
   blankBeforeSong: 'no', // 'no' | 'yes': Events tab, a blank slide (the background only) before each song's first slide
   translit: 'off',     // 'off' | 'both' | 'only': for songs
   translitBible: 'off', // the same, for Bible verses
@@ -88,7 +90,7 @@ function choice(label, options, get, set) {
 }
 
 // One button that shows the current default background and opens the picker.
-function backgroundControl(store, override = null) {
+function backgroundControl(store, tab, override = null) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'btn bg-button';
@@ -97,12 +99,18 @@ function backgroundControl(store, override = null) {
   const text = document.createElement('span');
   text.className = 'bg-button-text';
   btn.append(swatch, text);
+  // A warning beside the button when a theme's own background covers this choice; its tooltip says why.
+  const box = document.createElement('div');
+  box.className = 'bg-control';
+  const warning = createWarning();
+  box.append(btn, warning.el);
   btn.addEventListener('click', () => {
     if (override) { override.open(); return; } // e.g. the Events tab: edit the selected item instead
     const { display } = store.get();
     openBackgroundPicker({
       store,
       title: 'Default background',
+      theme: resolveTheme(tab === 'bible' ? display.themeIdBible : display.themeIdSongs, store),
       current: { mode: display.bgMode, color: display.bg, media_id: display.bgMedia, dim: display.bgDim, fit: display.bgFit },
       onPick: async (bg) => {
         const look = bg.mode === 'media' ? { bgMode: 'media', bgMedia: bg.media_id, bgDim: bg.dim, bgFit: bg.fit ?? 'cover' } : { bgMode: 'color', bg: bg.color };
@@ -111,21 +119,21 @@ function backgroundControl(store, override = null) {
     });
   });
   return {
-    el: btn,
+    el: box,
     sync() {
-      if (override) {
-        const d = override.describe();
-        text.textContent = d.label;
-        swatch.style.backgroundColor = d.color;
-        swatch.style.backgroundImage = d.image ? `url("${d.image}")` : 'none';
-        btn.disabled = d.disabled;
-        return;
-      }
       const { display, media } = store.get();
-      const m = display.bgMode === 'media' ? media[display.bgMedia] : null;
-      text.textContent = m ? m.name : `Color ${display.bg}`;
-      swatch.style.backgroundColor = m ? '#000000' : display.bg;
-      swatch.style.backgroundImage = m ? `url("${api.convertFileSrc(m.thumb ?? m.path)}")` : 'none';
+      let d = override?.describe();
+      if (!d) {
+        d = coveredBackground(resolveTheme(tab === 'bible' ? display.themeIdBible : display.themeIdSongs, store));
+        if (!d) {
+          const m = display.bgMode === 'media' ? media[display.bgMedia] : null;
+          d = { label: m ? m.name : `Color ${display.bg}`, color: m ? '#000000' : display.bg, image: m ? api.convertFileSrc(m.thumb ?? m.path) : null };
+        }
+      }
+      text.textContent = d.label;
+      paintSwatch(swatch, d);
+      btn.disabled = !!d.disabled;
+      warning.show(d.warning);
     },
   };
 }
@@ -195,12 +203,12 @@ export function displaySettingRows({ values, kind = null, sameLabel, set }) {
   return box;
 }
 
-export function createDisplayPanel(store, { tab = 'songs', background = null, backgroundLabel = 'Default background', itemTransition = null, itemText = null, theme = null, itemTitle = null, itemDisplay = null, openThemes = () => {} } = {}) {
+export function createDisplayPanel(store, { tab = 'songs', background = null, backgroundLabel = 'Default background', itemTransition = null, theme = null, itemTitle = null, itemDisplay = null, openThemes = () => {} } = {}) {
   const get = (k) => () => store.get().display[k];
   const set = settingSetter(store);
 
   const controls = [
-    [backgroundLabel, backgroundControl(store, background)],
+    [backgroundLabel, backgroundControl(store, tab, background)],
     ['Bible version', choice('Show the Bible version after the reference', [['show', 'Show'], ['hide', 'Hide']], get('showVersion'), set('showVersion'))],
     ['Stanza numbers', choice('Stanza numbers', [['show', 'Show'], ['hide', 'Hide']], get('hideNumbers'), set('hideNumbers'))],
     ['Repeat marks', choice('Repeat marks such as (2) or x2', [['show', 'Show'], ['hide', 'Hide']], get('hideRepeats'), set('hideRepeats'))],
@@ -236,28 +244,6 @@ export function createDisplayPanel(store, { tab = 'songs', background = null, ba
       },
     }]);
   }
-  if (itemText) {
-    // Events tab: this row edits the selected item's text color (it travels down the run sheet with the
-    // background), so it always matches what that item shows. It overrides the theme's text color.
-    const cc = colorControl(FG_PRESETS, 'Item text color', () => itemText.get(), (hex) => itemText.set(hex));
-    const reset = document.createElement('button');
-    reset.type = 'button';
-    reset.className = 'btn small';
-    reset.textContent = 'Default';
-    reset.title = 'Go back to the default text color for this item';
-    reset.addEventListener('click', () => itemText.reset());
-    cc.el.append(reset);
-    const at = controls.findIndex(([label]) => label === 'Item theme') + 1;
-    controls.splice(at, 0, ['Item text color', {
-      el: cc.el,
-      sync() {
-        cc.sync();
-        const off = itemText.disabled();
-        for (const b of cc.el.querySelectorAll('button')) b.disabled = off;
-        reset.disabled = off || !itemText.canReset();
-      },
-    }]);
-  }
   if (itemTransition) {
     // Events tab: the selected run-sheet item can use its own animation instead of the theme's.
     const sel = createSelect({ label: 'Animation for this item', onChange: (v) => itemTransition.set(v === '' ? null : v) });
@@ -271,7 +257,7 @@ export function createDisplayPanel(store, { tab = 'songs', background = null, ba
   body.className = 'settings';
   // On the Events tab the panel holds only what the selected item (or section) has of its own; the defaults for every item
   // are in the display settings of the Songs and Bible tabs. With nothing selected there is a line saying so.
-  const ITEM_ROWS = [backgroundLabel, 'Item theme', 'Item text color', 'Item animation'];
+  const ITEM_ROWS = [backgroundLabel, 'Item theme', 'Item animation'];
   let itemHeading = null;
   let itemBox = null;
   let noItem = null;

@@ -7,7 +7,7 @@ import { icon, grip } from './icons.js';
 import { getPref, setPref } from './prefs.js';
 import { showError } from './components/error-dialog.js';
 import { openBackgroundPicker } from './background-picker.js';
-import { describeBackground, toPayload } from './background.js';
+import { describeBackground, coveredBackground, paintSwatch, toPayload } from './background.js';
 import { loadMedia, itemFiles, filesBody } from './media.js';
 import { createVersionSelect } from './bible-library.js';
 import { createTransposeControl } from './components/transpose-control.js';
@@ -112,13 +112,14 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
         mark.append(icon(it.kind === 'audio' ? 'volume-2' : 'play', 14));
         row.append(mark);
       }
-      // Background chip: solid where an item sets its own background, faded where it just inherits one.
+      // Background chip: what shows behind the item. Solid where the item sets its own background, faded where it
+      // inherits one or its theme's own background covers it.
       const { display, media } = store.get();
-      const d = describeBackground(it.eff, display, media);
-      const chip = el('span', it.bg.mode === 'inherit' ? 'bg-chip inherited' : 'bg-chip');
-      chip.style.backgroundColor = d.color;
-      if (d.image) chip.style.backgroundImage = `url("${d.image}")`;
-      chip.title = `Background: ${d.label}${it.bg.mode === 'inherit' ? ' (same as above)' : ''}`;
+      const covered = coveredFor(it);
+      const d = covered ?? describeBackground(it.eff, display, media);
+      const chip = el('span', covered || it.bg.mode === 'inherit' ? 'bg-chip inherited' : 'bg-chip');
+      paintSwatch(chip, d);
+      chip.title = `Background: ${d.label}${!covered && it.bg.mode === 'inherit' ? ' (same as above)' : ''}`;
       row.append(chip);
     },
     onSelect: (_, i) => showItem(i),
@@ -179,7 +180,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       const mark = stanzaMarks(slides)[i];
       if (slide.design) row.classList.add('single-card'); // one preview, not stretched across the row
       if (slidesAsGrid() && (slide.media || slide.audio)) renderMediaGridCard(row, slide, n, { store });
-      else if ((slide.design || slidesAsGrid()) && cardable(slide)) renderSlideCard(row, slide, n, { store, display, themeId: themeOf(item, i), bg: item?.eff ?? null, first: i === 0, title: item?.title, eventName: event?.name, eventDate: event?.date, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.key : null, mark });
+      else if ((slide.design || slidesAsGrid()) && cardable(slide)) renderSlideCard(row, slide, n, { store, overrides: () => displayOfItem(item), themeId: themeOf(item, i), bg: item?.eff ?? null, first: i === 0, title: item?.title, eventName: event?.name, eventDate: event?.date, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.key : null, mark });
       else renderSlideRow(row, slide, n, display, showChords, mark);
     },
     onPick: (_, i) => { if (store.get().autoLive && !slides[i]?.audio) goLive(i); }, // audio never starts by itself
@@ -444,14 +445,21 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   // A picture or video item with several files puts the one of the slide that is live behind the screen.
   const FIT_MODES = { fit: 'contain', fill: 'cover', stretch: 'stretch' };
   const bgOf = (item, slideIndex = 0) => item.kind === 'camera'
-    ? { mode: 'camera', color: item.body, dim: 0, text: null, fit: 'contain', own: true }
+    ? { mode: 'camera', color: item.body, dim: 0, fit: 'contain', own: true }
     : (item.kind === 'image' || item.kind === 'video') && !item.missing
     ? (() => {
       const files = itemFiles(item);
       const file = files[Math.min(slideIndex, files.length - 1)] ?? { id: item.media_id, fit: null };
-      return { mode: 'media', color: null, media_id: file.id, dim: 0, text: null, fit: FIT_MODES[file.fit ?? item.media_fit ?? 'fit'] ?? 'contain', once: item.kind === 'video', autoplay: true, loop: item.repeat, own: true };
+      return { mode: 'media', color: null, media_id: file.id, dim: 0, fit: FIT_MODES[file.fit ?? item.media_fit ?? 'fit'] ?? 'contain', once: item.kind === 'video', autoplay: true, loop: item.repeat, own: true };
     })()
     : item.eff ?? null;
+
+  // What the Background button and the run-sheet square show when a theme's own background covers the item's, else null.
+  // A picture, video or live video item is its own background, which a theme never covers. A design that was deleted
+  // has no background of its own to speak of.
+  const coveredFor = (item) => (bgOf(item)?.own || (item.kind === 'design' && item.missing)
+    ? null
+    : coveredBackground(resolveTheme(themeOf(item), store), item.kind === 'design'));
 
   // The live slide keeps the background of its item, which can change when the run sheet is edited.
   function refreshLiveBackground() {
@@ -714,6 +722,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   let shownBg = store.get().display.bgMode;
   let shownBgColor = store.get().display.bg;
   let shownBgMedia = store.get().display.bgMedia;
+  let shownTheme = store.get().display.themeId;
   let shownTranslit = `${store.get().display.translit}|${store.get().display.translitBible}`;
   let shownChords = store.get().showChords;
   let shownBlank = store.get().display.blankBeforeSong;
@@ -721,11 +730,13 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     if (changed.includes('live')) refreshMarks();
     // A design gained or lost slides in the Designs tab: the item shows the new number of them.
     if (changed.includes('designs') && items[shown]?.kind === 'design' && !items[shown].missing && slides.length !== (s.designs[items[shown].design_id]?.slides.length ?? 1)) refreshSlides();
-    if (changed.includes('media') || (changed.includes('display') && (s.display.bgMode !== shownBg || s.display.bg !== shownBgColor || s.display.bgMedia !== shownBgMedia))) {
+    // A theme can have a background of its own, so a changed theme can change the chips too.
+    if (['media', 'themeList', 'designs'].some((k) => changed.includes(k)) || (changed.includes('display') && (s.display.bgMode !== shownBg || s.display.bg !== shownBgColor || s.display.bgMedia !== shownBgMedia || s.display.themeId !== shownTheme))) {
+      shownTheme = s.display.themeId;
       shownBg = s.display.bgMode;
       shownBgColor = s.display.bg;
       shownBgMedia = s.display.bgMedia;
-      if (items.length) runList.setItems(items, { keepSelection: true }); // chips show the new default
+      if (items.length) runList.setItems(items, { keepSelection: true }); // chips show the new backgrounds
       notifyBackground();
     }
     if (changed.includes('display') && s.display.blankBeforeSong !== shownBlank) {
@@ -1189,6 +1200,8 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   function describeSelectedBackground() {
     const it = selectedItem();
     if (!it) return { color: '#000000', image: null, label: 'Select an item', disabled: true };
+    const covered = coveredFor(it);
+    if (covered) return covered;
     const { display, media } = store.get();
     const d = describeBackground(it.eff, display, media);
     return { ...d, label: it.bg.mode === 'inherit' ? `${d.label} (same as above)` : d.label, disabled: false };
@@ -1201,6 +1214,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       store,
       title: it.kind === 'section' ? `Background of the section "${it.title}"` : `Background from "${it.title}" on`,
       current: it.bg,
+      theme: resolveTheme(themeOf(it), store),
       inheritLabel: 'Same as the item above',
       onPick: async (bg) => {
         await api.setItemBackground(it.id, toPayload(bg));
@@ -1453,23 +1467,6 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       describe: describeSelectedBackground,
       open: changeBackground,
       onChange: (cb) => bgListeners.push(cb),
-      // Text color of the selected item. It is stored with the background (and so inherited with it): changing
-      // it on an item that only inherits copies the background it shows into the item first.
-      getText: () => selectedItem()?.eff?.text ?? resolveTheme(themeOf(selectedItem()), store).color,
-      textDisabled: () => !selectedItem(),
-      canResetText: () => !!selectedItem() && selectedItem().bg.mode !== 'inherit' && !!selectedItem().bg.text,
-      async setText(text) {
-        const it = selectedItem();
-        if (!it) return;
-        const { display } = store.get();
-        const base = it.bg.mode !== 'inherit'
-          ? it.bg
-          : it.eff
-            ? { mode: it.eff.mode, color: it.eff.color, media_id: it.eff.media_id, dim: it.eff.dim, fit: it.eff.fit }
-            : { mode: display.bgMode, color: display.bg, media_id: display.bgMedia, dim: display.bgDim, fit: display.bgFit };
-        await api.setItemBackground(it.id, toPayload({ ...base, text }));
-        await loadItems(it.id);
-      },
       getTheme: () => selectedItem()?.theme_id ?? null,
       themeDisabled: () => !selectedItem() || selectedItem().kind === 'design', // a designed slide is its own theme; a section's theme covers the items under it
       async setTheme(themeId) {

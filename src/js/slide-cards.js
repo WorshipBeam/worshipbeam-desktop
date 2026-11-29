@@ -29,11 +29,17 @@ export function watchSlideView(store) {
 export const cardable = (slide) => slide.blank || slide.design || !slide.audio && !slide.media && !slide.summary && !slide.widget && slide.columns?.length > 0;
 
 // The theme without clocks, timers and scrolling text (they move, a preview should not), and without its own background unless asked.
-function previewTheme(theme, withBackground) {
+function previewTheme(theme, withBackground, media) {
   const keep = (layers) => layers
     .filter((l) => l.kind !== 'clock' && l.kind !== 'timer' && l.kind !== 'marquee')
     .map((l) => (l.children?.length ? { ...l, children: keep(l.children) } : l));
-  const background = withBackground || !theme.background ? theme.background : { ...theme.background, mode: 'inherit' };
+  let background = theme.background;
+  if (background && !withBackground) background = { ...background, mode: 'inherit' };
+  else if (background?.mode === 'image') { // a card is small: the picture's thumbnail, never the full file
+    const m = media[background.media_id];
+    const thumb = m && thumbUrl(m);
+    if (thumb) background = { ...background, url: thumb, video: false };
+  }
   return { ...theme, background, layers: keep(theme.layers ?? []) };
 }
 
@@ -45,23 +51,22 @@ function backgroundFor(ctx, display, media) {
   const m = media[ctx.bg?.media_id ?? display.bgMedia];
   const thumb = m && thumbUrl(m);
   if (thumb) return { ...bg, kind: 'image', url: thumb, poster: undefined };
-  return bg.kind === 'video' ? { kind: 'color', color: '#000000', text: bg.text } : bg;
+  return bg.kind === 'video' ? { kind: 'color', color: '#000000' } : bg;
 }
 
 const PLAIN = { white: '#ffffff', black: '#000000' };
 
 function stateFor(slide, ctx) {
   const { display: base, media } = ctx.store.get();
-  const display = ctx.display ?? base; // the item's own display settings, when it has any
+  const display = { ...base, ...ctx.overrides?.() }; // the event's and the item's own settings, over the current general ones
   // A designed slide is its own picture, so it always keeps its background.
   const plain = ctx.first || slide.design ? null : PLAIN[base.cardBg];
-  const background = backgroundFor(ctx, display, media);
-  // A plain card also replaces the theme's own background; the item's text color stays.
-  const theme = previewTheme(resolveTheme(ctx.themeId ?? null, ctx.store), !plain);
+  // A plain card also replaces the theme's own background.
+  const theme = previewTheme(resolveTheme(ctx.themeId ?? null, ctx.store), !plain, media);
   return {
     columns: slide.columns.map((c) => buildColumn(c, modeFor(c, display), hiddenMarks(display))),
     widget: null,
-    background: plain ? { kind: 'color', color: plain, text: background.text } : background,
+    background: plain ? { kind: 'color', color: plain } : backgroundFor(ctx, display, media),
     theme,
     info: { title: ctx.title ?? '', eventName: ctx.eventName ?? '', eventDate: ctx.eventDate ?? '', key: ctx.songKey ?? null, next: null, timer: null },
     black: false,
@@ -105,7 +110,7 @@ function sweepSoon() {
   });
 }
 
-// Fills a list row with a card for `slide`. ctx: { store, themeId, bg, first, title, eventName, eventDate, songKey, mark }
+// Fills a list row with a card for `slide`. ctx: { store, overrides, themeId, bg, first, title, eventName, eventDate, songKey, mark }
 // (mark: which stanza the slide belongs to, see stanzaMarks).
 export function renderSlideCard(row, slide, index, ctx) {
   row.classList.add('slide-card');

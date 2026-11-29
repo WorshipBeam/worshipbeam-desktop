@@ -346,7 +346,7 @@ export function createThemeView({ store, mode = 'theme' }) {
 
   function drawPreview(animate) {
     if (!draft) {
-      monitor.render({ columns: [], widget: null, background: { kind: 'color', color: '#000000', text: null }, theme: { font: 'sans', weight: 500, color: '#ffffff', align: 'center', shadow: 'none', line_height: 1.5, transition: 'none', transition_ms: 0, background: { mode: 'inherit' }, layers: [] }, transition: null, info: SAMPLE_INFO, black: false, display: store.get().display }, { animate: false });
+      monitor.render({ columns: [], widget: null, background: { kind: 'color', color: '#000000' }, theme: { font: 'sans', weight: 500, color: '#ffffff', align: 'center', shadow: 'none', line_height: 1.5, transition: 'none', transition_ms: 0, background: { mode: 'inherit' }, layers: [] }, transition: null, info: SAMPLE_INFO, black: false, display: store.get().display }, { animate: false });
       return;
     }
     monitor.render(previewState(sampleColumns()), animate ? { animate: true } : undefined);

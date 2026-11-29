@@ -219,7 +219,7 @@ const liveTheme = (live, blank) => {
 };
 
 // What Clear leaves: no picture or video, only a plain color.
-const plainBackground = (display) => ({ kind: 'color', color: display.bgMode === 'color' ? display.bg : '#000000', text: null });
+const plainBackground = (display) => ({ kind: 'color', color: display.bgMode === 'color' ? display.bg : '#000000' });
 
 // Which slide is live, so the output can tell a new slide that has the same words (a repeated chorus) from a changed setting.
 const slideOf = (live) => (live ? `${live.kind}|${live.key}|${live.index}` : null);
@@ -257,8 +257,9 @@ function outputStateFor(config) {
   const { themes } = store.get();
   // A designed slide is its own theme, so a screen's theme does not replace it.
   if (config.themeId != null && themes[config.themeId] && !isDesign(store.get().live?.theme)) state.theme = enrichTheme(themes[config.themeId].theme, store);
-  if (config.bgMode === 'color') state.background = { kind: 'color', color: config.bgColor, text: state.background.text };
-  if (config.bgMode === 'transparent') state.background = { kind: 'color', color: 'transparent', text: state.background.text };
+  // A screen's own background is what it shows (a stream overlay depends on it), so a theme's never covers it.
+  if (config.bgMode === 'color') state.background = { kind: 'color', color: config.bgColor, own: true };
+  if (config.bgMode === 'transparent') state.background = { kind: 'color', color: 'transparent', own: true };
   if (config.shows === 'info') {
     state.columns = [];
     state.widget = null;
@@ -945,11 +946,6 @@ const eventsBackground = {
   listeners: [],
   describe: () => eventsTarget?.describe() ?? { color: '#000000', image: null, label: 'Select an item', disabled: true },
   open: () => eventsTarget?.open(),
-  getText: () => eventsTarget?.getText() ?? resolveTheme(null, store).color,
-  setText: (hex) => eventsTarget?.setText(hex),
-  resetText: () => eventsTarget?.setText(null),
-  textDisabled: () => !eventsTarget || eventsTarget.textDisabled(),
-  canResetText: () => !!eventsTarget && eventsTarget.canResetText(),
   getTheme: () => eventsTarget?.getTheme() ?? null,
   setTheme: (id) => eventsTarget?.setTheme(id),
   themeDisabled: () => !eventsTarget || eventsTarget.themeDisabled(),
@@ -982,7 +978,6 @@ for (const slot of document.querySelectorAll('.settings-slot')) {
     itemTitle: eventsBackground.title,
     itemDisplay: eventsBackground.itemDisplay,
     itemTransition: { get: eventsBackground.getTransition, set: eventsBackground.setTransition, disabled: eventsBackground.transitionDisabled },
-    itemText: { get: eventsBackground.getText, set: eventsBackground.setText, reset: eventsBackground.resetText, disabled: eventsBackground.textDisabled, canReset: eventsBackground.canResetText },
   } : { tab, openThemes: () => switchTab('themes') });
   slot.append(toggle, panel);
   const sync = () => {

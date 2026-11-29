@@ -3,11 +3,13 @@ import { openModal } from './components/modal.js';
 import { createSelect } from './components/select.js';
 import { createListbox } from './components/listbox.js';
 import { el, field, input, textarea, confirmDialog } from './components/form.js';
+import { createWarning } from './components/help.js';
+import { resolveTheme } from './theme.js';
 import { createLanguageSelect } from './components/language-select.js';
 import { openBackgroundPicker } from './background-picker.js';
 import { themeSwatch } from './theme-swatch.js';
 import { openBibleDownloads, createVersionSelect } from './bible-library.js';
-import { describeBackground, toPayload } from './background.js';
+import { describeBackground, coveredBackground, paintSwatch, toPayload } from './background.js';
 import { getPref, setPref } from './prefs.js';
 import { showError } from './components/error-dialog.js';
 
@@ -53,7 +55,7 @@ export function openEventDialog({ store, event = null, templates = [], onSaved, 
 
   // The event's theme (an item can still use its own).
   let themeId = event?.theme_id ?? null;
-  const themeSel = createSelect({ label: 'Theme', onChange: (v) => { themeId = v === '' ? null : Number(v); } });
+  const themeSel = createSelect({ label: 'Theme', onChange: (v) => { themeId = v === '' ? null : Number(v); showBg(); } });
   themeSel.setOptions([{ value: '', label: 'Default theme' }, ...store.get().themeList.map((t) => ({ value: t.id, label: t.name, icon: () => themeSwatch(t, store) }))]);
   themeSel.setValue(themeId ?? '');
 
@@ -64,19 +66,25 @@ export function openEventDialog({ store, event = null, templates = [], onSaved, 
   const bgChip = el('span', 'bg-chip');
   const bgText = el('span', 'bg-button-text');
   bgBtn.append(bgChip, bgText);
+  const bgWarning = createWarning();
+  const bgRow = el('div', 'bg-control');
+  bgRow.append(bgBtn, bgWarning.el);
   function showBg() {
     const { display, media } = store.get();
     const inherited = bg.mode === 'inherit';
-    const d = describeBackground(inherited ? null : bg, display, media);
-    bgText.textContent = inherited ? 'Default background' : d.label;
-    bgChip.style.backgroundColor = d.color;
-    bgChip.style.backgroundImage = d.image ? `url("${d.image}")` : 'none';
+    const covered = coveredBackground(resolveTheme(themeId, store));
+    const d = covered ?? describeBackground(inherited ? null : bg, display, media);
+    bgText.textContent = !covered && inherited ? 'Default background' : d.label;
+    bgBtn.disabled = !!covered;
+    bgWarning.show(covered?.warning);
+    paintSwatch(bgChip, d);
   }
   bgBtn.addEventListener('click', () => {
     openBackgroundPicker({
       store,
       title: 'Event background',
       current: bg,
+      theme: resolveTheme(themeId, store),
       inheritLabel: 'Use the default background',
       onPick: async (picked) => { bg = picked; showBg(); },
     });
@@ -112,7 +120,7 @@ export function openEventDialog({ store, event = null, templates = [], onSaved, 
     title: event ? (event.template ? 'Edit template' : 'Edit event') : 'New event',
     onEnter: () => save(closeDialog),
     build(body) {
-      bgField.append(el('label', '', 'Background'), bgBtn);
+      bgField.append(el('label', '', 'Background'), bgRow);
       themeField.append(el('label', '', 'Theme'), themeSel.el);
       const startField = el('div', 'field');
       startField.append(el('label', '', 'Start from'), startSel.el);

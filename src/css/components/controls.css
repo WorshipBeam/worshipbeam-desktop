@@ -264,6 +264,11 @@
 .help-btn:hover { background: var(--hover); color: var(--text); }
 .help-btn:active, .help-btn[aria-expanded="true"] { background: var(--pressed); color: var(--text); }
 .help-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* The warning sign is the same button, drawn as a filled yellow triangle with a dark exclamation mark. */
+.help-btn.warn-btn { flex: none; width: 18px; height: 18px; margin: 0; border: 0; border-radius: 3px; color: var(--warn); }
+.help-btn.warn-btn:hover, .help-btn.warn-btn:active, .help-btn.warn-btn[aria-expanded="true"] { color: var(--warn); }
+.warn-btn .icon path:first-child { fill: currentColor; }
+.warn-btn .icon path:not(:first-child) { stroke: #1f1a0a; }
 .help-tip {
   position: fixed; z-index: 300; max-width: 300px; padding: 6px 9px;
   background: var(--panel); color: var(--text);

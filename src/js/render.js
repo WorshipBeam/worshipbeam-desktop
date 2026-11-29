@@ -46,7 +46,7 @@ export const FALLBACK_THEME = {
 };
 
 // A theme's own background, in the shape setBackground draws; null when the theme leaves it to the event.
-function themeBackground(b) {
+export function themeBackground(b) {
   if (!b || b.mode === 'inherit') return null;
   if (b.mode === 'color') return { kind: 'color', color: b.color };
   if (b.mode === 'gradient') return { kind: 'gradient', css: `linear-gradient(${b.angle}deg, ${b.color}, ${b.color2})` };
@@ -515,8 +515,8 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
   function setBackground(bg, display) {
     const plays = bg.once ? !preview || playItems() : video; // a video item plays on the output; a preview plays it only when it stands in for the output
     if (bg.kind === 'video' && !plays) bg = { ...bg, kind: 'image', url: bg.poster };
-    // Neither the text color nor the playback options change the layer, so they must not trigger a fade or restart the video.
-    const { text: _text, loop: _loop, autoplay: _autoplay, own: _own, ...look } = bg;
+    // The playback options do not change the layer, so they must not trigger a fade or restart the video.
+    const { loop: _loop, autoplay: _autoplay, own: _own, ...look } = bg;
     const key = JSON.stringify(look);
     if (key === bgKey) return;
     const first = bgKey === null;
@@ -1282,14 +1282,14 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       layoutWidget(theme);
       // A theme can force a plain screen color (a lower third keyed over video).
       const background = state.background ?? { kind: 'color', color: state.display.bg };
-      // An image, video or camera item is the content itself, so a theme's background never covers it.
+      // An image, video or camera item is the content itself, and a screen can have a background of its own: a theme's
+      // background covers neither.
       setBackground((!background.own && themeBackground(theme.background)) || background, state.display);
       syncVideo(state.black);
       // An item can have its own transition; otherwise the theme's applies.
       const transition = state.transition ?? theme.transition ?? 'fade';
       const speed = theme.transition_ms ?? 250;
       applyThemeStyle(stage, theme);
-      if (state.background?.text) stage.style.color = state.background.text; // set with the background, so it stays readable
       applyChordVars(stage, state.display, true); // for a screen that shows chords
       // Going to black, and back, fades the whole screen at the speed of the theme's transition.
       if (animate) stage.style.transitionDuration = transition === 'none' ? '0ms' : `${Math.max(200, Math.min(speed, 600))}ms`;

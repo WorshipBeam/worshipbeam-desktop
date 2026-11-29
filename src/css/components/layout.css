@@ -222,6 +222,7 @@
 .bg-chip { flex: none; width: 16px; height: 16px; border: 1px solid var(--border); border-radius: 3px; background-size: cover; background-position: center; }
 .bg-chip.inherited { opacity: 0.45; border-style: dashed; }
 .bg-button { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; overflow: hidden; text-align: left; }
+.bg-control { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .bg-button-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .thumb { flex: none; width: 56px; height: 36px; object-fit: cover; border-radius: 3px; background: #000; }
 

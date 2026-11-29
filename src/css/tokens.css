@@ -28,6 +28,7 @@
   --chord-red: #c0392b;
   --live-text: #ffffff;
   --input-bg: #ffffff;
+  --warn: #f0b429;
   --tag-verse: #2f6fdc;
   --tag-chorus: #d9822b;
   --tag-prechorus: #8b5cf6;
@@ -69,6 +70,7 @@
   --chord-red: #ff7b72;
   --live-text: #ffffff;
   --input-bg: #1d1e1f;
+  --warn: #f2c14e;
   --tag-verse: #3d8bd9;
   --tag-chorus: #d98a3a;
   --tag-prechorus: #9d7bf0;

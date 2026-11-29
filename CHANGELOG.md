@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- A card background switch in the grid view of slides: the slide background, or white or black cards after the first one.
 - Import songs from OpenLP, OpenSong, VerseView, plain text and chord files, and WorshipBeam song files, from the Songs tab or Settings > Songs. Check each song before it is added, and choose whether songs already in your library are imported again. VerseView songs typed for old non-Unicode fonts cannot be imported.
 - Export songs in Settings > Songs. Search, filter by language and select the songs to save in a WorshipBeam song file.
 - An audience preview in the remote. Point with a laser or draw in five colors, and it shows on the screens and the stream. Each slide keeps its drawings while the app is open.
@@ -30,8 +31,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Videos no longer have an Auto play setting: a video starts when it goes live.
 - A theme's Background choice "Use the event's background" is now "Use the current background".
 
+### Removed
+
+- Item text color in the Events tab. Text colors now come from the theme: to give one item other colors, duplicate the theme and choose the copy under Item theme. Colors set on items before are no longer used.
+
 ### Fixed
 
+- A theme's own background covered the one chosen in the app without saying so. The Background button is now turned off then, with a yellow warning that says why.
+- The small background squares in the run sheet show a theme's own background instead of the one it covers.
+- A screen set to Plain color or See-through shows that, also when the theme has a background of its own.
+- The background chooser shows its sample text in the color of the theme in use.
 - Sections in the remote's run sheet show as headings instead of items that open.
 - Typing in a list to jump to a title works with titles of more than one word.
 - Picture, video and audio lists in the Media tab showed their rows squeezed.

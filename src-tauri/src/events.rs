@@ -228,9 +228,6 @@ pub struct Bg {
     pub media_id: Option<i64>,
     #[serde(default)]
     pub dim: i64,
-    /// Text color to use with this background (None: the default text color).
-    #[serde(default)]
-    pub text: Option<String>,
     /// How an image or video fills the screen: "cover" (fill and crop), "contain" (fit inside) or "stretch".
     #[serde(default)]
     pub fit: Option<String>,
@@ -238,7 +235,7 @@ pub struct Bg {
 
 impl Default for Bg {
     fn default() -> Self {
-        Bg { mode: "inherit".into(), color: None, media_id: None, dim: 0, text: None, fit: None }
+        Bg { mode: "inherit".into(), color: None, media_id: None, dim: 0, fit: None }
     }
 }
 
@@ -250,7 +247,6 @@ pub struct EffBg {
     pub color: Option<String>,
     pub media_id: Option<i64>,
     pub dim: i64,
-    pub text: Option<String>,
     pub fit: Option<String>,
     pub from: Option<i64>,
 }
@@ -262,16 +258,11 @@ fn hex_color(c: &str) -> Option<String> {
 }
 
 fn clean_bg(conn: &Connection, bg: Bg) -> Result<Bg, String> {
-    // An empty text color means "default".
-    let text = match bg.text.as_deref().filter(|t| !t.trim().is_empty()) {
-        Some(t) => Some(hex_color(t).ok_or("Choose a valid text color.")?),
-        None => None,
-    };
     match bg.mode.as_str() {
         "inherit" => Ok(Bg::default()),
         "color" => {
             let color = hex_color(bg.color.as_deref().unwrap_or("")).ok_or("Choose a color.")?;
-            Ok(Bg { mode: "color".into(), color: Some(color), media_id: None, dim: 0, text, fit: None })
+            Ok(Bg { mode: "color".into(), color: Some(color), media_id: None, dim: 0, fit: None })
         }
         "media" => {
             let id = bg.media_id.ok_or("Choose an image.")?;
@@ -286,7 +277,7 @@ fn clean_bg(conn: &Connection, bg: Bg) -> Result<Bg, String> {
             if !["cover", "contain", "stretch"].contains(&fit) {
                 return Err("Unknown fit option.".into());
             }
-            Ok(Bg { mode: "media".into(), color: None, media_id: Some(id), dim: bg.dim, text, fit: Some(fit.to_string()) })
+            Ok(Bg { mode: "media".into(), color: None, media_id: Some(id), dim: bg.dim, fit: Some(fit.to_string()) })
         }
         _ => Err("Unknown background type.".into()),
     }
@@ -296,8 +287,8 @@ fn set_background(conn: &Connection, table: &str, id: i64, bg: Bg) -> Result<(),
     let bg = clean_bg(conn, bg)?;
     let n = conn
         .execute(
-            &format!("UPDATE {table} SET bg_mode=?1, bg_color=?2, bg_media=?3, bg_dim=?4, bg_text=?5, bg_fit=?6 WHERE id=?7"),
-            params![bg.mode, bg.color, bg.media_id, bg.dim, bg.text, bg.fit, id],
+            &format!("UPDATE {table} SET bg_mode=?1, bg_color=?2, bg_media=?3, bg_dim=?4, bg_fit=?5 WHERE id=?6"),
+            params![bg.mode, bg.color, bg.media_id, bg.dim, bg.fit, id],
         )
         .map_err(|e| e.to_string())?;
     if n == 0 {
@@ -351,7 +342,7 @@ pub fn set_item_background(conn: &Connection, id: i64, bg: Bg) -> Result<(), Str
 }
 
 fn bg_from_row(r: &rusqlite::Row) -> rusqlite::Result<Bg> {
-    Ok(Bg { mode: r.get("bg_mode")?, color: r.get("bg_color")?, media_id: r.get("bg_media")?, dim: r.get("bg_dim")?, text: r.get("bg_text")?, fit: r.get("bg_fit")? })
+    Ok(Bg { mode: r.get("bg_mode")?, color: r.get("bg_color")?, media_id: r.get("bg_media")?, dim: r.get("bg_dim")?, fit: r.get("bg_fit")? })
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -385,7 +376,7 @@ fn clean_event(input: EventInput) -> Result<String, String> {
 pub fn list_events(conn: &Connection, templates: bool) -> rusqlite::Result<Vec<EventRow>> {
     let mut st = conn.prepare(
         "SELECT e.id, e.name, e.date, (SELECT count(*) FROM event_items i WHERE i.event_id = e.id AND i.kind <> 'section'),
-                e.bg_mode, e.bg_color, e.bg_media, e.bg_dim, e.bg_text, e.bg_fit, e.theme_id, e.template, e.notes, e.display
+                e.bg_mode, e.bg_color, e.bg_media, e.bg_dim, e.bg_fit, e.theme_id, e.template, e.notes, e.display
          FROM events e WHERE e.template = ?1 ORDER BY COALESCE(e.date, '') DESC, e.id DESC",
     )?;
     let rows = st.query_map([templates], |r| {
@@ -403,7 +394,7 @@ pub fn create_event(conn: &Connection, input: EventInput) -> Result<i64, String>
 
 /// The columns of an item that are copied with it (everything except its own id and the event it belongs to).
 const ITEM_COLUMNS: &str = "position, kind, title, song_id, lang, translations, book, chapter, verse_start, verse_end, body,
-    timer_mode, duration_secs, target_time, clock_format, show_seconds, bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit,
+    timer_mode, duration_secs, target_time, clock_format, show_seconds, bg_mode, bg_color, bg_media, bg_dim, bg_fit,
     transition, theme_id, media_id, autoplay, repeat, media_fit, design_id, display";
 
 /// A copy of an event with all its items, background, theme and transitions: a duplicate, or (when `as_template`)
@@ -413,8 +404,8 @@ pub fn copy_event(conn: &Connection, id: i64, name: &str, as_template: bool) -> 
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     let n = tx
         .execute(
-            "INSERT INTO events (name, date, bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit, theme_id, template, notes, display)
-             SELECT ?1, date('now', 'localtime'), bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit, theme_id, ?2, notes, display FROM events WHERE id=?3",
+            "INSERT INTO events (name, date, bg_mode, bg_color, bg_media, bg_dim, bg_fit, theme_id, template, notes, display)
+             SELECT ?1, date('now', 'localtime'), bg_mode, bg_color, bg_media, bg_dim, bg_fit, theme_id, ?2, notes, display FROM events WHERE id=?3",
             params![name, as_template, id],
         )
         .map_err(|e| e.to_string())?;
@@ -991,7 +982,7 @@ pub fn list_items(
 ) -> rusqlite::Result<Vec<ItemView>> {
     let event_bg = conn
         .query_row(
-            "SELECT bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit FROM events WHERE id=?",
+            "SELECT bg_mode, bg_color, bg_media, bg_dim, bg_fit FROM events WHERE id=?",
             [event_id],
             bg_from_row,
         )
@@ -1000,12 +991,12 @@ pub fn list_items(
     let mut section_theme: Option<i64> = None; // the theme of the section the items below belong to
     // Backgrounds are inherited down the run sheet: an item without its own uses the nearest one above.
     let mut current: Option<EffBg> = (event_bg.mode != "inherit")
-        .then_some(EffBg { mode: event_bg.mode, color: event_bg.color, media_id: event_bg.media_id, dim: event_bg.dim, text: event_bg.text, fit: event_bg.fit, from: None });
+        .then_some(EffBg { mode: event_bg.mode, color: event_bg.color, media_id: event_bg.media_id, dim: event_bg.dim, fit: event_bg.fit, from: None });
 
     let mut st = conn.prepare(
         "SELECT id, kind, title, song_id, translations, book, chapter, verse_start, verse_end, body, lang,
                 timer_mode, duration_secs, target_time, clock_format, show_seconds, media_id, autoplay, repeat, media_fit, design_id,
-                bg_mode, bg_color, bg_media, bg_dim, bg_text, bg_fit, transition, theme_id, display
+                bg_mode, bg_color, bg_media, bg_dim, bg_fit, transition, theme_id, display
          FROM event_items WHERE event_id=? ORDER BY position",
     )?;
     let mut rows = st.query([event_id])?;
@@ -1036,7 +1027,7 @@ pub fn list_items(
             section_theme = theme_id; // a section's theme covers the items under it, up to the next section
         }
         if bg.mode != "inherit" {
-            current = Some(EffBg { mode: bg.mode.clone(), color: bg.color.clone(), media_id: bg.media_id, dim: bg.dim, text: bg.text.clone(), fit: bg.fit.clone(), from: Some(id) });
+            current = Some(EffBg { mode: bg.mode.clone(), color: bg.color.clone(), media_id: bg.media_id, dim: bg.dim, fit: bg.fit.clone(), from: Some(id) });
         }
 
         let (title, subtitle, missing) = match kind.as_str() {
@@ -1420,36 +1411,8 @@ mod tests {
         let names = |_: &str, _: &str| None;
         let items = list_items(&c, &songs_db(), &names, ev).unwrap();
         assert_eq!(items[5].bg.color.as_deref(), Some("#0b1d3a")); // normalized
-        assert_eq!(items[5].eff.as_ref().unwrap().text, None);
         assert_eq!(items[5].eff.as_ref().unwrap().dim, 0);
         assert_eq!(list_events(&c, false).unwrap()[0].bg.color.as_deref(), Some("#000000"));
-    }
-
-    #[test]
-    fn text_color_travels_with_the_background() {
-        let c = db();
-        let ev = event(&c, "E");
-        let ids: Vec<i64> = (0..3).map(|i| add_item(&c, ev, slide(&format!("s{i}"))).unwrap()).collect();
-        let light = Bg { mode: "color".into(), color: Some("#FFFFFF".into()), text: Some("#111111".into()), ..Bg::default() };
-        set_item_background(&c, ids[0], light).unwrap();
-        let names = |_: &str, _: &str| None;
-        let texts = |c: &Connection| -> Vec<Option<String>> {
-            list_items(c, &songs_db(), &names, ev).unwrap().into_iter().map(|i| i.eff.and_then(|e| e.text)).collect()
-        };
-        // Inheriting items get the same dark text on the light background.
-        assert_eq!(texts(&c), vec![Some("#111111".into()); 3]);
-        // A new background without a text color goes back to the default text color, not the one above.
-        set_item_background(&c, ids[2], Bg { mode: "color".into(), color: Some("#000000".into()), ..Bg::default() }).unwrap();
-        assert_eq!(texts(&c), vec![Some("#111111".into()), Some("#111111".into()), None]);
-        // Case is normalized, blank means default, nonsense is refused.
-        set_item_background(&c, ids[1], Bg { mode: "color".into(), color: Some("#000000".into()), text: Some("#FFE066".into()), ..Bg::default() }).unwrap();
-        set_item_background(&c, ids[2], Bg { mode: "color".into(), color: Some("#000000".into()), text: Some("  ".into()), ..Bg::default() }).unwrap();
-        assert_eq!(texts(&c)[1].as_deref(), Some("#ffe066"));
-        assert_eq!(texts(&c)[2], None);
-        let bad = Bg { mode: "color".into(), color: Some("#000000".into()), text: Some("white".into()), ..Bg::default() };
-        assert_eq!(set_item_background(&c, ids[0], bad).unwrap_err(), "Choose a valid text color.");
-        set_event_background(&c, ev, Bg { mode: "color".into(), color: Some("#101010".into()), text: Some("#eeeeee".into()), ..Bg::default() }).unwrap();
-        assert_eq!(list_events(&c, false).unwrap()[0].bg.text.as_deref(), Some("#eeeeee"));
     }
 
     #[test]
@@ -1825,7 +1788,7 @@ mod tests {
         let c = db();
         let mut st = c.prepare("PRAGMA table_info(event_items)").unwrap();
         let mut columns: Vec<String> = st.query_map([], |r| r.get::<_, String>(1)).unwrap().map(Result::unwrap).collect();
-        columns.retain(|n| n != "id" && n != "event_id");
+        columns.retain(|n| n != "id" && n != "event_id" && n != "bg_text"); // bg_text is no longer used
         let mut listed: Vec<String> = ITEM_COLUMNS.split(',').map(|n| n.trim().to_string()).collect();
         columns.sort();
         listed.sort();

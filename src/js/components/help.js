@@ -1,10 +1,12 @@
 import { placePopup } from './popup.js';
 import { on } from '../shortcuts.js';
+import { icon } from '../icons.js';
 
 // A small "?" button next to a setting. Its text shows in one tooltip that all the buttons share: after a short wait when the
 // pointer rests on the button, at once on keyboard focus or a click. Escape, moving away, clicking elsewhere and scrolling
 // close it. The text is read when the tooltip opens, so it can be a function that gives the current text (a size in pixels).
-// The text is also the button's accessible label, so a screen reader reads it on focus.
+// The text is also the button's accessible label, so a screen reader reads it on focus. A warning (createWarning) is the
+// same button and tooltip with a yellow warning sign instead of the "?".
 const texts = new WeakMap(); // button -> text, or a function that returns it
 let tip = null;
 let owner = null;
@@ -21,7 +23,7 @@ const textOf = (btn) => {
 // The label is the help text, so a text that is computed can have changed since the button was made. Refreshed whenever the
 // pointer or the focus arrives, before the tip itself opens.
 function refreshLabel(btn) {
-  btn.setAttribute('aria-label', `Help: ${textOf(btn)}`);
+  btn.setAttribute('aria-label', `${btn.classList.contains('warn-btn') ? 'Warning' : 'Help'}: ${textOf(btn)}`);
 }
 
 function hide() {
@@ -90,15 +92,35 @@ function wire() {
   document.addEventListener('scroll', hide, true);
 }
 
-// `text`: the help, or a function that returns it when the tooltip opens.
-export function createHelp(text) {
+function createTipButton(text) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'help-btn';
-  btn.textContent = '?';
   btn.setAttribute('aria-expanded', 'false');
   texts.set(btn, text);
-  btn.setAttribute('aria-label', `Help: ${textOf(btn)}`);
   wire();
   return btn;
+}
+
+// `text`: the help, or a function that returns it when the tooltip opens.
+export function createHelp(text) {
+  const btn = createTipButton(text);
+  btn.textContent = '?';
+  refreshLabel(btn);
+  return btn;
+}
+
+// Returns { el, show(words) }: show(words) shows the sign with that text, show(null) hides it.
+export function createWarning() {
+  const btn = createTipButton('');
+  btn.classList.add('warn-btn');
+  btn.append(icon('triangle-alert', 16));
+  btn.hidden = true;
+  const show = (words) => {
+    if (owner === btn && words !== texts.get(btn)) hide();
+    btn.hidden = !words;
+    texts.set(btn, words ?? '');
+    refreshLabel(btn);
+  };
+  return { el: btn, show };
 }

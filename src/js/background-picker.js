@@ -13,15 +13,23 @@ const DIMS = [[0, 'None'], [20, '20%'], [40, '40%'], [60, '60%'], [80, '80%']];
 const FITS = [['cover', 'Fill the screen (crop)'], ['contain', 'Fit inside (no crop)'], ['stretch', 'Stretch']];
 const FIT_CSS = { cover: 'cover', contain: 'contain', stretch: 'fill' };
 
+// The color a theme's lyrics layer sets for itself, if it does; otherwise the words have the theme's color.
+function lyricsColor(layers = []) {
+  for (const l of layers) {
+    const color = l.kind === 'lyrics' ? l.color : lyricsColor(l.children);
+    if (color) return color;
+  }
+  return null;
+}
+
 // Choose a background: inherit (only when `inheritLabel` is given), a color, or an image from the library.
-// current: { mode, color, media_id, dim }. onPick receives the same shape.
-export function openBackgroundPicker({ store, title = 'Background', current, inheritLabel = null, onPick }) {
+// current: { mode, color, media_id, dim }. onPick receives the same shape. theme: the one the words will be drawn with.
+export function openBackgroundPicker({ store, title = 'Background', current, theme = resolveTheme(null, store), inheritLabel = null, onPick }) {
   let mode = current.mode === 'inherit' && !inheritLabel ? 'color' : current.mode;
   let color = current.color ?? '#000000';
   let mediaId = current.media_id ?? null;
   let dim = current.dim ?? 0;
   let fit = current.fit ?? 'cover';
-  const text = current.text ?? null; // kept as it is: the text color is changed in the right pane, so there is one place for it
 
   // ----- live preview of the choice -----
   const preview = el('div', 'bg-preview');
@@ -38,7 +46,7 @@ export function openBackgroundPicker({ store, title = 'Background', current, inh
     previewDim.hidden = previewImg.hidden;
     previewNote.hidden = mode !== 'inherit';
     previewSample.hidden = mode === 'inherit';
-    previewSample.style.color = text ?? resolveTheme(null, store).color; // how the current text color reads on this background
+    previewSample.style.color = lyricsColor(theme.layers) ?? theme.color; // how the theme's text color reads on this background
     previewNote.textContent = inheritLabel ?? '';
     preview.style.background = mode === 'media' ? '#000000' : mode === 'color' ? color : 'transparent';
     if (!previewImg.hidden) {
@@ -106,7 +114,7 @@ export function openBackgroundPicker({ store, title = 'Background', current, inh
 
   async function apply(close) {
     if (mode === 'media' && mediaId == null) { showError('Choose an image or video, or import one.'); return; }
-    const result = mode === 'inherit' ? { mode: 'inherit' } : mode === 'color' ? { mode, color, text } : { mode, media_id: mediaId, dim, fit, text };
+    const result = mode === 'inherit' ? { mode: 'inherit' } : mode === 'color' ? { mode, color } : { mode, media_id: mediaId, dim, fit };
     try {
       await onPick(toPayload(result));
       if (result.media_id) { await api.touchMedia(result.media_id); await loadMedia(store); }
