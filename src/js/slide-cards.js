@@ -6,9 +6,9 @@ import { thumbUrl } from './media.js';
 import { markStanza, partLabel, stanzaNumber } from './slide-view.js';
 
 // Slides as a grid of small previews. A card is a real stage (the same drawing code as the output) scaled down,
-// with the theme's layers, so it shows how the words will sit on the screen. The first card also has the background,
-// so the list shows what the slides sit on; the others stay black, which costs far less memory. Only the cards on
-// screen have a stage; one that scrolls away gives its stage back, so a long list costs little memory.
+// with the theme's layers, so it shows how the words will sit on the screen. The first card always has the slide's own
+// background; the others have it too, or plain white or black (the card background setting), so words of any color can
+// be read. Only the cards on screen have a stage; one that scrolls away gives its stage back, so a long list costs little memory.
 
 // Whether the slides show as a grid is the Slide view setting (Settings > Display). The list is the default: it needs
 // no previews, so it costs the least memory.
@@ -44,17 +44,25 @@ function backgroundFor(ctx, display, media) {
   if (bg.kind !== 'image' && bg.kind !== 'video') return bg;
   const m = media[ctx.bg?.media_id ?? display.bgMedia];
   const thumb = m && thumbUrl(m);
-  return thumb ? { ...bg, kind: 'image', url: thumb, poster: undefined } : bg;
+  if (thumb) return { ...bg, kind: 'image', url: thumb, poster: undefined };
+  return bg.kind === 'video' ? { kind: 'color', color: '#000000', text: bg.text } : bg;
 }
+
+const PLAIN = { white: '#ffffff', black: '#000000' };
 
 function stateFor(slide, ctx) {
   const { display: base, media } = ctx.store.get();
   const display = ctx.display ?? base; // the item's own display settings, when it has any
+  // A designed slide is its own picture, so it always keeps its background.
+  const plain = ctx.first || slide.design ? null : PLAIN[base.cardBg];
+  const background = backgroundFor(ctx, display, media);
+  // A plain card also replaces the theme's own background; the item's text color stays.
+  const theme = previewTheme(resolveTheme(ctx.themeId ?? null, ctx.store), !plain);
   return {
     columns: slide.columns.map((c) => buildColumn(c, modeFor(c, display), hiddenMarks(display))),
     widget: null,
-    background: ctx.first ? backgroundFor(ctx, display, media) : { kind: 'color', color: '#000000', text: null },
-    theme: previewTheme(resolveTheme(ctx.themeId ?? null, ctx.store), ctx.first),
+    background: plain ? { kind: 'color', color: plain, text: background.text } : background,
+    theme,
     info: { title: ctx.title ?? '', eventName: ctx.eventName ?? '', eventDate: ctx.eventDate ?? '', key: ctx.songKey ?? null, next: null, timer: null },
     black: false,
     display,
@@ -155,7 +163,7 @@ export function renderSlideCard(row, slide, index, ctx) {
 // shows counts, and several changes in a row draw once.
 const looks = (s) => {
   const d = s.display;
-  return [s.media, s.themeList, s.designs, d.themeId, d.themeIdSongs, d.bgMode, d.bg, d.bgMedia, d.bgDim, d.bgFit, d.translit, d.translitBible, d.showVersion, d.hideNumbers, d.hideRepeats, JSON.stringify(d.langFonts)];
+  return [s.media, s.themeList, s.designs, d.themeId, d.themeIdSongs, d.cardBg, d.bgMode, d.bg, d.bgMedia, d.bgDim, d.bgFit, d.translit, d.translitBible, d.showVersion, d.hideNumbers, d.hideRepeats, JSON.stringify(d.langFonts)];
 };
 let seen = [];
 let queued = false;

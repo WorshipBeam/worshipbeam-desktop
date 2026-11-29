@@ -179,7 +179,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       const mark = stanzaMarks(slides)[i];
       if (slide.design) row.classList.add('single-card'); // one preview, not stretched across the row
       if (slidesAsGrid() && (slide.media || slide.audio)) renderMediaGridCard(row, slide, n, { store });
-      else if ((slide.design || slidesAsGrid()) && cardable(slide)) renderSlideCard(row, slide, n, { store, display, themeId: themeOf(item, i), bg: item?.eff ?? null, first: i === 0 || !!slide.design, title: item?.title, eventName: event?.name, eventDate: event?.date, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.key : null, mark });
+      else if ((slide.design || slidesAsGrid()) && cardable(slide)) renderSlideCard(row, slide, n, { store, display, themeId: themeOf(item, i), bg: item?.eff ?? null, first: i === 0, title: item?.title, eventName: event?.name, eventDate: event?.date, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.key : null, mark });
       else renderSlideRow(row, slide, n, display, showChords, mark);
     },
     onPick: (_, i) => { if (store.get().autoLive && !slides[i]?.audio) goLive(i); }, // audio never starts by itself

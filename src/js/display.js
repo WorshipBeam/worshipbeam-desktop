@@ -21,6 +21,7 @@ export const DEFAULT_DISPLAY = {
   hideRepeats: 'show',   // 'show' | 'hide': repeat marks at the end of a song line, such as (2) or x2
   slideView: 'list',     // 'list' | 'grid': the slides of a song or item, as rows or as a grid of previews
   cardSize: 180,         // 120-360: the width of a slide card in the grid view, in px
+  cardBg: 'background',  // 'background' | 'white' | 'black': what the grid cards after the first one sit on
   blankBeforeSong: 'no', // 'no' | 'yes': Events tab, a blank slide (the background only) before each song's first slide
   translit: 'off',     // 'off' | 'both' | 'only': for songs
   translitBible: 'off', // the same, for Bible verses

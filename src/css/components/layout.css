@@ -466,7 +466,11 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .mb-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex: none; padding: 4px 8px; border-top: 1px solid var(--border); }
 .mb-foot .seg { margin-right: 0; }
 .mb-foot .size-range { flex: none; width: 110px; color: var(--text-dim); }
-.mb-foot .size-range[hidden] { display: none; }
+.mb-foot .size-range[hidden], .mb-foot .seg[hidden] { display: none; }
+.slide-view-bar .size-range { flex: 0 1 110px; min-width: 50px; }
+.card-bg-chip { width: 12px; height: 12px; border: 1px solid var(--text-dim); border-radius: 3px; }
+.card-bg-chip.white { background: #fff; }
+.card-bg-chip.black { background: #000; }
 .btn.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; padding: 0; } /* .btn.small has side padding that would push the icon off center */
 .btn.icon-btn[hidden] { display: none; }
 .folder-icon { display: inline-grid; place-items: center; flex: none; color: var(--text-dim); }
