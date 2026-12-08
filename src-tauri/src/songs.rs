@@ -48,11 +48,17 @@ fn fts_ddl() -> String {
 
 /// The user's song library lives in the app data folder, because the folder an installed app ships in is
 /// read-only. The first time, it starts as a copy of the library that ships with the app. After that it is
-/// the user's own: the shipped file is never read again or changed.
+/// the user's own: the shipped file is never read again or changed. A build without a shipped library starts the user
+/// with an empty one.
 pub fn open_user_library(work_path: &Path, shipped_path: &Path) -> Result<Connection, String> {
     if !work_path.exists() {
         if let Some(parent) = work_path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        if !shipped_path.exists() {
+            let conn = Connection::open(work_path).map_err(|e| e.to_string())?;
+            create_empty(&conn).map_err(|e| format!("Could not create your song library: {e}"))?;
+            return Ok(conn);
         }
         // Copy beside it first and rename, so an interrupted copy never leaves a half-written library behind.
         let partial = work_path.with_extension("db.part");
@@ -65,6 +71,22 @@ pub fn open_user_library(work_path: &Path, shipped_path: &Path) -> Result<Connec
     let conn = Connection::open(work_path).map_err(|e| e.to_string())?;
     migrate(&conn).map_err(|e| e.to_string())?;
     Ok(conn)
+}
+
+/// An empty library at the current schema, the same tables and indexes `migrate` leaves behind.
+fn create_empty(conn: &Connection) -> rusqlite::Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE songs (
+           id INTEGER PRIMARY KEY, title TEXT NOT NULL,
+           lang TEXT NOT NULL CHECK (length(lang) BETWEEN 2 AND 8),
+           body TEXT NOT NULL, author TEXT, video_url TEXT, notes TEXT, key TEXT, updated_at TEXT,
+           search_text TEXT, cloud_id INTEGER);
+         CREATE INDEX songs_lang ON songs(lang);",
+    )?;
+    add_cloud_id(&tx)?;
+    tx.execute_batch(&fts_ddl())?;
+    tx.commit()
 }
 
 /// One-off upgrades, tracked by `PRAGMA user_version`:
@@ -198,6 +220,9 @@ pub fn library_rev(conn: &Connection) -> rusqlite::Result<i64> {
 
 /// Whether the library that ships with the app is newer than the user's own copy.
 pub fn update_available(conn: &Connection, shipped_path: &Path) -> Result<bool, String> {
+    if !shipped_path.exists() {
+        return Ok(false);
+    }
     let shipped = Connection::open_with_flags(shipped_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
     Ok(library_rev(&shipped).map_err(|e| e.to_string())? > library_rev(conn).map_err(|e| e.to_string())?)
 }
@@ -691,7 +716,27 @@ mod tests {
         let s = Connection::open(&shipped).unwrap();
         let n: i64 = s.query_row("SELECT count(*) FROM songs", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 1);
-        assert!(open_user_library(&dir.join("elsewhere").join("songs.db"), &dir.join("missing.db")).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn without_a_shipped_library_the_user_starts_with_an_empty_one() {
+        let dir = std::env::temp_dir().join(format!("wb_empty_lib_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (work, missing) = (dir.join("data").join("songs.db"), dir.join("missing.db"));
+        let c = open_user_library(&work, &missing).unwrap();
+        let count = |c: &Connection| -> i64 { c.query_row("SELECT count(*) FROM songs", [], |r| r.get(0)).unwrap() };
+        assert_eq!(count(&c), 0);
+        let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        assert!(!update_available(&c, &missing).unwrap());
+        let id = create(&c, input("മഹത്വം", "ml", "ദൈവം നല്ലവൻ")).unwrap();
+        assert_eq!(search(&c, "ദൈവം", Some("ml"), 10).unwrap().len(), 1);
+        drop(c);
+        // The next launch opens the same library and keeps the song.
+        let c = open_user_library(&work, &missing).unwrap();
+        assert_eq!(get(&c, id).unwrap().title, "മഹത്വം");
+        assert_eq!(count(&c), 1);
         let _ = std::fs::remove_dir_all(dir);
     }
 
