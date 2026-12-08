@@ -85,7 +85,7 @@ fn parse_version(v: &str) -> Option<(u64, u64, u64, bool)> {
     parts.next().is_none().then_some((a, b, c, pre))
 }
 
-/// The build number of this app (see build-number.txt).
+/// The build number of this app (the commit count, see build.rs).
 pub fn current_build() -> u64 {
     env!("WB_BUILD").parse().unwrap_or(0)
 }

@@ -20,6 +20,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The full history: the build number is the commit count (see src-tauri/build.rs).
+          fetch-depth: 0
+
+      - name: Show the build number
+        shell: bash
+        run: echo "Build number $(git rev-list --count HEAD)" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: dtolnay/rust-toolchain@stable
         with:

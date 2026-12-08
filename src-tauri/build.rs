@@ -109,11 +109,34 @@ const COMMANDS: &[&str] = &[
 ];
 
 fn main() {
-    // The build number (src-tauri/build-number.txt) tells two builds of the same version apart. Raise it for each build.
-    println!("cargo:rerun-if-changed=build-number.txt");
-    let build = std::fs::read_to_string("build-number.txt").ok().and_then(|t| t.trim().parse::<u64>().ok())
-        .expect("src-tauri/build-number.txt must hold the build number, such as 13");
-    println!("cargo:rustc-env=WB_BUILD={build}");
+    println!("cargo:rustc-env=WB_BUILD={}", build_number());
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)))
         .expect("failed to run tauri-build");
+}
+
+/// The build number tells two builds of the same version apart: the number of commits on HEAD, so every commit raises it.
+/// WB_BUILD overrides it; without git (a source archive) it is 0.
+fn build_number() -> u64 {
+    println!("cargo:rerun-if-env-changed=WB_BUILD");
+    if let Some(n) = std::env::var("WB_BUILD").ok().and_then(|v| v.trim().parse().ok()) {
+        return n;
+    }
+    let git = |args: &[&str]| {
+        std::process::Command::new("git").args(args).output().ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|s| s.trim().to_owned())
+    };
+    // Run again after a commit, checkout or reset, all of which move HEAD and write its reflog.
+    if let Some(dir) = git(&["rev-parse", "--absolute-git-dir"]) {
+        println!("cargo:rerun-if-changed={dir}/HEAD");
+        println!("cargo:rerun-if-changed={dir}/logs/HEAD");
+    }
+    match git(&["rev-list", "--count", "HEAD"]).and_then(|n| n.parse().ok()) {
+        Some(n) => n,
+        None => {
+            println!("cargo:warning=No git history found, so the build number is 0. Set WB_BUILD to choose one.");
+            0
+        }
+    }
 }
