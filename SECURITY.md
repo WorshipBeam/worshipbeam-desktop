@@ -33,6 +33,8 @@ Problems in this repository's code, for example:
 - **The OBS browser source.** It is a small web server for this computer, which can also be shared on the local network. Reaching files outside the media folder, or anything beyond the output page, is in scope.
 - **Updates.** Anything that would make the app install an update that was not signed with the WorshipBeam update key.
 - **Opening files.** Theme, slide and song files (`.wbtheme`, `.wbslide`, `.wbsongs`), Bible files (Zefania and OSIS XML), and songs imported from other apps. Running code, reading or writing files outside the app's data folder, or crashing the app with a crafted file are in scope.
+- **The web search window.** It shows web pages (a DuckDuckGo search) with two buttons laid over them. A page that can reach the app, its files or its commands is in scope.
+- **Downloads.** Bibles, songs from the online catalog and update information are downloaded and read by the app. A crafted download that runs code or reaches files is in scope.
 - **Displayed content.** Song, Bible or other text that can run script in the app's windows.
 - **Permissions.** A window that can use more of the app or the system than it should, or a way around the content security policy.
 

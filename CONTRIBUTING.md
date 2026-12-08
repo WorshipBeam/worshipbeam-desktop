@@ -36,7 +36,7 @@ These are fixed. Please do not propose replacing them.
 - **Shell:** Tauri 2 (a Rust backend and the system webview).
 - **Frontend:** vanilla JavaScript as native ES modules, HTML, and hand-written CSS.
 - **Storage:** SQLite through `rusqlite`, with FTS5 for search.
-- **Fonts:** bundled WOFF2 files. The app never relies on system fonts.
+- **Fonts:** the interface uses bundled WOFF2 fonts: Inter for Latin, and Noto Sans for Malayalam and Tamil. Other scripts use the system's fonts until they are bundled, and users can choose any installed font for themes and slides.
 
 ## Rules for the code
 
@@ -48,10 +48,10 @@ These are fixed. Please do not propose replacing them.
 - No new npm dependencies. If you think one is truly needed, ask in an issue first and explain why the platform cannot do it.
 - No browser dialogs: no `alert()`, `confirm()` or `prompt()`. Use the app's modal component.
 - Every form control (`button`, `input`, `select`, `textarea`, checkboxes, scrollbars) is fully restyled with `appearance: none`, so it looks the same on every operating system. Keep the semantic element for accessibility.
-- Nothing loads from the network or a CDN: no fonts, scripts, icons or analytics. The app must work fully offline.
+- Nothing the app needs loads from the network or a CDN: no fonts, scripts, icons or analytics. The app must work fully offline. Online features (the song catalog, Bible downloads, web search, update checks) run only when the user asks for them or leaves them switched on, and the app keeps working without them.
 - No system font stacks (`system-ui`, `-apple-system`, `Segoe UI`, `Arial`) as the main font.
 - Never put song, Bible or other user text in `innerHTML`. Use `textContent` or DOM APIs.
-- No polling with `setInterval` or `setTimeout` loops. React to events.
+- No polling with `setInterval` or `setTimeout` loops. React to events. A one-off `setTimeout` is fine for a debounce or a delay, and a clock or timer on screen ticks once a second only while it is shown.
 - Large lists (the Bible has about 31,000 verses; song libraries can be large) are virtualized. Never render a whole long list into the DOM.
 
 ### Rust backend
@@ -68,7 +68,7 @@ These are fixed. Please do not propose replacing them.
 - No browser right-click menu. Use the app's own context menu where one is useful; text fields may keep the default menu for copy and paste.
 - No page scrolling, overscroll bounce, pinch zoom or Ctrl+scroll zoom. Only the panes meant to scroll do.
 - No drag ghost images on UI elements, and no navigation from files dropped on the window (handle drops explicitly).
-- Links never navigate the webview. External links open in the system browser.
+- Links never navigate the webview. A link that has to open outside the app goes through a Rust command that checks it first.
 - Most controls use the normal arrow cursor. The hand cursor is only for real links.
 - Never remove focus outlines. Style `:focus-visible` to match the design instead.
 
@@ -97,7 +97,7 @@ Keyboard support is a main feature, not an extra.
 - Clicking a row selects it and moves focus to its list, so the arrow keys work right away.
 - Up and Down move by one row, Home and End go to the first and last row, Page Up and Page Down move by a page, and Enter opens or sends the row. Typing jumps to a matching row, and this must work in Indic scripts.
 - The selected row stays scrolled into view.
-- All shortcuts live in one place, `src/js/shortcuts.js`. Do not add `keydown` listeners in components.
+- App-wide shortcuts live in one place, `src/js/shortcuts.js`, as actions mapped to keys. Do not add `keydown` listeners on the document for them in components. A component handles only the keys of its own element, such as the arrows in a list or Enter in an editor.
 - Modifier shortcuts use Cmd on macOS and Ctrl on Windows. Never hard-code one of them.
 - Shortcuts do not fire while someone is typing in a field, unless they are meant to work everywhere (Cmd/Ctrl combinations).
 - Escape closes a dialog or menu, then clears a search, then returns focus to the previous pane, in that order.
@@ -107,7 +107,8 @@ Keyboard support is a main feature, not an extra.
 
 Correct Indic text is the most important quality of the app.
 
-- Fonts are bundled as WOFF2, declared with `@font-face` and a `unicode-range` per script, in regular, medium and bold. `font-synthesis: none` is set, so never depend on fake bold or italic.
+- Bundled fonts are WOFF2 files, declared in `src/css/fonts.css` with `@font-face` and a `unicode-range` per script, in regular, medium and bold. `font-synthesis: none` is set, so never depend on fake bold or italic.
+- Only Latin, Malayalam and Tamil are bundled so far; other scripts fall back to the system's fonts. To support a script properly, bundle its Noto Sans font in the same three weights with a `unicode-range`, add it to `--font-ui` in `src/css/tokens.css`, and include its license.
 - Always set `lang` on elements that hold song or Bible text (`lang="ml"`, `lang="ta"` and so on), so the right glyph forms and line breaks are used.
 - Never use `letter-spacing` on Indic text; it breaks conjuncts.
 - Never use `text-transform: uppercase` or `lowercase` on text that is not Latin.
@@ -176,7 +177,7 @@ Before you ask for a review, check that:
 - it adds no new dependencies (unless agreed in an issue)
 - it does not use noticeably more memory or CPU
 
-The checks (tests and clippy on Windows and macOS) are started by a maintainer, so a new pull request will not show them right away.
+The checks (tests and clippy on Windows and macOS) do not run on their own yet. A maintainer runs them before merging, so please run the tests yourself first.
 
 ## License
 

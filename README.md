@@ -2,9 +2,9 @@
 
 WorshipBeam is a free, lightweight presentation app for churches. It shows song lyrics, Bible verses, pictures, videos and your own slides on a projector, a TV or a live stream.
 
-It is made for Indian languages first (Malayalam, Tamil, Telugu, Kannada, Hindi, Bengali and more), and works with any other language too. It runs well next to OBS or Zoom on modest computers, and it works fully offline.
+It is made for Indian languages first (Malayalam, Tamil, Telugu, Kannada, Hindi, Bengali and more), and works with any other language too. It runs well next to OBS or Zoom on modest computers. Once your songs and Bibles are in, it works fully offline: it goes online only for the features that need it (the online song search, Bible downloads, web search and the daily update check, which can be turned off), and it sends no analytics.
 
-Download it from [worshipbeam.com](https://worshipbeam.com). WorshipBeam runs on macOS and Windows.
+Download it from [worshipbeam.com](https://worshipbeam.com). WorshipBeam runs on macOS and Windows. It may build on Linux, but Linux is not tested or released yet.
 
 ## Features
 
@@ -58,7 +58,7 @@ The app keeps your songs, events, Bibles, media and logs in its data folder:
 
 A development build uses the same folder as the installed app, so it works on your real library. Back the folder up first if you are trying something risky.
 
-A new install starts with an empty song library. Add songs yourself, import them, or find them with the online song search.
+A new install starts with no songs and no Bibles. Download Bibles in Manage Bibles, or import them from files. Add songs yourself, import them, or find them with the online song search.
 
 ## Project layout
 
@@ -69,7 +69,7 @@ src/                 The frontend: plain HTML, CSS and JavaScript modules
   remote.html        The phone remote
   css/               Design tokens, base styles and components
   js/                App modules; js/components/ holds reusable UI parts
-  fonts/             Bundled WOFF2 fonts (never system fonts)
+  fonts/             Bundled WOFF2 fonts (Inter for Latin, Noto Sans Malayalam and Tamil)
 src-tauri/           The Rust backend (Tauri 2)
   src/               Commands and modules: songs, bible, events, themes, media, import, search…
   capabilities/      The minimal permissions each window gets
@@ -96,6 +96,6 @@ The "WorshipBeam" name and logo are not covered by the license. A changed versio
 
 - [Lucide](https://lucide.dev) icons, ISC License (`src/js/vendor/lucide/LICENSE`)
 - [TransliterationKit](https://github.com/kevinissac/TransliterationKit), MIT License (`src/js/vendor/transliterationkit/LICENSE`)
-- [Inter](https://rsms.me/inter/) and [Noto Sans](https://fonts.google.com/noto) fonts, SIL Open Font License 1.1
-- Bible cross references from [OpenBible.info](https://www.openbible.info/labs/cross-references/), Creative Commons Attribution License
+- [Inter](https://rsms.me/inter/), [Noto Sans Malayalam](https://github.com/notofonts/malayalam) and [Noto Sans Tamil](https://github.com/notofonts/tamil) fonts, SIL Open Font License 1.1 (`src/fonts/OFL-*.txt`)
+- Bible cross references: copyright [OpenBible.info](https://www.openbible.info/labs/cross-references/), Creative Commons Attribution License, customized for WorshipBeam
 - [Tauri](https://tauri.app) and the Rust crates listed in `src-tauri/Cargo.toml`, under their own licenses
