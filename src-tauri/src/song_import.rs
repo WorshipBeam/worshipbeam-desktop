@@ -61,7 +61,7 @@ pub struct Preview {
 fn decode(bytes: &[u8]) -> Result<String, String> {
     let bad = || "The text is not UTF-8 or UTF-16. Save the file as UTF-8 and try again.".to_string();
     let utf16 = |rest: &[u8], from: fn([u8; 2]) -> u16| {
-        let units: Vec<u16> = rest.chunks_exact(2).map(|p| from([p[0], p[1]])).collect();
+        let units: Vec<u16> = rest.as_chunks::<2>().0.iter().map(|p| from(*p)).collect();
         String::from_utf16(&units).map_err(|_| bad())
     };
     let text = match bytes {
