@@ -2,6 +2,16 @@ name: Checks
 
 on:
   workflow_dispatch:
+  pull_request:
+
+# Pull requests from forks get a read-only token and no secrets.
+permissions:
+  contents: read
+
+# A newer push to the same pull request cancels the run that is still going.
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   rust:

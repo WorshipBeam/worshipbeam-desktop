@@ -2,12 +2,13 @@
 
 Thank you for helping. WorshipBeam is used in church services, often on modest computers next to OBS or Zoom, and often in Indian languages. Every change has to keep the app fast, light, fully offline, and correct in every script.
 
-This guide explains how to set up the project, the rules the code follows, and how to send a change. Please read it before you open a pull request: a change that breaks one of the rules below will be asked to change.
+This guide explains how to set up the project, the rules the code follows, and how to send a change. Everyone taking part is expected to follow the [code of conduct](CODE_OF_CONDUCT.md). Please read it before you open a pull request: a change that breaks one of the rules below will be asked to change.
 
 ## Ways to help
 
 - **Report a bug.** Open an issue with what you did, what you expected, what happened, your operating system, and the WorshipBeam version (Settings shows it, with the build number in brackets). Attach the log if you can: Settings has Copy log and Open log folder buttons.
 - **Check your language.** If a song or verse in your script looks wrong (broken conjuncts, wrong glyphs, lines cut badly), open an issue with the text and a screenshot. Help with Telugu, Kannada, Hindi, Bengali and other scripts is especially welcome.
+- **Ask a question.** Use [Discussions](https://github.com/WorshipBeam/worshipbeam-desktop/discussions) for questions about using or building WorshipBeam, and to talk through an idea.
 - **Suggest a feature.** Open an issue first and describe the problem it solves in a service. Large features are easier to agree on before any code is written.
 - **Fix something.** Small bug fixes are a good start. Before you begin, say in the issue that you are working on it, so work is not done twice.
 
@@ -177,7 +178,7 @@ Before you ask for a review, check that:
 - it adds no new dependencies (unless agreed in an issue)
 - it does not use noticeably more memory or CPU
 
-The checks (tests and clippy on Windows and macOS) do not run on their own yet. A maintainer runs them before merging, so please run the tests yourself first.
+The checks (tests and clippy on Windows and macOS, and a script check) run on every pull request. For your first pull request, a maintainer has to approve them before they start, so please run the tests yourself first.
 
 ## License
 

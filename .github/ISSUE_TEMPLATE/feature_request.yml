@@ -1,0 +1,37 @@
+name: Feature request
+description: Suggest something new or a change to how WorshipBeam works.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: Thank you for the idea. Please search the existing issues and discussions first, in case it was suggested already.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you are trying to do in a service, and what makes it hard today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: How you would like it to work.
+    validations:
+      required: true
+  - type: textarea
+    id: other
+    attributes:
+      label: Other ways
+      description: Other ways you have tried, or how other apps do it.
+  - type: input
+    id: language
+    attributes:
+      label: Language or script
+      description: If it is about song or Bible text, which language.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Helping
+      options:
+        - label: I would like to work on this myself.

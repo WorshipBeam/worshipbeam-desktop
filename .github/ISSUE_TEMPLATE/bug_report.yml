@@ -1,0 +1,67 @@
+name: Bug report
+description: Something in WorshipBeam does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a problem. Please search the existing issues first, in case it is already known.
+        **Security problems:** do not report them here. Use [Report a vulnerability](https://github.com/WorshipBeam/worshipbeam-desktop/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What went wrong, and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The steps that make the problem happen, one per line.
+      placeholder: |
+        1. Open the Songs tab
+        2. Search for ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: WorshipBeam version
+      description: Shown in Settings, with the build number in brackets.
+      placeholder: 1.0.1 (15)
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Windows
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: Operating system version
+      placeholder: macOS 15.2, Windows 11 24H2
+  - type: input
+    id: language
+    attributes:
+      label: Language or script
+      description: If the problem is with song or Bible text, which language it is in.
+      placeholder: Malayalam, Tamil, Hindi ...
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or text
+      description: Paste screenshots, or the exact text that shows wrong. For text problems, the text itself helps more than a picture.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: In Settings, use Copy log and paste it here, if the problem caused an error.
+      render: text
