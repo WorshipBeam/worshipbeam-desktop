@@ -31,9 +31,6 @@
       { "ext": ["wbtheme"], "name": "WorshipBeam theme", "description": "WorshipBeam theme", "mimeType": "application/x-worshipbeam-theme", "role": "Viewer", "rank": "Owner" },
       { "ext": ["wbslide"], "name": "WorshipBeam slide", "description": "WorshipBeam slide", "mimeType": "application/x-worshipbeam-slide", "role": "Viewer", "rank": "Owner" },
       { "ext": ["wbsongs"], "name": "WorshipBeam songs", "description": "WorshipBeam songs", "mimeType": "application/x-worshipbeam-songs", "role": "Viewer", "rank": "Owner" }
-    ],
-    "macOS": {
-      "signingIdentity": "Developer ID Application: Kevin Issac (XXXXXXXXXX)"
-    }
+    ]
   }
 }
