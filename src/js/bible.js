@@ -1,6 +1,6 @@
 import * as api from './api.js';
 import { createListbox } from './components/listbox.js';
-import { buildColumn, remoteText } from './columns.js';
+import { buildColumn, remoteDisplay, remoteText } from './columns.js';
 import { renderLines } from './render.js';
 import { recordLive } from './bible-history.js';
 
@@ -323,7 +323,7 @@ export function createBibleView({ store, setLive, versions, initial }) {
           book,
           chapter,
           verses: verses.map((v) => {
-            const t = remoteText({ text: v.texts.find(Boolean) ?? '', lang: lang(), version: primary(), ref: `${v.num}` }, store.get().display, v, 300);
+            const t = remoteText({ text: v.texts.find(Boolean) ?? '', lang: lang(), version: primary(), ref: `${v.num}` }, remoteDisplay(store.get().display), v, 300);
             return { num: v.num, text: t.text, latin: t.latin };
           }),
           liveVerse: live?.kind === 'verse' ? verses.findIndex((v) => v.id === live.key) : -1,

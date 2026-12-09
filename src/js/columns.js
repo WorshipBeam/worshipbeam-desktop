@@ -17,6 +17,8 @@ export const stripMarks = (line, { numbers = true, repeats = true } = {}) => {
 };
 
 // Which transliteration mode applies to a column: Bible columns carry the version they came from, songs do not.
+// The remote shows the Latin text whenever there is any, whatever the output shows; the phone picks what to display.
+export const remoteDisplay = (d) => ({ ...d, translit: 'both', translitBible: 'both' });
 export const modeFor = (column, display) => (column.version ? display.translitBible : display.translit);
 
 // Which song markings the display settings hide.

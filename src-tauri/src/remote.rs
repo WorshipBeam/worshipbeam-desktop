@@ -34,6 +34,9 @@ struct Inner {
     /// The audience preview, sent apart from the rest and kept for pages that connect later.
     audience: Option<String>,
     clients: Vec<Sender<String>>,
+    /// Pages with an open event stream: the phones and docks that are connected right now.
+    connected: Vec<(u64, String)>,
+    next_device: u64,
     /// Sessions that gave the right PIN.
     tokens: Vec<String>,
     /// Wrong PINs in a row and the end of the lock, for each address that tried.
@@ -52,6 +55,7 @@ impl Remote {
         let port = {
             let mut g = self.lock();
             g.generation += 1;
+            g.connected.clear();
             g.clients.clear(); // the event threads see the closed channel and end
             g.tokens.clear();
             g.latest = None;
@@ -136,9 +140,6 @@ struct Command {
     verse: Option<i64>,
     /// The Bible versions to show (their ids), for `versions`.
     ids: Option<Vec<String>>,
-    /// Which transliteration (`song` or `bible`) and how: `off`, `both` (with the original) or `only`.
-    kind: Option<String>,
-    mode: Option<String>,
     /// For `key`: how many semitones from the song's own key, -5 to 6.
     semitones: Option<i64>,
     /// For `ink`: what to do (`laser`, `laser_off`, `draw`, `undo`, `clear`).
@@ -146,6 +147,8 @@ struct Command {
     /// Which line is being drawn, its color, and the points as fractions of the screen's width and height.
     stroke: Option<i64>,
     color: Option<String>,
+    /// A wide, see-through line (the highlighter) instead of a pen line.
+    highlight: Option<bool>,
     points: Option<Vec<(f64, f64)>>,
     /// The slide the phone was showing when this was made; the app ignores it once that slide has left.
     slide_key: Option<i64>,
@@ -177,7 +180,6 @@ fn valid(c: &Command) -> bool {
         "event_open" | "song_open" => ok(c.id, i64::MAX),
         "song_live" => ok(c.id, i64::MAX) && ok(c.slide, 10_000),
         "versions" => c.ids.as_ref().is_some_and(|v| (1..=3).contains(&v.len()) && v.iter().all(|s| !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'))),
-        "translit" => matches!(c.kind.as_deref(), Some("song" | "bible")) && matches!(c.mode.as_deref(), Some("off" | "both" | "only")),
         // A song's key: `scope` says which song (the one open in the Songs tab, or the one in the run sheet).
         // `id` is the song the phone is showing, so a tap that arrives after another song was opened changes nothing.
         "key" => matches!(c.scope.as_deref(), Some("songs" | "events")) && ok(c.id, i64::MAX) && c.semitones.is_some_and(|n| (-5..=6).contains(&n)),
@@ -220,6 +222,7 @@ struct Request {
     origin: Option<String>,
     token: Option<String>,
     range: Option<String>,
+    agent: String,
     body: Vec<u8>,
 }
 
@@ -233,6 +236,7 @@ fn read_request(stream: &TcpStream) -> Option<Request> {
     let (path, query) = target.split_once('?').unwrap_or((&target, ""));
     let (mut host, mut origin, mut token, mut length) = (String::new(), None, None, 0usize);
     let mut range = None;
+    let mut agent = String::new();
     loop {
         let mut h = String::new();
         if reader.read_line(&mut h).ok()? == 0 || h.trim().is_empty() {
@@ -245,6 +249,7 @@ fn read_request(stream: &TcpStream) -> Option<Request> {
                 "origin" => origin = Some(value.to_ascii_lowercase()),
                 "x-token" => token = Some(value.to_string()),
                 "range" => range = Some(value.to_string()),
+                "user-agent" => agent = value.to_string(),
                 "content-length" => length = value.parse().ok()?,
                 _ => {}
             }
@@ -255,7 +260,7 @@ fn read_request(stream: &TcpStream) -> Option<Request> {
     }
     let mut body = vec![0u8; length];
     reader.read_exact(&mut body).ok()?;
-    Some(Request { method, path: path.to_string(), query: query.to_string(), host, origin, token, range, body })
+    Some(Request { method, path: path.to_string(), query: query.to_string(), host, origin, token, range, agent, body })
 }
 
 fn json(out: &mut TcpStream, status: &str, body: &str) -> std::io::Result<()> {
@@ -266,8 +271,55 @@ fn authorized(shared: &Remote, token: Option<&str>) -> bool {
     token.is_some_and(|t| shared.lock().tokens.iter().any(|k| same_text(k, t)))
 }
 
-fn serve_events(out: &mut TcpStream, shared: &Remote) -> std::io::Result<()> {
-    let (tx, rx) = channel::<String>();
+/// A short name for the device behind a browser, from its User-Agent header (for the list in Settings).
+fn device_name(agent: &str) -> &'static str {
+    let a = agent.to_ascii_lowercase();
+    if a.contains("obs/") { "OBS dock" }
+    else if a.contains("iphone") { "iPhone" }
+    else if a.contains("ipad") { "iPad" }
+    else if a.contains("android") { "Android" }
+    else if a.contains("mac os") || a.contains("macintosh") { "Mac or iPad" } // an iPad asks for the desktop page and says it is a Mac
+    else if a.contains("windows") { "Windows PC" }
+    else if a.contains("linux") { "Linux PC" }
+    else { "Device" }
+}
+
+/// Lists a page as connected while its event stream is open, and tells the control window when that changes.
+struct Connected<'a> {
+    shared: &'a Remote,
+    app: &'a AppHandle,
+    id: u64,
+}
+
+impl<'a> Connected<'a> {
+    fn new(shared: &'a Remote, app: &'a AppHandle, label: String) -> Self {
+        let id = {
+            let mut g = shared.lock();
+            g.next_device += 1;
+            let id = g.next_device;
+            g.connected.push((id, label));
+            id
+        };
+        let me = Self { shared, app, id };
+        me.announce();
+        me
+    }
+
+    fn announce(&self) {
+        let list: Vec<String> = self.shared.lock().connected.iter().map(|(_, l)| l.clone()).collect();
+        let _ = self.app.emit_to("main", "remote:clients", list);
+    }
+}
+
+impl Drop for Connected<'_> {
+    fn drop(&mut self) {
+        self.shared.lock().connected.retain(|(id, _)| *id != self.id);
+        self.announce();
+    }
+}
+
+fn serve_events(out: &mut TcpStream, shared: &Remote, app: &AppHandle, label: String) -> std::io::Result<()> {
+        let (tx, rx) = channel::<String>();
     {
         let mut g = shared.lock();
         for kept in [&g.latest, &g.audience].into_iter().flatten() {
@@ -275,10 +327,12 @@ fn serve_events(out: &mut TcpStream, shared: &Remote) -> std::io::Result<()> {
         }
         g.clients.push(tx);
     }
-    write!(out, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self'\r\nConnection: close\r\n\r\n")?;
+    write!(out, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self'\r\nConnection: close\r\n\r\n: open\n\n")?;
     out.flush()?;
+    // Listed only once the page has taken the first bytes.
+    let _connected = Connected::new(shared, app, label);
     loop {
-        match rx.recv_timeout(Duration::from_secs(15)) {
+        match rx.recv_timeout(Duration::from_secs(5)) {
             Ok(state) => write!(out, "data: {state}\n\n")?,
             Err(RecvTimeoutError::Timeout) => write!(out, ": keep-alive\n\n")?,
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
@@ -305,7 +359,11 @@ fn handle(mut stream: TcpStream, app: &AppHandle, shared: &Remote, port: u16, la
             }
             stream.set_read_timeout(None)?;
             stream.set_write_timeout(Some(Duration::from_secs(15)))?; // a phone that went to sleep must not hold a connection slot for ever
-            serve_events(&mut stream, shared)
+            let label = match stream.peer_addr() {
+                Ok(addr) => format!("{} ({})", device_name(&req.agent), addr.ip()),
+                Err(_) => device_name(&req.agent).to_string(),
+            };
+            serve_events(&mut stream, shared, app, label)
         }
         // The pictures of the audience preview, from the media folder. An <img> cannot send a header, so the token is in the address.
         ("GET", "/file") => {
@@ -522,8 +580,7 @@ mod tests {
         assert!(valid(&Command { action: "event_open".into(), id: Some(3), ..Default::default() }) && !valid(&Command { action: "event_open".into(), ..Default::default() }));
         let versions = |ids: &[&str]| Command { action: "versions".into(), ids: Some(ids.iter().map(|s| s.to_string()).collect()), ..Default::default() };
         assert!(valid(&versions(&["bsb"])) && valid(&versions(&["a", "b_1", "my_x"])) && !valid(&versions(&[])) && !valid(&versions(&["a", "b", "c", "d"])) && !valid(&versions(&["../x"])) && !valid(&versions(&["Upper"])));
-        let translit = |kind: &str, mode: &str| Command { action: "translit".into(), kind: Some(kind.into()), mode: Some(mode.into()), ..Default::default() };
-        assert!(valid(&translit("song", "both")) && valid(&translit("bible", "only")) && !valid(&translit("media", "off")) && !valid(&translit("song", "all")));
+        assert!(!valid(&Command { action: "translit".into(), ..Default::default() }));
         let key = |scope: &str, n: i64| Command { action: "key".into(), scope: Some(scope.into()), id: Some(7), semitones: Some(n), ..Default::default() };
         assert!(valid(&key("songs", 0)) && valid(&key("events", -5)) && valid(&key("events", 6)));
         assert!(!valid(&Command { id: None, ..key("songs", 1) }));
@@ -542,6 +599,7 @@ mod tests {
         assert!(ink(r#"{"action":"ink","slide_key":5,"op":"clear"}"#) && ink(r#"{"action":"ink","slide_key":5,"op":"undo"}"#) && ink(r#"{"action":"ink","slide_key":5,"op":"laser_off"}"#));
         assert!(!ink(r#"{"action":"ink"}"#) && !ink(r#"{"action":"ink","slide_key":5,"op":"erase"}"#));
         assert!(!ink(r#"{"action":"ink","slide_key":5,"op":"laser","points":[[1.5,0]]}"#) && !ink(r#"{"action":"ink","slide_key":5,"op":"laser","points":[]}"#));
+        assert!(ink(r#"{"action":"ink","slide_key":5,"op":"draw","stroke":7,"color":"yellow","highlight":true,"points":[[0,0]]}"#));
         assert!(!ink(r#"{"action":"ink","slide_key":5,"op":"draw","stroke":7,"color":"pink","points":[[0,0]]}"#));
         assert!(!ink(r#"{"action":"ink","slide_key":5,"op":"draw","color":"red","points":[[0,0]]}"#));
         assert!(ink(r#"{"action":"ink","op":"laser_off"}"#));

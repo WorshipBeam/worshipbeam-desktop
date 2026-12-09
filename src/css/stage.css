@@ -59,4 +59,5 @@
 /* The remote's laser pointer and drawing, over the slide (see ink.js). */
 .ink { position: absolute; inset: 0; z-index: 10; width: 100%; height: 100%; pointer-events: none; }
 .ink-stroke { fill: none; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+.ink-highlight { stroke-width: 38; stroke-linecap: round; opacity: 0.38; } /* the highlighter: wide and see-through, so the words stay readable */
 .ink-laser { fill: #ff2d20; stroke: rgba(255, 80, 60, 0.45); stroke-width: 12; }

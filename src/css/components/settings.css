@@ -107,6 +107,9 @@
 .remote-page .form-section { margin: 22px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); font-size: 14px; font-weight: 700; color: var(--text); }
 .remote-page .form-section:first-child { margin-top: 8px; }
 .remote-note { margin-top: 6px; max-width: 62ch; font-size: 12px; line-height: 1.5; color: var(--text-dim); opacity: 0.85; }
+.remote-devices { margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; }
+.remote-devices li { padding: 3px 0; }
+.remote-devices li::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--tag-bridge); }
 .remote-switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; max-width: 420px; min-height: 34px; }
 .remote-card { display: flex; gap: 20px; align-items: flex-start; margin-top: 4px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); }
 .remote-qr { flex: none; width: 140px; height: 140px; border-radius: 4px; image-rendering: pixelated; }
@@ -120,5 +123,6 @@
 .remote-fields .remote-note { margin-top: 0; }
 
 /* The sign in the toolbar while the remote control is on. */
-.remote-on { display: inline-flex; align-items: center; justify-content: center; color: var(--live); }
+.remote-on { display: inline-flex; align-items: center; justify-content: center; color: var(--live); } /* red: on, nobody connected */
+.remote-on.is-connected { color: var(--tag-bridge); } /* green: a phone or dock is connected */
 .remote-on[hidden] { display: none; }

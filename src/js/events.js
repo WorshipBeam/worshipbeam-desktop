@@ -19,7 +19,7 @@ import { openCameraItemDialog, cameraOf } from './camera-item-dialog.js';
 import { openMediaItemDialog } from './media-item-dialog.js';
 import { resolveTheme, designRef } from './theme.js';
 import { openDesignPicker } from './design-picker.js';
-import { remoteText, remoteChords, clip } from './columns.js';
+import { remoteDisplay, remoteText, remoteChords, clip } from './columns.js';
 import { fromSongSlide, renderSlideRow, slidesHaveChords, stanzaMarks } from './slide-view.js';
 import { renderSlideCard, cardable, slidesAsGrid, onSlideView } from './slide-cards.js';
 import { renameInList } from './components/inline-rename.js';
@@ -1390,7 +1390,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
           if (s.design) return { text: 'Designed slide', latin: '' };
           const column = s.columns?.[0];
           if (!column) return { text: clip(s.summary ?? '', 400), latin: '' };
-          return remoteText(column, display, s);
+          return remoteText(column, remoteDisplay(display), s);
         };
         const item = items[shown];
         const meta = item?.kind === 'song' ? songMeta.get(item.id) : null;
@@ -1400,7 +1400,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
           events: showingTemplates ? [] : events.map((e) => ({ id: e.id, name: e.name, date: e.date ?? '', items: e.items })),
           items: items.map((it) => ({ title: it.title, kind: it.kind, lang: it.lang ?? '', color: it.section?.color ?? '' })),
           shown,
-          slides: slides.map((s) => ({ ...label(s), lang: s.lang ?? '', tag: s.tag?.text ?? '', chords: remoteChords(s.song?.lines) })),
+          slides: slides.map((s) => ({ ...label(s), lang: s.lang ?? '', tag: s.tag?.text ?? '', kind: s.tag?.kind ?? '', cont: !!s.song?.continued, chords: remoteChords(s.song?.lines) })),
           // The key of the song that is open, for the remote's chord bar.
           songInfo: meta ? { id: meta.id, keys: keyChoices(meta.original_key), shift: getTranspose(meta.id) } : null,
           liveItem,

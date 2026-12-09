@@ -19,6 +19,10 @@ let token = getToken();
 // Chords show on this phone only when its owner asks; the choice stays on the phone.
 let chordsOn = (() => { try { return store?.getItem('wb-chords') === '1'; } catch { return false; } })();
 const saveChords = () => { try { store?.setItem('wb-chords', chordsOn ? '1' : '0'); } catch { /* it just is not remembered */ } };
+// Original / Original + Latin / Latin only is a choice of this phone too: it never changes what the output shows.
+const modes = { song: 'off', bible: 'off' };
+for (const k of Object.keys(modes)) { try { { const saved = store?.getItem(`wb-translit-${k}`); modes[k] = ['off', 'both', 'only'].includes(saved) ? saved : 'off'; } } catch { /* the default stays */ } }
+const saveMode = (k) => { try { store?.setItem(`wb-translit-${k}`, modes[k]); } catch { /* it just is not remembered */ } };
 let source = null;
 let state = null;
 
@@ -133,11 +137,11 @@ $('btn-action').addEventListener('click', () => {
   else if (nav.tab === 'bible') go({ tab: 'bible', sub: 'versions' }, { push: true });
 });
 
-// Transliteration: songs and the Bible each have their own setting. It applies to the output (the lists here stay in the original).
+// Transliteration: songs and the Bible each have their own setting, kept on this phone. The output is not affected.
 $('translit').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-mode]');
   const kind = translitKind();
-  if (b && kind) send('translit', { kind, mode: b.dataset.mode });
+  if (b && kind) { modes[kind] = b.dataset.mode; saveMode(kind); draw(); }
 });
 function translitKind() {
   if (!state) return null;
@@ -272,7 +276,8 @@ function slideRows(slides, liveIndex, kind, mode = 'off') {
   const rows = slides.map((s, i) => {
     const body = el('span', 'grow slide-text');
     fillText(body, s, mode);
-    const r = row(i, kind, s.tag ? [el('span', 'tag', s.tag), body] : [body]);
+    const head = s.cont ? el('span', 'part', '↳') : s.tag ? el('span', `tag tag-${s.kind || 'custom'}`, s.tag) : null;
+    const r = row(i, kind, head ? [head, body] : [body]);
     r.classList.toggle('is-live', i === liveIndex);
     r.setAttribute('aria-selected', String(i === liveIndex));
     return r;
@@ -286,7 +291,7 @@ function drawRunSlides() {
   wanted = null;
   const slides = state.slides.map((s) => ({ ...s, lang: s.lang }));
   const kind = translitKind();
-  show(item?.title ?? 'Slides', plural(slides.length, 'slide', 'slides'), slideRows(slides, state.shown === state.liveItem ? state.liveSlide : -1, 'slide', kind ? state.translit?.[kind] : 'off'), item?.lang ?? '', 'Slides');
+  show(item?.title ?? 'Slides', plural(slides.length, 'slide', 'slides'), slideRows(slides, state.shown === state.liveItem ? state.liveSlide : -1, 'slide', kind ? modes[kind] : 'off'), item?.lang ?? '', 'Slides');
   $('list').children[state.liveSlide]?.scrollIntoView({ block: 'nearest' });
 }
 
@@ -346,7 +351,7 @@ function drawSongSearch() {
 function drawSongSlides() {
   const song = state.song;
   if (!song || song.id !== nav.songId) return show('Song', 'Opening', [message('Opening')]);
-  show(song.title, plural(song.slides.length, 'slide', 'slides'), slideRows(song.slides.map((s) => ({ ...s, lang: song.lang })), song.liveSlide, 'slide', state.translit?.song), song.lang, 'Slides');
+  show(song.title, plural(song.slides.length, 'slide', 'slides'), slideRows(song.slides.map((s) => ({ ...s, lang: song.lang })), song.liveSlide, 'slide', modes.song), song.lang, 'Slides');
   $('list').children[song.liveSlide]?.scrollIntoView({ block: 'nearest' });
 }
 
@@ -406,6 +411,7 @@ function drawBibleFound() {
     const ref = el('span', 'tag', h.label);
     ref.lang = lang;
     const r = row(i, 'slide', [ref, text]);
+    r.classList.add('verse-row');
     return r;
   });
   if (bibleFound.hits === null) rows.push(message('Searching'));
@@ -444,8 +450,9 @@ function drawBible() {
     if (bible.book !== nav.book || bible.chapter !== nav.chapter) return show(`${book.name} ${nav.chapter}`, 'Opening', [message('Opening')], lang);
     const rows = bible.verses.map((v, i) => {
       const text = el('span', 'grow slide-text');
-      fillText(text, { ...v, lang }, state.translit?.bible);
+      fillText(text, { ...v, lang }, modes.bible);
       const r = row(i, 'slide', [el('span', 'tag', String(v.num)), text]);
+      r.classList.add('verse-row');
       r.dataset.verse = String(v.num);
       r.classList.toggle('is-live', i === bible.liveVerse);
       r.setAttribute('aria-selected', String(i === bible.liveVerse));
@@ -471,7 +478,7 @@ function draw() {
   $('btn-action').textContent = action;
   const kind = translitKind();
   $('translit').hidden = !kind;
-  if (kind) for (const b of $('translit').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.mode === (state.translit?.[kind] ?? 'off')));
+  if (kind) for (const b of $('translit').querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.mode === modes[kind]));
   drawChordBar();
   const searching = (nav.tab === 'songs' && nav.sub === 'search') || (nav.tab === 'bible' && nav.sub === 'books' && !!state?.bible);
   $('search-row').hidden = !searching;
@@ -606,7 +613,7 @@ function touchAt(e) {
     sendInk({ op: 'laser', points: [point] });
     holdLaser();
   } else if (!audience.ink.full) {
-    sendInk({ op: 'draw', stroke: touching.stroke, color, points: [point] });
+    sendInk({ op: 'draw', stroke: touching.stroke, color, highlight: tool === 'highlight' || undefined, points: [point] });
   }
 }
 function stopTouch() {
@@ -624,7 +631,7 @@ $('screen').addEventListener('pointerdown', (e) => {
   if (!e.isPrimary || e.button !== 0 || !canInk()) return;
   e.preventDefault();
   $('screen').setPointerCapture(e.pointerId);
-  touching = { pointerId: e.pointerId, stroke: tool === 'draw' ? crypto.getRandomValues(new Uint32Array(1))[0] : null };
+  touching = { pointerId: e.pointerId, stroke: tool !== 'laser' ? crypto.getRandomValues(new Uint32Array(1))[0] : null };
   touchAt(e);
 });
 $('screen').addEventListener('pointermove', (e) => { if (touching?.pointerId === e.pointerId) touchAt(e); });
@@ -638,7 +645,7 @@ $('preview').addEventListener('click', (e) => {
   if (!b) return;
   if (b.dataset.tool) { tool = b.dataset.tool; choose('tool', tool); }
   // Choosing a color means drawing with it.
-  if (b.dataset.color) { color = b.dataset.color; choose('color', color); tool = 'draw'; choose('tool', tool); }
+  if (b.dataset.color) { color = b.dataset.color; choose('color', color); if (tool === 'laser') { tool = 'draw'; choose('tool', tool); } }
 });
 $('btn-undo').addEventListener('click', () => { if (canInk()) sendInk({ op: 'undo' }); });
 $('btn-clear').addEventListener('click', () => { if (canInk()) sendInk({ op: 'clear' }); });
