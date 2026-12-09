@@ -323,18 +323,36 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .timer-settings .number-field .input { width: 56px; }
 
 /* Screens tab */
-.screens-panes { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
-.screens-body { flex: 1; min-height: 0; overflow: auto; padding: 12px; display: grid; gap: 10px; align-content: start; }
-.screen-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-alt); padding: 10px 12px; max-width: 760px; }
-.screen-card.presenting { border-color: var(--accent); }
+.screens-panes { display: grid; min-height: 0; grid-template-columns: minmax(220px, var(--w-screens, 300px)) 1px minmax(0, 1fr); }
+.screens-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); }
+.screens-foot { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.screens-foot .btn { flex: 1 1 auto; }
+.screens-side > .pane + .pane { border-top: 1px solid var(--border); }
+.screens-fit { flex: 0 1 auto; max-height: 50%; }
+.screens-fit > .pane-body { flex: 0 1 auto; overflow: auto; }
+.screens-fit > .pane-body > .listbox { position: static; height: auto; }
+.screens-streams { flex: 1 1 0; }
+.screens-list .row { min-height: 44px; padding: 4px 10px; }
+.screens-list .row .switch { margin-left: 4px; }
+.screen-row-text { display: flex; flex-direction: column; }
+.screen-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.screen-row-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.screen-row.off .screen-row-title { color: var(--text-dim); }
+.screens-list:focus .row[aria-selected="true"].off .screen-row-title { color: inherit; }
+.screen-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--panel); box-shadow: inset 0 0 0 1.5px var(--text-dim); }
+.screen-row:not(.off) .screen-dot { background: var(--accent); box-shadow: none; }
+.screen-row.presenting .screen-dot { background: var(--live); box-shadow: none; }
+.screens-list:focus .row[aria-selected="true"] .screen-dot { box-shadow: 0 0 0 1.5px var(--sel-text); }
+.screens-list:focus .row[aria-selected="true"] .screen-chip { background: var(--sel-text); color: var(--sel-strong); }
+.screens-list:focus-visible { outline: 0; }
+.screen-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0 10px; }
+.screen-section .setting-row, .screen-detail .setting-row { grid-template-columns: 130px minmax(0, 1fr); }
+.port-input { width: 90px; }
 .camera-preview { display: block; width: 100%; aspect-ratio: 16 / 9; margin: 8px 0; background: #000; border-radius: var(--radius); object-fit: contain; }
 .bg-note { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; opacity: 0.7; font-size: 14px; text-align: center; padding: 8px; }
 .obs-url { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .obs-url-text { user-select: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.screen-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
-.screen-title { font-weight: 700; }
-.screen-card .setting-row { grid-template-columns: 130px minmax(0, 1fr); }
-.screen-card .select-btn { min-width: 220px; }
+.screen-detail .select-btn { min-width: 220px; }
 .screen-chip { padding: 0 7px; border-radius: 9px; font-size: 11px; line-height: 17px; background: var(--sel-muted); color: var(--text); }
 .screen-chip.live { background: var(--live); color: var(--live-text); }
 .screens-empty { padding: 16px; color: var(--text-dim); }
@@ -516,3 +534,5 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 
 /* The open event's display settings, under the timer */
 .event-settings[hidden], .event-settings .settings[hidden] { display: none; }
+
+.btn.has-menu::after { content: ""; display: inline-block; width: 5px; height: 5px; margin: 0 1px 2px 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); }

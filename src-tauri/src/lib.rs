@@ -1064,7 +1064,7 @@ pub fn run() {
             std::fs::create_dir_all(&bible_dir)?;
             bible_store::clean_leftovers(&bible_dir);
             let (bibles, versions) = discover_bibles(&dir, &bible_dir);
-            app.manage(browser_output::BrowserOutput::default());
+            app.manage(browser_output::BrowserOutputs::default());
             app.manage(remote::Remote::default());
             app.manage(Dbs {
                 songs: Mutex::new(songs),
@@ -1093,7 +1093,7 @@ pub fn run() {
                 let _ = app.emit_to("main", "app:closing", ());
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(350));
-                    app.state::<browser_output::BrowserOutput>().stop(); // the stream's web address stops answering
+                    app.state::<browser_output::BrowserOutputs>().stop(); // the stream's web address stops answering
                     app.state::<remote::Remote>().stop();
                     app.exit(0);
                 });

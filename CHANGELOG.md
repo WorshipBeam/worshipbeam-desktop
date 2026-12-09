@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Several streams, each sent as a window or as its own web address (its own port), with its own theme, background and content.
+
+### Changed
+
+- The Screens tab has a list of screens and a list of streams beside the settings of the chosen one, with a right-click menu and a resizable divider.
+
 ## [1.0.1] - 2026-12-09
 
 ### Added
