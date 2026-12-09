@@ -80,6 +80,14 @@ pub async fn open_screen(app: AppHandle, label: String, x: i32, y: i32) -> Resul
     win.set_focus().map_err(err)
 }
 
+/// "WorshipBeam Stream" for the first stream and "WorshipBeam Stream 2" and so on for the others, so a capture program can tell the windows apart.
+fn stream_title(label: &str) -> String {
+    match label.strip_prefix("out-stream-") {
+        Some(n) => format!("WorshipBeam Stream {n}"),
+        None => "WorshipBeam Stream".to_string(),
+    }
+}
+
 /// A normal, resizable 1920x1080 window with a border that is not tied to any monitor, for OBS Window Capture.
 /// The size is in physical pixels, so what OBS captures is exactly 1920x1080 on any display scaling.
 #[tauri::command]
@@ -89,7 +97,7 @@ pub async fn open_stream_window(app: AppHandle, label: String) -> Result<(), Str
     }
     let win = match app.get_webview_window(&label) {
         Some(w) => w,
-        None => output_window(&app, &label, "WorshipBeam Stream").map_err(err)?.inner_size(960.0, 540.0).resizable(true).build().map_err(err)?,
+        None => output_window(&app, &label, &stream_title(&label)).map_err(err)?.inner_size(960.0, 540.0).resizable(true).build().map_err(err)?,
     };
     win.set_size(PhysicalSize::new(1920, 1080)).map_err(err)?;
     win.center().map_err(err)?;
@@ -153,6 +161,12 @@ pub async fn identify_screens(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stream_windows_have_their_own_titles() {
+        assert_eq!(stream_title("out-stream"), "WorshipBeam Stream");
+        assert_eq!(stream_title("out-stream-3"), "WorshipBeam Stream 3");
+    }
 
     #[test]
     fn screen_labels() {

@@ -4,7 +4,8 @@ import { colorControl, BG_PRESETS } from './components/color-control.js';
 import { el, button, input, toggle as switchControl } from './components/form.js';
 import { reportVideo } from './media-player.js';
 import { themeSwatch } from './theme-swatch.js';
-import { getJson, setJson } from './prefs.js';
+import { getJson, setJson, getPref } from './prefs.js';
+import { createTypeAhead } from './components/type-ahead.js';
 import { showError } from './components/error-dialog.js';
 import { openContextMenu } from './components/context-menu.js';
 import { createHelp } from './components/help.js';
@@ -52,7 +53,11 @@ export function createScreens({ store, outputStateFor, drawing }) {
   let streams = loadStreams();
   let selected = null; // the screen or stream being edited in the Screens tab
   const isStream = (key) => streams.includes(key);
-  const streamName = (id) => (streams.indexOf(id) <= 0 ? 'Stream' : `Stream ${streams.indexOf(id) + 1}`);
+  // A stream's name comes from its id, so removing one does not rename the others.
+  const streamName = (id) => (id === STREAM_KEY ? 'Stream' : `Stream ${id.split('-')[1]}`);
+  const typeAhead = createTypeAhead((item) => item.title);
+  // The remote control's port, and the ports the streams use or got: a stream must not take any of them.
+  const portInUse = (n, except) => n === (Number(getPref('remotePort')) || 8766) || streams.some((id) => id !== except && (cfg(id).port === n || servers.get(id)?.port === n));
   const open = new Map(); // window label -> screen key
   const held = new Set(); // labels of screens that do not follow what goes live (they keep what they show)
   const lastSent = new Map(); // label -> the state last sent to that screen, so a held screen can be previewed
@@ -172,7 +177,15 @@ export function createScreens({ store, outputStateFor, drawing }) {
   // ----- starting and stopping -----
   // A stream sent as a web address has a server that runs whenever the stream is switched on, so a streaming program can
   // load the page before the service starts. The page stays empty until presenting begins.
-  async function syncServers() {
+  // The changes to servers run one after another, so two quick changes cannot start the same server twice.
+  let serverQueue = Promise.resolve();
+  const queued = (task) => {
+    const run = serverQueue.then(task, task);
+    serverQueue = run.catch(() => {});
+    return run;
+  };
+
+  async function runSync() {
     for (const id of streams) {
       const c = cfg(id);
       try {
@@ -188,14 +201,15 @@ export function createScreens({ store, outputStateFor, drawing }) {
     }
     render();
   }
+  const syncServers = () => queued(runSync);
 
   // Starts one stream's server again, for a new port or a change of who can open it.
-  async function restartServer(id) {
+  const restartServer = (id) => queued(async () => {
     if (servers.has(id)) { await api.browserOutputStop(id).catch(() => {}); servers.delete(id); }
-    await syncServers();
+    await runSync();
     const label = addressLabel(id);
     if (open.has(label)) { pushTo(label); refreshInk(label); }
-  }
+  });
 
   async function start(key) {
     if (isStream(key) && viaAddress(cfg(key))) {
@@ -305,6 +319,7 @@ export function createScreens({ store, outputStateFor, drawing }) {
     r.setAttribute('role', 'option');
     r.setAttribute('aria-selected', String(item.key === selected));
     r.dataset.key = item.key;
+    r.id = `screen-opt-${item.key}`;
     const text = el('span', 'grow screen-row-text');
     text.append(el('span', 'screen-row-title', item.title), el('span', 'dim screen-row-sub', item.sub));
     r.append(el('span', 'screen-dot'), text);
@@ -401,7 +416,7 @@ export function createScreens({ store, outputStateFor, drawing }) {
         port.addEventListener('change', () => {
           const n = Number(port.value.trim());
           if (!Number.isInteger(n) || n < 1024 || n > 65535) { port.value = String(cfg(key).port); note('A port is a number from 1024 to 65535.'); return; }
-          if (streams.some((id) => id !== key && cfg(id).port === n)) { port.value = String(cfg(key).port); note(`Another stream already uses port ${n}.`); return; }
+          if (portInUse(n, key)) { port.value = String(cfg(key).port); note(`Port ${n} is already used by another stream or by the remote control.`); return; }
           patch(key, { port: n });
           restartServer(key);
         });
@@ -465,7 +480,7 @@ export function createScreens({ store, outputStateFor, drawing }) {
     const next = Math.max(...streams.map((id) => Number(id.split('-')[1] ?? 1))) + 1;
     const id = `stream-${next}`;
     let port = PORT + 1;
-    while (streams.some((s) => cfg(s).port === port)) port += 1;
+    while (portInUse(port)) port += 1;
     streams = [...streams, id];
     setJson(STREAMS_STORAGE, streams);
     patch(id, { via, port });
@@ -477,7 +492,16 @@ export function createScreens({ store, outputStateFor, drawing }) {
   async function removeStream(id) {
     if (id === STREAM_KEY) return;
     await stop(id);
-    if (servers.has(id)) { await api.browserOutputStop(id).catch(() => {}); servers.delete(id); }
+    await queued(async () => {
+      if (servers.has(id)) { await api.browserOutputStop(id).catch(() => {}); servers.delete(id); }
+    });
+    clearTimeout(keepTimers.get(id));
+    keepTimers.delete(id);
+    for (const label of [streamLabel(id), addressLabel(id)]) {
+      held.delete(label);
+      heldInk.delete(label);
+      lastSent.delete(label);
+    }
     streams = streams.filter((s) => s !== id);
     setJson(STREAMS_STORAGE, streams);
     delete config[id];
@@ -489,7 +513,24 @@ export function createScreens({ store, outputStateFor, drawing }) {
     window.dispatchEvent(new Event('screen-config'));
   }
 
+  // Where the keyboard focus is in the tab, so it can be put back after the lists and settings are drawn again.
+  function focusSpot() {
+    const a = document.activeElement;
+    if (!a || !$('screens-panes').contains(a)) return null;
+    return { pane: a.closest('#screens-list-body, #streams-list-body, #screens-body')?.id, list: a.classList.contains('listbox'), key: a.closest('.screen-row')?.dataset.key, label: a.getAttribute('aria-label') };
+  }
+  function restoreFocus(spot) {
+    const pane = spot?.pane && $(spot.pane);
+    if (!pane) return;
+    let target = null;
+    if (spot.list) target = pane.querySelector('.listbox');
+    else if (spot.key) target = [...pane.querySelectorAll('.screen-row')].find((r) => r.dataset.key === spot.key)?.querySelector('[role="switch"]');
+    else if (spot.label) target = [...pane.querySelectorAll('[aria-label]')].find((x) => x.getAttribute('aria-label') === spot.label);
+    target?.focus();
+  }
+
   function render() {
+    const spot = focusSpot();
     const all = items();
     if (!all.some((i) => i.key === selected)) selected = (all.find((i) => isLive(i)) ?? all[0]).key;
 
@@ -500,11 +541,19 @@ export function createScreens({ store, outputStateFor, drawing }) {
       list.setAttribute('role', 'listbox');
       list.setAttribute('aria-label', label);
       list.addEventListener('keydown', (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey || e.target !== list) return;
         const at = all.findIndex((i) => i.key === selected);
-        const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 }[e.key];
-        if (to === undefined) return;
+        const page = Math.max(1, Math.floor(list.clientHeight / (list.querySelector('.screen-row')?.offsetHeight || 44)) - 1);
+        let to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1, PageDown: at + page, PageUp: at - page }[e.key];
+        if (e.key === 'Enter') { // on to the settings of the chosen screen
+          e.preventDefault();
+          $('screens-body').querySelector('button, input')?.focus();
+          return;
+        }
+        if (to === undefined && e.key.length === 1) to = typeAhead.press(e.key, all, at); // Unicode-aware, like the other lists
+        if (to === undefined || to < 0) return;
         e.preventDefault();
-        select(all[Math.max(0, Math.min(all.length - 1, to))].key, true);
+        select(all[Math.min(all.length - 1, to)].key, true);
       });
       list.addEventListener('click', (e) => {
         const r = e.target.closest('.screen-row');
@@ -530,12 +579,16 @@ export function createScreens({ store, outputStateFor, drawing }) {
       });
       if (!rows.length) list.append(el('div', 'listbox-empty', 'No screens found yet. Use Refresh.'));
       for (const item of rows) list.append(listRow(item));
+      const chosen = rows.find((i) => i.key === selected);
+      if (chosen) list.setAttribute('aria-activedescendant', `screen-opt-${chosen.key}`);
       return list;
     };
     $('screens-list-body').replaceChildren(makeList('Screens', all.filter((i) => !i.stream)));
     $('streams-list-body').replaceChildren(makeList('Streams', all.filter((i) => i.stream)));
     $('btn-stream-add').disabled = streams.length >= MAX_STREAMS;
     $('screens-body').replaceChildren(detail(all.find((i) => i.key === selected)));
+    $('screens-panes').querySelector('.screens-side .row[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+    restoreFocus(spot);
   }
 
   // ----- wiring -----
