@@ -24,6 +24,23 @@ jobs:
           # The full history: the build number is the commit count (see src-tauri/build.rs).
           fetch-depth: 0
 
+      # A release tag is v<version> for the stable release or v<version>-beta.<n> for a beta. The app version in the
+      # files is always the plain <version>, so stop here, before the long build, if they do not agree.
+      - name: Check the tag against the app version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          if ! [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-beta\.[0-9]+)?$ ]]; then
+            echo "::error::The tag $tag is not v<major>.<minor>.<patch> or v<major>.<minor>.<patch>-beta.<n>"; exit 1
+          fi
+          want="${BASH_REMATCH[1]}"
+          conf=$(grep -m1 '"version"' src-tauri/tauri.conf.json | sed -E 's/.*"version"[^"]*"([^"]+)".*/\1/')
+          cargo=$(grep -m1 '^version' src-tauri/Cargo.toml | sed -E 's/^version[^"]*"([^"]+)".*/\1/')
+          if [ "$conf" != "$want" ] || [ "$cargo" != "$want" ]; then
+            echo "::error::The tag $tag needs version $want, but tauri.conf.json has $conf and Cargo.toml has $cargo"; exit 1
+          fi
+
       - name: Show the build number
         shell: bash
         run: echo "Build number $(git rev-list --count HEAD)" >> "$GITHUB_STEP_SUMMARY"
@@ -55,6 +72,8 @@ jobs:
           tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
           releaseName: WorshipBeam ${{ github.ref_name }}
           releaseDraft: true
+          # A -beta tag is a GitHub prerelease; the stable tag is a normal release once the draft is published.
+          prerelease: ${{ contains(github.ref_name, '-beta') }}
           args: ${{ matrix.args }}
 
       - uses: actions/upload-artifact@v7
