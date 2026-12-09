@@ -153,18 +153,34 @@
     </section>
   </main>
   <main id="screens-panes" class="screens-panes" hidden>
-    <section class="pane" aria-label="Screens">
+    <div class="screens-side">
+      <div class="screens-foot">
+        <button id="btn-screens-start" class="btn small primary">Start presenting</button>
+        <button id="btn-screens-stop" class="btn small" disabled>Stop all</button>
+        <button id="btn-screens-identify" class="btn small" title="Show a number on every screen for a moment">Identify</button>
+        <button id="btn-screens-refresh" class="btn small" title="Look for screens that were connected or removed">Refresh</button>
+      </div>
+      <section class="pane screens-fit" aria-label="Screens">
+        <div class="pane-head"><span class="title">Screens</span></div>
+        <div id="screens-list-body" class="pane-body"></div>
+      </section>
+      <section class="pane screens-streams" aria-label="Streams">
+        <div class="pane-head">
+          <span class="title">Streams</span>
+          <span class="pane-actions"><button id="btn-stream-add" class="btn small has-menu" aria-haspopup="menu" title="Add a stream with its own theme and content">Add</button></span>
+        </div>
+        <div id="streams-list-body" class="pane-body"></div>
+      </section>
+    </div>
+    <div id="split-s1" class="splitter" aria-label="Resize screen list"></div>
+    <section class="pane" aria-label="Settings of the chosen screen">
       <div class="pane-head">
-        <span class="title">Screens</span>
+        <span id="screens-detail-title" class="title"></span>
         <span class="pane-actions">
           <span id="screens-status" class="hint" hidden></span>
-          <button id="btn-screens-identify" class="btn small" title="Show a number on every screen for a moment">Identify screens</button>
-          <button id="btn-screens-refresh" class="btn small" title="Look for screens that were connected or removed">Refresh</button>
-          <button id="btn-screens-start" class="btn small primary">Start presenting</button>
-          <button id="btn-screens-stop" class="btn small" disabled>Stop all</button>
         </span>
       </div>
-      <div id="screens-body" class="screens-body"></div>
+      <div id="screens-body" class="pane-body"></div>
     </section>
   </main>
   <main id="themes-panes" class="themes-panes" hidden>

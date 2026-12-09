@@ -1,6 +1,7 @@
-//! The OBS browser source: a tiny read-only web server for this computer only (127.0.0.1).
+//! The OBS browser source: a tiny read-only web server, for this computer only (127.0.0.1) or for the network.
 //! It serves the output page, the files of the media folder, and pushes the live state to the page
-//! as server-sent events. It runs only while the user has switched it on.
+//! as server-sent events. It runs only while the user has switched it on. Each stream that is sent as a web
+//! address has its own server (its own port), so each can show a different screen.
 
 use crate::err;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
@@ -8,6 +9,7 @@ use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Manager, State};
@@ -50,6 +52,38 @@ impl BrowserOutput {
             let _ = TcpStream::connect(SocketAddr::from((Ipv4Addr::LOCALHOST, port))); // wakes the accept loop so it can end
         }
     }
+}
+
+/// The running servers, by stream id.
+#[derive(Default)]
+pub struct BrowserOutputs(Mutex<HashMap<String, BrowserOutput>>);
+
+impl BrowserOutputs {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, BrowserOutput>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The server for a stream, made when first asked for.
+    fn get(&self, id: &str) -> BrowserOutput {
+        self.lock().entry(id.to_string()).or_default().clone()
+    }
+
+    /// The server for a stream, only if there is one.
+    fn find(&self, id: &str) -> Option<BrowserOutput> {
+        self.lock().get(id).cloned()
+    }
+
+    pub fn stop(&self) {
+        let all: Vec<BrowserOutput> = self.lock().drain().map(|(_, s)| s).collect();
+        for server in all {
+            server.stop();
+        }
+    }
+}
+
+/// A stream id is the short name the screen manager gives a stream ("stream", "stream-2"...).
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 24 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
 pub(crate) fn percent_decode(s: &str) -> Option<String> {
@@ -230,8 +264,11 @@ fn handle(mut stream: TcpStream, app: &AppHandle, shared: &BrowserOutput, port: 
 
 /// Starts (or restarts) the server. Tries the wanted port first and falls back to a free one; returns the port used.
 #[tauri::command]
-pub async fn browser_output_start(app: AppHandle, state: State<'_, BrowserOutput>, port: u16, lan: bool) -> Result<Started, String> {
-    let shared = state.inner().clone();
+pub async fn browser_output_start(app: AppHandle, state: State<'_, BrowserOutputs>, id: String, port: u16, lan: bool) -> Result<Started, String> {
+    if !valid_id(&id) {
+        return Err("Invalid stream name.".into());
+    }
+    let shared = state.get(&id);
     shared.stop();
     let bind = if lan { Ipv4Addr::UNSPECIFIED } else { Ipv4Addr::LOCALHOST };
     // The old server may still be letting go of the port for a moment after it was stopped, so ask a few times
@@ -280,15 +317,18 @@ pub async fn browser_output_start(app: AppHandle, state: State<'_, BrowserOutput
 }
 
 #[tauri::command]
-pub async fn browser_output_stop(state: State<'_, BrowserOutput>) -> Result<(), String> {
-    state.stop();
+pub async fn browser_output_stop(state: State<'_, BrowserOutputs>, id: String) -> Result<(), String> {
+    if let Some(server) = state.find(&id) {
+        server.stop();
+    }
     Ok(())
 }
 
 /// The live state for the page, as JSON text. Sent to every connected page and kept for pages that connect later.
 #[tauri::command]
-pub async fn browser_output_publish(state: State<'_, BrowserOutput>, json: String) -> Result<(), String> {
-    let mut g = state.lock();
+pub async fn browser_output_publish(state: State<'_, BrowserOutputs>, id: String, json: String) -> Result<(), String> {
+    let Some(server) = state.find(&id) else { return Ok(()) };
+    let mut g = server.lock();
     if g.port.is_none() {
         return Ok(());
     }
@@ -300,11 +340,12 @@ pub async fn browser_output_publish(state: State<'_, BrowserOutput>, json: Strin
 /// Sends the remote's pointer or drawing to the pages that are open. With `keep`, the message holds all the lines of
 /// the slide: nothing is sent, and it is given to each page that connects later.
 #[tauri::command]
-pub async fn browser_output_ink(state: State<'_, BrowserOutput>, json: String, keep: bool) -> Result<(), String> {
+pub async fn browser_output_ink(state: State<'_, BrowserOutputs>, id: String, json: String, keep: bool) -> Result<(), String> {
     if json.len() > 512 * 1024 {
         return Err("The drawing message is too large.".into());
     }
-    let mut g = state.lock();
+    let Some(server) = state.find(&id) else { return Ok(()) };
+    let mut g = server.lock();
     if g.port.is_none() {
         return Ok(());
     }
@@ -327,6 +368,12 @@ mod tests {
         assert!(!host_ok("192.168.1.5:8765", 8765, false));
         assert!(host_ok("192.168.1.5:8765", 8765, true) && host_ok("studio-pc.local:8765", 8765, true));
         assert!(!host_ok("evil.example:8765", 8765, true) && !host_ok("192.168.1.5:9", 8765, true));
+    }
+
+    #[test]
+    fn stream_ids_are_short_plain_names() {
+        assert!(valid_id("stream") && valid_id("stream-2"));
+        assert!(!valid_id("") && !valid_id("a b") && !valid_id("../x") && !valid_id(&"a".repeat(25)));
     }
 
     #[test]
