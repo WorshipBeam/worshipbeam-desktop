@@ -115,6 +115,13 @@ body { user-select: none; -webkit-user-select: none; touch-action: manipulation;
 .row.is-live { background: var(--sel-muted); box-shadow: inset 5px 0 0 var(--live); }
 .live-mark { flex: none; padding: 1px 8px; border-radius: 10px; background: var(--live); color: var(--live-text); font-size: 11px; font-weight: 700; line-height: 1.6; }
 .slide { align-items: flex-start; }
+/* Like the desktop: the tag sits above the words, and the words use the full width. */
+.row.slide:not(.verse-row) { flex-direction: column; align-items: stretch; gap: 4px; }
+.row.slide:not(.verse-row) .tag, .row.slide:not(.verse-row) .part { align-self: flex-start; }
+.row.slide .part { color: var(--text-dim); font-size: var(--r-small); }
+.row.slide .tag[class*="tag-"] { color: #fff; min-width: 0; border-radius: 9px; padding: 0 8px; font-weight: 700; }
+.row .tag-verse { background: var(--tag-verse); } .row .tag-chorus { background: var(--tag-chorus); } .row .tag-prechorus { background: var(--tag-prechorus); }
+.row .tag-bridge { background: var(--tag-bridge); } .row .tag-tag { background: var(--tag-tag); } .row .tag-ends { background: var(--tag-ends); } .row .tag-custom { background: var(--tag-custom); }
 .slide-text { white-space: pre-wrap; }
 
 .dock {
@@ -277,7 +284,7 @@ body { user-select: none; -webkit-user-select: none; touch-action: manipulation;
 .screen { position: relative; width: min(100cqw, 100cqh * var(--aspect)); overflow: hidden; background: #000; color: #fff; touch-action: none; }
 .screen .stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
 .ink-note { min-height: 18px; padding: 0 var(--r-pad); color: var(--text-dim); font-size: var(--r-small); text-align: center; }
-.preview .ink-mode { grid-template-columns: 1fr 1fr; margin-top: 0; }
+.preview .ink-mode { grid-template-columns: 1fr 1fr 1fr; margin-top: 0; }
 .ink-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 var(--r-pad); }
 .ink-colors { flex: 1; display: flex; gap: 8px; }
 .ink-colors button { appearance: none; -webkit-appearance: none; width: 36px; height: 36px; padding: 0; border: 3px solid var(--panel); border-radius: 50%; box-shadow: 0 0 0 1px var(--border); }
@@ -290,11 +297,18 @@ body { user-select: none; -webkit-user-select: none; touch-action: manipulation;
 .ink-colors button[data-color="green"] { background: #34c759; }
 .ink-colors button[data-color="blue"] { background: #0a84ff; }
 .ink-colors button[data-color="white"] { background: #ffffff; }
-/* A phone on its side: less room above and below, so the picture gets what there is. */
-@media (orientation: landscape) and (max-height: 520px) {
-  .app.previewing .dock { padding-top: 4px; }
-  .preview { display: grid; grid-template-columns: minmax(0, 1fr) 220px; grid-template-rows: auto auto auto 1fr; padding: 4px 0; }
+/* A phone on its side: the picture takes the width and the controls move into a column beside it. */
+@media (orientation: landscape) and (max-height: 620px) {
+  .app.previewing > .bar { padding-top: 4px; padding-bottom: 4px; }
+  .app.previewing .subtitle { display: none; }
+  .app.previewing .dock { padding-top: 4px; padding-bottom: max(4px, env(safe-area-inset-bottom)); }
+  .app.previewing .rbtn { min-height: 40px; }
+  .preview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(190px, 240px); grid-template-rows: auto auto auto 1fr; align-content: start; gap: 6px; padding: 4px 0; }
   .preview[hidden] { display: none; }
   .preview .screen-wrap { grid-row: 1 / -1; }
   .preview > :not(.screen-wrap) { grid-column: 2; }
+  .preview .ink-mode { grid-template-columns: 1fr; }
+  .preview .ink-mode button { min-height: 34px; }
+  .ink-bar { padding: 0 8px; }
+  .ink-colors { flex-basis: 100%; flex-wrap: wrap; }
 }

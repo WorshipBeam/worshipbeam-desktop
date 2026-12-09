@@ -1141,7 +1141,16 @@ const remoteControl = initRemote({
 });
 // The remote is never on without a sign: the button shows while its server is up and opens its page in Settings.
 $('btn-remote').addEventListener('click', () => showSettings({ store, versions, importSongs, page: 'remote' }));
-const showRemoteMark = () => { $('btn-remote').hidden = !remoteControl.info().running; };
+const showRemoteMark = () => {
+  const on = remoteControl.info().running;
+  const b = $('btn-remote');
+  b.hidden = !on;
+  const n = remoteControl.connected();
+  b.classList.toggle('is-connected', n > 0);
+  const text = `The remote control is on. ${n === 0 ? 'No devices are connected' : n === 1 ? '1 device is connected' : `${n} devices are connected`}. Click to see its address and PIN, or turn it off.`;
+  b.title = text;
+  b.setAttribute('aria-label', text);
+};
 remoteControl.onChange(showRemoteMark);
 showRemoteMark();
 // The clip in the top bar leads to the run-sheet item that is playing (the Events tab, with that item selected).

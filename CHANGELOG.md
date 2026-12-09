@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- A highlighter in the remote's audience preview, and a preview that fits a phone held upright or on its side.
+- The remote's toolbar sign in the app is green while a device is connected and red when none is. Hover it for the count, and see the devices in Settings > Remote control.
 - A card background switch in the grid view of slides: the slide background, or white or black cards after the first one.
 - Import songs from OpenLP, OpenSong, VerseView, plain text and chord files, and WorshipBeam song files, from the Songs tab or Settings > Songs. Check each song before it is added, and choose whether songs already in your library are imported again. VerseView songs typed for old non-Unicode fonts cannot be imported.
 - Export songs in Settings > Songs. Search, filter by language and select the songs to save in a WorshipBeam song file.
@@ -37,6 +39,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The remote's slide list puts the tag above the words, in the section's color, and marks the later parts of a split slide.
+- Choosing Original or Latin on the remote changes only that phone. It no longer changes what the output shows.
 - A theme's own background covered the one chosen in the app without saying so. The Background button is now turned off then, with a yellow warning that says why.
 - The small background squares in the run sheet show a theme's own background instead of the one it covers.
 - A screen set to Plain color or See-through shows that, also when the theme has a background of its own.

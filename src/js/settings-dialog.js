@@ -356,6 +356,10 @@ function pageRemote() {
       parts.push(el('div', 'form-section', 'Connect'));
       if (info.lanMissing) parts.push(el('div', 'remote-note', 'No network address was found, so only this computer can open it. Connect to a network, then turn the remote off and on again.'));
       parts.push(card);
+      const devices = remote.devices();
+      parts.push(el('div', 'form-section', `Connected devices (${devices.length})`));
+      if (devices.length) { const list = el('ul', 'remote-devices'); for (const d of devices) list.append(el('li', '', d)); parts.push(list); }
+      else parts.push(el('div', 'remote-note', 'No device is connected.'));
       parts.push(heading('OBS dock', 'In OBS choose Docks, then Custom Browser Docks, and paste the link. It has the PIN in it, so there is nothing to type.'), valueField('Dock link', info.dockLink));
     }
     const focused = root.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') : null;

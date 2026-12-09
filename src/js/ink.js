@@ -21,7 +21,7 @@ export function createInkMemory() {
   // Takes a drawing message and answers with what to show for it: the message, with only the points that were kept,
   // or null when there is nothing to show.
   function record(key, message) {
-    const { op, stroke, color, points } = message;
+    const { op, stroke, color, points, highlight } = message;
     let strokes = slides.get(key);
     if (op === 'draw') {
       const line = strokes?.get(stroke);
@@ -41,7 +41,7 @@ export function createInkMemory() {
         strokes = new Map();
         slides.set(key, strokes);
       }
-      if (!line) strokes.set(stroke, { stroke, color, points: [] });
+      if (!line) strokes.set(stroke, { stroke, color, highlight: !!highlight, points: [] });
       strokes.get(stroke).points.push(...kept);
       return { ...message, points: kept };
     }
@@ -98,7 +98,7 @@ export function createInk(host) {
   }
 
   // `show` replaces whatever is there with the `strokes` of a slide.
-  function apply({ op, points, stroke, color, strokes: slide }) {
+  function apply({ op, points, stroke, color, highlight, strokes: slide }) {
     if (op === 'show') {
       apply({ op: 'clear' });
       for (const s of slide ?? []) apply({ ...s, op: 'draw' });
@@ -124,7 +124,7 @@ export function createInk(host) {
       let s = strokes.get(stroke);
       if (!s) {
         const el = document.createElementNS(NS, 'path');
-        el.setAttribute('class', 'ink-stroke');
+        el.setAttribute('class', highlight ? 'ink-stroke ink-highlight' : 'ink-stroke');
         el.setAttribute('stroke', COLORS[color] ?? COLORS.red);
         svg.insertBefore(el, laser?.el ?? null); // the pointer stays on top
         s = { el, points: [] };

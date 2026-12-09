@@ -2,8 +2,8 @@
 // remote pages show, and carries out the commands they send. The pages themselves are remote.html and js/remote.js.
 import * as api from './api.js';
 import { getPref, setPref } from './prefs.js';
-import { updateDisplay } from './display.js';
-import { remoteText, remoteChords } from './columns.js';
+import { tagKind } from './slide-view.js';
+import { remoteDisplay, remoteText, remoteChords } from './columns.js';
 import { getTranspose, setTranspose, keyChoices } from './transpose.js';
 import { showError } from './components/error-dialog.js';
 
@@ -19,6 +19,8 @@ export function initRemote({ store, eventsView, bible, bibleVersions, songs, tog
   let running = null; // { port, ip } while the server is up
   const listeners = new Set();
   const changed = () => listeners.forEach((f) => f());
+  let clients = []; // the phones and docks connected right now, as "iPhone (192.168.1.20)"
+  api.listen('remote:clients', (e) => { clients = Array.isArray(e.payload) ? e.payload : []; changed(); });
 
   const settings = () => ({
     on: getPref('remoteOn') === '1',
@@ -41,7 +43,7 @@ export function initRemote({ store, eventsView, bible, bibleVersions, songs, tog
             id: song.id,
             title: song.title,
             lang: song.lang,
-            slides: song.slides.map((s) => ({ ...remoteText({ text: s.text ?? '', lang: song.lang, translit: s.translit }, display, s), tag: s.label ?? '', chords: remoteChords(s.lines) })),
+            slides: song.slides.map((s) => ({ ...remoteText({ text: s.text ?? '', lang: song.lang, translit: s.translit }, remoteDisplay(display), s), tag: s.label ?? '', kind: s.label ? tagKind(s.label) : '', cont: !!s.continued, chords: remoteChords(s.lines) })),
             info: { id: song.id, keys: keyChoices(song.original_key), shift: getTranspose(song.id) },
             liveSlide: live?.kind === 'song' && live.key === song.id ? live.index : -1,
           }
@@ -90,7 +92,6 @@ export function initRemote({ store, eventsView, bible, bibleVersions, songs, tog
       case 'event_open': return remote.openEvent(c.id);
       case 'live': return remote.live(c.item, c.slide);
       case 'versions': return bibleVersions.set(c.ids);
-      case 'translit': return updateDisplay(store, c.kind === 'bible' ? { translitBible: c.mode } : { translit: c.mode });
       case 'key': return changeKey(c);
       case 'song_open': return songs.open(c.id);
       case 'song_live': return songs.live(c.id, c.slide);
@@ -112,9 +113,9 @@ export function initRemote({ store, eventsView, bible, bibleVersions, songs, tog
   api.listen('remote:command', (e) => {
     // The pointer and drawing must keep up with the finger, so they do not wait behind other commands.
     if (e.payload?.action === 'ink') {
-      const { op, color, stroke, points, slide_key } = e.payload;
+      const { op, color, highlight, stroke, points, slide_key } = e.payload;
       if (!running) return;
-      annotate({ op, color, stroke, points, slide_key });
+      annotate({ op, color, highlight, stroke, points, slide_key });
       if (op === 'draw' || op === 'undo' || op === 'clear') publishInk();
       return;
     }
@@ -123,6 +124,7 @@ export function initRemote({ store, eventsView, bible, bibleVersions, songs, tog
 
   async function start() {
     const s = settings();
+    clients = [];
     try {
       running = await api.remoteStart(s.port, s.lan, s.pin);
     } catch (e) {
@@ -139,11 +141,14 @@ export function initRemote({ store, eventsView, bible, bibleVersions, songs, tog
   }
   async function stop() {
     running = null;
+    clients = [];
     await api.remoteStop().catch(() => {});
     changed();
   }
 
   controller = {
+    connected: () => clients.length,
+    devices: () => clients,
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     info() {
       const s = settings();
