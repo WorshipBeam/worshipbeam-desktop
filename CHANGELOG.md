@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- A QR code layer for themes and designed slides: type a web address, payment link or phone number, and choose the code color, background and margin. Useful for a giving page or a welcome form.
 - Several streams, each sent as a window or as its own web address (its own port), with its own theme, background and content.
 
 ### Changed

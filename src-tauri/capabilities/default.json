@@ -28,6 +28,7 @@
     "allow-browser-output-ink",
     "allow-browser-output-start",
     "allow-browser-output-stop",
+    "allow-qr-squares-for",
     "allow-close-all-screens",
     "allow-close-screen",
     "allow-compose-body",

@@ -36,7 +36,7 @@ export const languageStylesKey = () => JSON.stringify(languageStyles);
 
 // Used when no theme is given (matches the "Default" theme).
 // A complete layer with the same defaults as the backend's.
-export const blankLayer = (id, kind, extra = {}) => ({ id, name: '', kind, visible: true, locked: false, x: 10, y: 10, w: 20, h: 20, opacity: 100, rotation: 0, font: null, weight: null, color: null, align: null, valign: null, shadow: null, line_height: null, animation: null, animation_delay: 0, animation_ms: null, bar_animation: null, bar_animation_ms: null, bar_animation_delay: 0, text_case: 'none', letter_spacing: 0, space_all_scripts: false, outline_color: null, text_fill: 'solid', text_color2: '#ffe066', text_angle: 180, outline_width: 2, line_bg: null, line_pad: 1, line_gap: 0.8, line_radius: 0, line_fit: 'full', line_fill: 'solid', line_bg2: '#000000', line_angle: 90, size_mode: 'fixed', size: 6, shrink: true, scale: 100, fill_mode: 'solid', fill: '#1c6dd0', fill2: '#0b1d3a', angle: 180, fill_opacity: 100, radius: 0, border_color: null, border_width: 0, border_style: 'solid', box_shadow: 'none', pad: 0, text: '', layout: 'row', hide_when_empty: true, shape: 'rectangle', media_id: null, fit: 'contain', clock_format: '24h', show_seconds: false, source: 'item', next_lines: 'full', direction: 'column', gap: 1, grow: 1, marquee_dir: 'left', marquee_speed: 8, marquee_from: 'text', children: [], ...extra });
+export const blankLayer = (id, kind, extra = {}) => ({ id, name: '', kind, visible: true, locked: false, x: 10, y: 10, w: 20, h: 20, opacity: 100, rotation: 0, font: null, weight: null, color: null, align: null, valign: null, shadow: null, line_height: null, animation: null, animation_delay: 0, animation_ms: null, bar_animation: null, bar_animation_ms: null, bar_animation_delay: 0, text_case: 'none', letter_spacing: 0, space_all_scripts: false, outline_color: null, text_fill: 'solid', text_color2: '#ffe066', text_angle: 180, outline_width: 2, line_bg: null, line_pad: 1, line_gap: 0.8, line_radius: 0, line_fit: 'full', line_fill: 'solid', line_bg2: '#000000', line_angle: 90, size_mode: 'fixed', size: 6, shrink: true, scale: 100, fill_mode: 'solid', fill: '#1c6dd0', fill2: '#0b1d3a', angle: 180, fill_opacity: 100, radius: 0, border_color: null, border_width: 0, border_style: 'solid', box_shadow: 'none', pad: 0, text: '', layout: 'row', hide_when_empty: true, shape: 'rectangle', media_id: null, fit: 'contain', clock_format: '24h', show_seconds: false, source: 'item', next_lines: 'full', direction: 'column', gap: 1, grow: 1, marquee_dir: 'left', marquee_speed: 8, marquee_from: 'text', qr: '', children: [], ...extra });
 const plain = (id, kind, extra) => blankLayer(id, kind, { fill_mode: 'none', size_mode: 'auto', ...extra });
 export const FALLBACK_THEME = {
   font: 'sans', weight: 500, color: '#ffffff', align: 'center', shadow: 'soft', line_height: 1.5, max_lines: 0,
@@ -942,8 +942,8 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
         flow.push(node);
         if (ANIMATED.includes(c.kind)) animated.push({ node, l: c });
         node.style.position = 'relative';
-      } else if (c.kind === 'shape' || c.kind === 'image') {
-        node = c.kind === 'shape' ? buildShape(c, k, W, H) : buildImage(c, k);
+      } else if (c.kind === 'shape' || c.kind === 'image' || c.kind === 'qr') {
+        node = c.kind === 'shape' ? buildShape(c, k, W, H) : c.kind === 'qr' ? buildQr(c, k, H) : buildImage(c, k);
         node.classList.add('layer-backdrop');
       } else return;
       node.style.zIndex = String(kids.length - i);
@@ -1017,6 +1017,33 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     node.classList.add('layer', 'layer-shape');
     node.style.opacity = String(l.opacity / 100);
     if (node instanceof HTMLElement && l.box_shadow !== 'none' && l.fill_mode === 'none' && !l.border_color) node.style.boxShadow = 'none';
+    return node;
+  }
+
+  // A QR code: its squares (made by the backend from the layer's text) as one path, on a box that is the quiet zone around it.
+  function buildQr(l, k, H) {
+    const node = document.createElement('div');
+    node.className = 'layer layer-qr';
+    node.style.opacity = String(l.opacity / 100);
+    boxStyle(node, l, k, H); // the background (with its see-through color), corners, margin, border and shadow, like any box
+    node.style.boxSizing = 'border-box';
+    const [size, bits = ''] = (l.qr ?? '').split(':');
+    const n = Number(size);
+    if (!(n > 0) || bits.length !== n * n) return node; // no text yet: nothing to draw
+    let d = '';
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        if (bits[y * n + x] !== '1') continue;
+        let run = 1;
+        while (x + run < n && bits[y * n + x + run] === '1') run++;
+        d += `M${x} ${y}h${run}v1h-${run}z`;
+        x += run;
+      }
+    }
+    const svg = svgEl('svg', { viewBox: `0 0 ${n} ${n}`, preserveAspectRatio: 'xMidYMid meet', 'shape-rendering': 'crispEdges' });
+    svg.style.cssText = 'display:block;width:100%;height:100%';
+    svg.append(svgEl('path', { d, fill: l.color ?? '#000000' }));
+    node.append(svg);
     return node;
   }
 
@@ -1154,7 +1181,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       if (l.kind === 'image') seen.add(l.id);
       for (const c of l.children ?? []) if (c.kind === 'image') seen.add(c.id);
       if (!l.visible) continue;
-      const cacheable = (l.kind === 'group' || TEXT_KINDS.includes(l.kind)) && !moving(l);
+      const cacheable = (l.kind === 'group' || l.kind === 'qr' || TEXT_KINDS.includes(l.kind)) && !moving(l);
       const key = cacheable ? context + JSON.stringify(l) : null;
       const hit = key && layerCache.get(l.id);
       if (hit && hit.key === key) {
@@ -1174,6 +1201,9 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
         place(node, l, W, H);
       } else if (l.kind === 'shape') {
         node = buildShape(l, k, W, H);
+        place(node, l, W, H);
+      } else if (l.kind === 'qr') {
+        node = buildQr(l, k, H);
         place(node, l, W, H);
       }
       if (!node) continue;

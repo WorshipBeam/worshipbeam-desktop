@@ -76,11 +76,12 @@ const KINDS = {
   marquee: ['Scrolling text', 'move-horizontal'],
   image: ['Image', 'image'],
   shape: ['Shape', 'square'],
+  qr: ['QR code', 'qr-code'],
 };
 const SHAPES = { rectangle: ['Rectangle', 'square'], ellipse: ['Ellipse', 'circle'], triangle: ['Triangle', 'triangle'], line: ['Line', 'minus'], arrow: ['Arrow', 'arrow-right'] };
 const TEXT_KINDS = ['lyrics', 'translit', 'reference', 'title', 'next', 'key', 'clock', 'timer', 'text', 'marquee'];
 // The layers a designed slide can have: the others show a song or a verse.
-const DESIGN_KINDS = ['group', 'clock', 'timer', 'text', 'image', 'shape'];
+const DESIGN_KINDS = ['group', 'clock', 'timer', 'text', 'image', 'shape', 'qr'];
 const MAX_LAYERS = 60;
 const HISTORY_CHARS = 4_000_000;
 const MAX_SLIDES = 50; // a design (the same limit as the Rust side)
@@ -88,7 +89,7 @@ const MAX_CHILDREN = 8;
 
 const ADD_OPTIONS = [
   ['group', 'Group'], ['lyrics', 'Lyrics / verses'], ['translit', 'Transliteration'], ['reference', 'Reference'],
-  ['title', 'Title'], ['next', 'Next slide'], ['key', 'Song key'], ['clock', 'Clock'], ['timer', 'Service timer'], ['text', 'Text'], ['marquee', 'Scrolling text'], ['image', 'Image…'],
+  ['title', 'Title'], ['next', 'Next slide'], ['key', 'Song key'], ['clock', 'Clock'], ['timer', 'Service timer'], ['text', 'Text'], ['marquee', 'Scrolling text'], ['image', 'Image…'], ['qr', 'QR code'],
   ['shape:rectangle', 'Rectangle'], ['shape:ellipse', 'Ellipse'], ['shape:triangle', 'Triangle'], ['shape:line', 'Line'], ['shape:arrow', 'Arrow'],
 ];
 
@@ -106,6 +107,7 @@ const START = {
   text: { x: 30, y: 4, w: 40, h: 10, fill_mode: 'none', text: 'Your text', size: 5, weight: 700, align: 'center' },
   marquee: { x: 0, y: 88, w: 100, h: 10, fill_mode: 'none', text: 'Your text', size: 5, weight: 700, opacity: 60 },
   image: { x: 3, y: 3, w: 16, h: 16, fill_mode: 'none' },
+  qr: { x: 78, y: 62, w: 16, h: 28.4, fill_mode: 'solid', fill: '#ffffff', color: '#000000', pad: 1.2, radius: 8, text: 'https://' },
   shape: {},
 };
 const START_SHAPE = {
@@ -252,6 +254,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     if (l.kind === 'text') return `Text: ${l.text.split('\n')[0] || '(empty)'}`;
     if (l.kind === 'marquee' && l.marquee_from === 'text') return `Scrolling: ${l.text.split('\n')[0] || '(empty)'}`;
     if (l.kind === 'image') return `Image: ${store.get().media[l.media_id]?.name ?? '(none chosen)'}`;
+    if (l.kind === 'qr') return `QR code: ${l.text.trim() || '(empty)'}`;
     if (l.kind === 'shape') return SHAPES[l.shape][0];
     return KINDS[l.kind][0];
   };
@@ -493,7 +496,21 @@ export function createThemeView({ store, mode = 'theme' }) {
   }
 
   // After any edit made in the form.
+  // A QR code's squares are made by the backend from the layer's text. This asks for them for every QR layer whose text they
+  // were not made from yet (a new layer, a typed change, a paste, an undo), and writes them on that layer, not on whatever is selected then.
+  const qrFor = new WeakMap(); // layer -> the text its squares were asked for
+  function syncQr() {
+    for (const layer of allLayers()) {
+      if (layer.kind !== 'qr' || qrFor.get(layer) === layer.text) continue;
+      const text = layer.text;
+      qrFor.set(layer, text);
+      const set = (q) => { if (layer.text === text && layer.qr !== q) { layer.qr = q; changed(); } };
+      api.qrSquares(text).then(set).catch((e) => { set(''); if (layer.text === text) note(String(e), true); });
+    }
+  }
+
   function changed(redraw = true) {
+    syncQr();
     if (redraw) drawPreview();
     canvas.refresh();
     renderLayers();
@@ -1075,6 +1092,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     if (l.kind === 'group') return [['content', 'Layout'], ['style', 'Style'], ...pos];
     if (TEXT_KINDS.includes(l.kind)) return [['content', 'Content'], ['style', 'Style'], ...pos];
     if (l.kind === 'image') return [['content', 'Image'], ...pos, ['box', 'Border']];
+    if (l.kind === 'qr') return [['content', 'QR code'], ...pos];
     return [['content', 'Look'], ...pos];
   }
 
@@ -1366,6 +1384,24 @@ export function createThemeView({ store, mode = 'theme' }) {
         row('Shadow', choice('Box shadow', L, 'box_shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']])),
       ];
     }
+    if (kind === 'qr') {
+      const code = input('', L().text, 'A web address, payment link or phone number');
+      code.setAttribute('aria-label', 'What the QR code holds');
+      code.maxLength = 500;
+      code.addEventListener('input', () => { L().text = code.value; syncQr(); });
+      code.addEventListener('change', () => changed());
+      return [
+        section(KINDS.qr[0], 'A code people scan with a phone camera, for a giving page, a Wi-Fi sign-in or a welcome form. Keep the code dark on a light background, and large enough to scan from the back of the room.'),
+        row('Holds', code),
+        row('Code color', color('Code color', L, 'color', FG_PRESETS, 'Black')),
+        row('Background', choice('QR background', L, 'fill_mode', [['solid', 'Color'], ['none', 'None (see-through)']], { rebuild: true })),
+        ...(L().fill_mode === 'none' ? [] : [row('Color', color('QR background color', L, 'fill', BG_PRESETS, null))]),
+        row('Margin', num(L, 'pad', { min: 0, max: 6, step: 0.2, unit: '% of height' }).el),
+        row('Corner radius', num(L, 'radius', { min: 0, max: 100, step: 2, unit: 'px' }).el),
+        opacity,
+        ...groupRow(id),
+      ];
+    }
     // shapes
     const stroked = L().shape === 'line' || L().shape === 'arrow';
     const type = createSelect({ label: 'Shape', onChange: (v) => { L().shape = v; if (v === 'line' || v === 'arrow') L().border_width = Math.max(L().border_width, 4); changed(); renderPanel(); } });
@@ -1588,7 +1624,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     const y0 = Math.min(...layers.map((l) => l.y));
     const x1 = Math.max(...layers.map((l) => l.x + l.w));
     const y1 = Math.max(...layers.map((l) => l.y + l.h));
-    const backs = layers.filter((l) => l.kind === 'shape' || l.kind === 'image');
+    const backs = layers.filter((l) => l.kind === 'shape' || l.kind === 'image' || l.kind === 'qr');
     const flow = layers.filter((l) => !backs.includes(l)).sort((a, b) => a.y - b.y || a.x - b.x);
     const spread = (key) => (flow.length > 1 ? Math.max(...flow.map((l) => l[key])) - Math.min(...flow.map((l) => l[key])) : 0);
     const g = blankLayer(nextId(), 'group', { ...START.group, x: x0, y: y0, w: x1 - x0, h: y1 - y0, direction: spread('x') > spread('y') ? 'row' : 'column' });

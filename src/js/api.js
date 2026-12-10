@@ -110,6 +110,7 @@ export const remoteStart = (port, lan, pin) => invoke('remote_start', { port, la
 export const remoteStop = () => invoke('remote_stop');
 export const remotePublish = (json) => invoke('remote_publish', { json });
 export const remotePublishAudience = (json) => invoke('remote_publish', { json, audience: true });
+export const qrSquares = (text) => invoke('qr_squares_for', { text });
 export const browserOutputStart = (id, port, lan) => invoke('browser_output_start', { id, port, lan });
 export const browserOutputStop = (id) => invoke('browser_output_stop', { id });
 export const browserOutputPublish = (id, json) => invoke('browser_output_publish', { id, json });
