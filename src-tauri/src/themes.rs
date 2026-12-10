@@ -801,7 +801,7 @@ mod tests {
         let q = super::qr_squares("https://example.org/give").unwrap();
         let (size, bits) = q.split_once(':').unwrap();
         let n: usize = size.parse().unwrap();
-        assert!(n >= 21 && (n - 21) % 4 == 0, "a QR code is 21 squares plus a multiple of 4: {n}");
+        assert!(n >= 21 && (n - 21).is_multiple_of(4), "a QR code is 21 squares plus a multiple of 4: {n}");
         assert_eq!(bits.len(), n * n);
         assert!(bits.chars().all(|c| c == '0' || c == '1'));
         // The top left corner holds a finder pattern: a dark 7 x 7 ring.
