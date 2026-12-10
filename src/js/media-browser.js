@@ -10,7 +10,7 @@ import { renameInList } from './components/inline-rename.js';
 import { attachContextMenu, openContextMenu } from './components/context-menu.js';
 import { showError } from './components/error-dialog.js';
 import { on } from './shortcuts.js';
-import { loadMedia, pushDropHandler, refreshLinked } from './media.js';
+import { loadMedia, pushDropHandler, refreshLinked, importFromUrl } from './media.js';
 import { renderMediaRow, renderMediaCell, importIntoLibrary, chooseAndImport } from './media-row.js';
 import { updateDisplay } from './display.js';
 
@@ -171,7 +171,17 @@ export function createMediaBrowser({ store, kinds = ['image', 'video', 'audio'],
     viewButtons[id] = b;
     seg.append(b);
   }
-  const importBtn = button('Import', 'btn small primary', () => importFiles());
+  // One Import button: the menu offers files from this computer, or a picture from a web address (images only).
+  const importBtn = button('Import', 'btn small primary has-menu', () => {
+    if (!kinds.includes('image')) { importFiles(); return; }
+    const r = importBtn.getBoundingClientRect();
+    openContextMenu({ x: r.left, y: r.bottom, items: [
+      { label: 'Files…', onClick: () => importFiles() },
+      { label: 'Picture from a web address…', onClick: () => importWeb() },
+    ] });
+  });
+  importBtn.classList.toggle('has-menu', kinds.includes('image')); // no menu (and no caret) where only videos or audio can be added
+  if (kinds.includes('image')) importBtn.setAttribute('aria-haspopup', 'menu');
 
   const searchBox = input('', '', 'Search media');
   searchBox.setAttribute('aria-label', 'Search media');
@@ -449,6 +459,84 @@ export function createMediaBrowser({ store, kinds = ['image', 'video', 'audio'],
   async function importPaths(paths, target) {
     const folderId = target === undefined ? await importTarget() : target;
     showImported(await importIntoLibrary({ store, paths, kinds, onStatus: showStatus, folder: folderId }));
+  }
+  // A picture from a web address: type or paste the address, look at the picture, then import it into the library.
+  async function importWeb() {
+    if (current()?.kind === 'linked') return;
+    const target = await importTarget();
+    const address = input('web-picture-url', '', 'Web address of the picture');
+    address.setAttribute('aria-label', 'Web address of the picture');
+    address.classList.add('web-url');
+    const frame = el('div', 'web-preview');
+    const shown = el('img');
+    shown.alt = '';
+    shown.draggable = false;
+    shown.hidden = true;
+    const note = el('div', 'web-preview-note', 'The picture shows here.');
+    frame.append(shown, note);
+    let busy = false;
+    let previewed = ''; // the address whose picture is showing
+    const importButton = () => address.closest('.modal')?.querySelector('.modal-actions .btn.primary'); // this dialog's own button (another dialog may be open under it)
+    const ready = () => { const b = importButton(); if (b) b.disabled = busy || previewed !== address.value.trim(); };
+    async function preview() {
+      const url = address.value.trim();
+      if (!url || url === previewed || busy) return;
+      busy = true;
+      previewed = '';
+      shown.hidden = true;
+      note.hidden = false;
+      note.textContent = 'Loading…';
+      ready();
+      try {
+        const path = await api.previewMediaUrl(url);
+        shown.src = api.convertFileSrc(path);
+        shown.hidden = false;
+        note.hidden = true;
+        previewed = url;
+      } catch (e) {
+        note.textContent = String(e);
+      }
+      busy = false;
+      ready();
+    }
+    address.addEventListener('change', preview);
+    address.addEventListener('input', (e) => { if (e.inputType === 'insertFromPaste') preview(); else ready(); });
+    address.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      if (previewed === address.value.trim()) importButton()?.click(); else preview();
+    });
+    openModal({
+      title: 'Import from web',
+      build(body) {
+        body.append(address, frame);
+        address.focus();
+        ready();
+      },
+      canClose: () => !busy,
+      onClose: () => { api.discardMediaPreview().catch(() => {}); }, // the picture kept for the preview is not needed any more
+      actions: [
+        { label: 'Cancel', onClick: (close) => close() },
+        {
+          label: 'Import',
+          primary: true,
+          onClick: async (close) => {
+            if (busy || previewed !== address.value.trim()) return;
+            busy = true;
+            address.disabled = true;
+            ready();
+            const notes = [];
+            const item = await importFromUrl(previewed, store, (msg) => notes.push(msg), target).catch((e) => { notes.push(String(e)); return null; });
+            busy = false;
+            address.disabled = false;
+            if (!item) { note.hidden = false; note.textContent = notes.join(' '); shown.hidden = true; previewed = ''; ready(); return; }
+            close();
+            showStatus(notes.join(' '));
+            showImported([item]);
+          },
+        },
+      ],
+    });
   }
   async function importFiles() {
     if (current()?.kind === 'linked') return;

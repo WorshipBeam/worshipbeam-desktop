@@ -2,7 +2,7 @@ import { createSelect } from './components/select.js';
 import { openBackgroundPicker } from './background-picker.js';
 import { themeSwatch } from './theme-swatch.js';
 import { resolveTheme } from './theme.js';
-import { coveredBackground, paintSwatch } from './background.js';
+import { coveredBackground, describeBackground, paintSwatch } from './background.js';
 import { createWarning } from './components/help.js';
 import * as api from './api.js';
 import { getJson, setJson } from './prefs.js';
@@ -10,7 +10,7 @@ import { CHORD_SIZES, CHORD_COLORS, CHORD_WEIGHTS, applyChordVars } from './chor
 
 export const DEFAULT_DISPLAY = {
   bg: '#000000',         // background color (when bgMode is 'color')
-  bgMode: 'color',       // 'color' | 'media': the live / default background
+  bgMode: 'color',       // 'color' | 'media' | 'camera': the live / default background (for a camera, `bg` holds its id and name as JSON)
   bgMedia: null,         // library image id
   bgDim: 0,              // 0-80: how much to darken an image or video
   bgFit: 'cover',        // 'cover' | 'contain' | 'stretch'
@@ -113,7 +113,9 @@ function backgroundControl(store, tab, override = null) {
       theme: resolveTheme(tab === 'bible' ? display.themeIdBible : display.themeIdSongs, store),
       current: { mode: display.bgMode, color: display.bg, media_id: display.bgMedia, dim: display.bgDim, fit: display.bgFit },
       onPick: async (bg) => {
-        const look = bg.mode === 'media' ? { bgMode: 'media', bgMedia: bg.media_id, bgDim: bg.dim, bgFit: bg.fit ?? 'cover' } : { bgMode: 'color', bg: bg.color };
+        const look = bg.mode === 'media' ? { bgMode: 'media', bgMedia: bg.media_id, bgDim: bg.dim, bgFit: bg.fit ?? 'cover' }
+          : bg.mode === 'camera' ? { bgMode: 'camera', bg: bg.color, bgFit: bg.fit ?? 'cover' }
+          : { bgMode: 'color', bg: bg.color };
         updateDisplay(store, look);
       },
     });
@@ -127,7 +129,7 @@ function backgroundControl(store, tab, override = null) {
         d = coveredBackground(resolveTheme(tab === 'bible' ? display.themeIdBible : display.themeIdSongs, store));
         if (!d) {
           const m = display.bgMode === 'media' ? media[display.bgMedia] : null;
-          d = { label: m ? m.name : `Color ${display.bg}`, color: m ? '#000000' : display.bg, image: m ? api.convertFileSrc(m.thumb ?? m.path) : null };
+          d = display.bgMode === 'camera' ? describeBackground(null, display, media) : { label: m ? m.name : `Color ${display.bg}`, color: m ? '#000000' : display.bg, image: m ? api.convertFileSrc(m.thumb ?? m.path) : null };
         }
       }
       text.textContent = d.label;

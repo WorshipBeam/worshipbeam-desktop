@@ -1,8 +1,12 @@
-# WorshipBeam
+<p align="center"><img src="src-tauri/icons/icon.png" alt="WorshipBeam logo" width="128" height="128"></p>
+
+<h1 align="center">WorshipBeam</h1>
 
 WorshipBeam is a free, lightweight presentation app for churches. It shows song lyrics, Bible verses, pictures, videos and your own slides on a projector, a TV or a live stream.
 
 It is made for Indian languages first (Malayalam, Tamil, Telugu, Kannada, Hindi, Bengali and more), and works with any other language too. It runs well next to OBS or Zoom on modest computers. Once your songs and Bibles are in, it works fully offline: it goes online only for the features that need it (the online song search, Bible downloads, web search and the daily update check, which can be turned off), and it sends no analytics.
+
+<p align="center"><img src="docs/screenshots/events.webp" alt="WorshipBeam: the run sheet of a Sunday service with the live preview" width="900"></p>
 
 Download it from [worshipbeam.com](https://worshipbeam.com). WorshipBeam runs on macOS and Windows. It may build on Linux, but Linux is not tested or released yet.
 
@@ -86,11 +90,11 @@ To report a security problem, follow [SECURITY.md](SECURITY.md) and do not open 
 
 ## License
 
-WorshipBeam is free software: you can redistribute it and change it under the terms of the [GNU General Public License, version 3](LICENSE).
+WorshipBeam is licensed under the [GNU General Public License, version 3](LICENSE).
 
-Copyright (C) 2026 Kevin Issac
+Copyright (C) 2026 WorshipBeam
 
-The "WorshipBeam" name and logo are not covered by the license. A changed version that you share must use a different name and logo.
+The "WorshipBeam" name and logo are not covered by the license.
 
 ### Third-party parts
 

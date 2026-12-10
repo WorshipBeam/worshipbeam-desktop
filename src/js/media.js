@@ -196,30 +196,48 @@ export async function importFromPaths(paths, store, onNote, folder = null) {
         done.push(item);
         continue;
       }
-      try {
-        const url = api.convertFileSrc(item.path);
-        if (item.kind === 'audio') {
-          await withTimeout(audioCheck(url)); // no thumbnail for audio
-        } else {
-          const blob = await withTimeout(item.kind === 'video' ? videoThumb(url) : imageThumb(url));
-          await api.saveMediaThumb(item.id, new Uint8Array(await blob.arrayBuffer()));
-        }
-        done.push(item);
-        if (item.kind === 'video' && item.bytes > LARGE_VIDEO) onNote(`"${item.name}" is large (${formatBytes(item.bytes)}). Smaller videos play more smoothly.`);
-      } catch {
-        await api.deleteMedia(item.id);
-        onNote(item.kind === 'video'
-          ? `"${item.name}" cannot be played by this app. Try an H.264 MP4 video.`
-          : item.kind === 'audio'
-            ? `"${item.name}" cannot be played by this app. Try an MP3 or M4A file.`
-            : `"${item.name}" is not an image this app can read.`);
-      }
+      if (await finishImport(item, onNote)) done.push(item);
     }
   } finally {
     progress.done();
   }
   await loadMedia(store);
   return done;
+}
+
+// Makes the thumbnail of a file that was just added (and so checks that this app can show it). A file it cannot show
+// is taken out of the library again. Returns whether the file is usable.
+async function finishImport(item, onNote) {
+  try {
+    const url = api.convertFileSrc(item.path);
+    if (item.kind === 'audio') {
+      await withTimeout(audioCheck(url)); // no thumbnail for audio
+    } else {
+      const blob = await withTimeout(item.kind === 'video' ? videoThumb(url) : imageThumb(url));
+      await api.saveMediaThumb(item.id, new Uint8Array(await blob.arrayBuffer()));
+    }
+    if (item.kind === 'video' && item.bytes > LARGE_VIDEO) onNote(`"${item.name}" is large (${formatBytes(item.bytes)}). Smaller videos play more smoothly.`);
+    return true;
+  } catch {
+    await api.deleteMedia(item.id);
+    onNote(item.kind === 'video'
+      ? `"${item.name}" cannot be played by this app. Try an H.264 MP4 video.`
+      : item.kind === 'audio'
+        ? `"${item.name}" cannot be played by this app. Try an MP3 or M4A file.`
+        : `"${item.name}" is not an image this app can read.`);
+    return false;
+  }
+}
+
+// Downloads a picture from a web address into the library. Returns the new item, or null (the reason goes to `onNote`).
+export async function importFromUrl(url, store, onNote, folder = null) {
+  const outcome = await api.importMediaUrl(url, folder);
+  if (outcome.error) { onNote(outcome.error); return null; }
+  const item = outcome.item;
+  if (outcome.duplicate) { onNote(`"${item.name}" is already in the library.`); return item; }
+  const ok = await finishImport(item, onNote);
+  await loadMedia(store);
+  return ok ? item : null;
 }
 
 // System file chooser. Resolves with the chosen paths (an empty list if canceled).
