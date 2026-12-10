@@ -28,6 +28,7 @@ const SHAPES = {
   unlock: [['rect', { x: 5, y: 11, width: 14, height: 10, rx: 2 }], ['path', { d: 'M8 11V7a4 4 0 0 1 7.5-2' }]],
   type: [['path', { d: 'M4 7V5h16v2' }], ['path', { d: 'M12 5v14' }], ['path', { d: 'M9 19h6' }]],
   heading: [['path', { d: 'M6 4v16' }], ['path', { d: 'M18 4v16' }], ['path', { d: 'M6 12h12' }]],
+  'qr-code': [['rect', { width: 5, height: 5, x: 3, y: 3, rx: 1 }], ['rect', { width: 5, height: 5, x: 16, y: 3, rx: 1 }], ['rect', { width: 5, height: 5, x: 3, y: 16, rx: 1 }], ['path', { d: 'M21 16h-3a2 2 0 0 0-2 2v3' }], ['path', { d: 'M21 21v.01' }], ['path', { d: 'M12 7v3a2 2 0 0 1-2 2H7' }], ['path', { d: 'M3 12h.01' }], ['path', { d: 'M12 3h.01' }], ['path', { d: 'M12 16v.01' }], ['path', { d: 'M16 12h1' }], ['path', { d: 'M21 12v.01' }], ['path', { d: 'M12 21v-1' }]],
   image: [['rect', { x: 3, y: 3, width: 18, height: 18, rx: 2 }], ['circle', { cx: 9, cy: 9, r: 1.5 }], ['path', { d: 'm21 15-4-4-9 9' }]],
   square: [['rect', { x: 4, y: 4, width: 16, height: 16, rx: 2 }]],
   circle: [['circle', { cx: 12, cy: 12, r: 9 }]],

@@ -13,7 +13,7 @@ use serde::Serialize;
 pub const MAX_SLIDES: usize = 50;
 
 /// The layers that show a song or a verse have nothing to show on a designed slide.
-const KINDS: [&str; 6] = ["text", "image", "shape", "group", "clock", "timer"];
+const KINDS: [&str; 7] = ["text", "image", "shape", "group", "clock", "timer", "qr"];
 
 #[derive(Serialize, Debug)]
 pub struct DesignRow {

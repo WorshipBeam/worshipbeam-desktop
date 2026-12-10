@@ -35,10 +35,10 @@ impl Default for Area {
 }
 
 
-const KINDS: &[&str] = &["group", "lyrics", "translit", "reference", "title", "next", "key", "clock", "timer", "text", "image", "shape", "marquee"];
+const KINDS: &[&str] = &["group", "lyrics", "translit", "reference", "title", "next", "key", "clock", "timer", "text", "image", "shape", "marquee", "qr"];
 /// What may sit inside a group. Text flows inside it; a shape or picture fills the whole group, like a box. Layers
 /// are stacked like the screen's: the first in the list is in front, so a box last in the list is behind the text.
-const GROUPABLE: &[&str] = &["lyrics", "translit", "reference", "title", "next", "key", "clock", "timer", "text", "shape", "image"];
+const GROUPABLE: &[&str] = &["lyrics", "translit", "reference", "title", "next", "key", "clock", "timer", "text", "shape", "image", "qr"];
 const MAX_LAYERS: usize = 60;
 const MAX_CHILDREN: usize = 8;
 
@@ -142,8 +142,11 @@ pub struct Layer {
     /// Space inside the box, as a percentage of the screen height.
     pub pad: f64,
     // Content.
-    /// A text layer's words, or the label before the next slide.
+    /// A text layer's words, or the label before the next slide. For a QR code: what the code holds (a web address, a payment link, a phone number).
     pub text: String,
+    /// A QR code's squares, made from `text` whenever the layer is checked: the size, a colon, then one 1 (dark) or 0 (light) per square, row by row.
+    /// Written by the app, so a theme file cannot show a code that differs from its text.
+    pub qr: String,
     /// Lyrics: several Bible versions side by side ("row") or one above the other ("column").
     pub layout: String,
     /// Take no space (and show no box) while there is nothing to show.
@@ -251,6 +254,7 @@ impl Default for Layer {
             marquee_dir: "left".into(),
             marquee_speed: 8,
             marquee_from: "text".into(),
+            qr: String::new(),
             children: Vec::new(),
         }
     }
@@ -479,6 +483,7 @@ impl Layer {
             return Err("Layer text is limited to 500 characters.".into());
         }
         self.text = nfc(&self.text);
+        self.qr = if self.kind == "qr" { qr_squares(&self.text)? } else { String::new() };
         one_of(&self.layout, &["row", "column"], "layout")?;
         one_of(&self.shape, &["rectangle", "ellipse", "triangle", "line", "arrow"], "shape")?;
         one_of(&self.fit, &["cover", "contain", "stretch"], "fit option")?;
@@ -582,6 +587,17 @@ pub struct ThemeRow {
 }
 
 // ---------- the starting themes ----------
+
+/// The squares of a QR code for `text` (the designer asks for them while the text is typed), as "size:" and then one digit per square. Empty text gives no code.
+pub fn qr_squares(text: &str) -> Result<String, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(String::new());
+    }
+    let code = qrcode::QrCode::with_error_correction_level(text.as_bytes(), qrcode::EcLevel::M).map_err(|_| "That is too long for a QR code. Use a shorter address.".to_string())?;
+    let bits: String = code.to_colors().into_iter().map(|c| if c == qrcode::Color::Dark { '1' } else { '0' }).collect();
+    Ok(format!("{}:{bits}", code.width()))
+}
 
 fn content(id: &str, kind: &str) -> Layer {
     let base = Layer { id: id.into(), kind: kind.into(), fill_mode: "none".into(), size_mode: "auto".into(), ..Layer::default() };
@@ -770,6 +786,30 @@ pub fn exists(conn: &Connection, id: i64) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_qr_layer_is_made_from_its_text_and_can_sit_in_a_group() {
+        let qr = |text: &str| Layer { text: text.into(), qr: "3:111".into(), ..layer("q", "qr") };
+        let mut theme = theme_with(vec![Layer { children: vec![qr("https://example.org")], ..layer("g", "group") }]).validate().unwrap();
+        let made = theme.layers[0].children[0].qr.clone();
+        assert!(made.starts_with("25:"), "the squares come from the text, not from what the file said: {made}");
+        theme.layers[0].children[0].text = "https://example.org/give".into();
+        assert_ne!(theme.validate().unwrap().layers[0].children[0].qr, made);
+    }
+
+    #[test]
+    fn a_qr_layer_gets_its_squares_from_its_text() {
+        let q = super::qr_squares("https://example.org/give").unwrap();
+        let (size, bits) = q.split_once(':').unwrap();
+        let n: usize = size.parse().unwrap();
+        assert!(n >= 21 && (n - 21) % 4 == 0, "a QR code is 21 squares plus a multiple of 4: {n}");
+        assert_eq!(bits.len(), n * n);
+        assert!(bits.chars().all(|c| c == '0' || c == '1'));
+        // The top left corner holds a finder pattern: a dark 7 x 7 ring.
+        assert!(bits[..7].chars().all(|c| c == '1'));
+        assert_eq!(super::qr_squares("  ").unwrap(), "");
+        assert!(super::qr_squares(&"x".repeat(5000)).is_err());
+    }
+
     use super::*;
 
     fn db() -> Connection {
@@ -1029,4 +1069,13 @@ mod tests {
         assert_eq!(rows[1].theme, Theme::default());
         assert_eq!(rows.len(), NAMES.len());
     }
+}
+
+/// The squares of a QR code, for the preview in the designer. The saved layer gets the same squares from `Layer::validate`.
+#[tauri::command]
+pub async fn qr_squares_for(text: String) -> Result<String, String> {
+    if text.chars().count() > 500 {
+        return Err("Layer text is limited to 500 characters.".into());
+    }
+    qr_squares(&nfc(&text))
 }

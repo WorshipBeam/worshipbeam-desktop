@@ -10,6 +10,7 @@ const COMMANDS: &[&str] = &[
     "browser_output_ink",
     "browser_output_start",
     "browser_output_stop",
+    "qr_squares_for",
     "close_all_screens",
     "close_screen",
     "compose_body",

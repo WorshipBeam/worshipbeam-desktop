@@ -21,6 +21,7 @@ unicode-normalization = "0.1"
 ureq = { version = "2", default-features = false, features = ["tls"] }
 fontdb = { version = "0.24.0", default-features = false, features = ["fs", "memmap"] }
 ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }
+qrcode = { version = "0.14", default-features = false }
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = "2"

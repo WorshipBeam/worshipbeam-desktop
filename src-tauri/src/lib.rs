@@ -1198,6 +1198,7 @@ pub fn run() {
             windows::close_screen,
             windows::close_all_screens,
             windows::identify_screens,
+            themes::qr_squares_for,
             browser_output::browser_output_start,
             browser_output::browser_output_stop,
             browser_output::browser_output_publish,
