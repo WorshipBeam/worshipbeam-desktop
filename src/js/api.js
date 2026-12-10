@@ -44,6 +44,9 @@ export const { convertFileSrc } = window.__TAURI__.core;
 export const listMedia = () => invoke('list_media');
 // Files are imported by path: Rust copies them, so even a large video never passes through the webview.
 export const importMediaPaths = (paths, folder = null) => invoke('import_media_paths', { paths, folder });
+export const discardMediaPreview = () => invoke('discard_media_preview');
+export const previewMediaUrl = (url) => invoke('preview_media_url', { url });
+export const importMediaUrl = (url, folder = null) => invoke('import_media_url', { url, folder });
 export const listMediaFolders = () => invoke('list_media_folders');
 export const createMediaFolder = (name) => invoke('create_media_folder', { name });
 export const renameMediaFolder = (id, name) => invoke('rename_media_folder', { id, name });

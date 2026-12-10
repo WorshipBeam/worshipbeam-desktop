@@ -153,6 +153,11 @@ static STAGED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::
 /// Checks one image, video or audio file and copies it beside the library under a temporary name. This is the slow
 /// part (a video can be gigabytes) and needs no database, so callers can run it without holding any lock.
 pub fn stage_file(dir: &Path, src: &Path) -> Result<Staged, String> {
+    stage_named(dir, src, None)
+}
+
+/// `stage_file`, with a name for the library entry when the file's own name is no help (a download).
+fn stage_named(dir: &Path, src: &Path, name: Option<&str>) -> Result<Staged, String> {
     let file_name = src.file_name().and_then(|n| n.to_str()).unwrap_or("file");
     let meta = std::fs::metadata(src).map_err(|_| format!("Could not read \"{file_name}\"."))?;
     if !meta.is_file() {
@@ -172,7 +177,7 @@ pub fn stage_file(dir: &Path, src: &Path) -> Result<Staged, String> {
     if meta.len() > limit {
         return Err(format!("\"{file_name}\" is larger than {limit_text}."));
     }
-    let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("Media");
+    let stem = name.or_else(|| src.file_stem().and_then(|s| s.to_str())).unwrap_or("Media");
     let name = nfc(stem.trim());
     let name = if name.is_empty() { "Media".to_string() } else { name };
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -189,7 +194,8 @@ const STAGING_PREFIX: &str = ".import-";
 /// Removes copies left by an import that was interrupted.
 pub fn clean_staging(dir: &Path) {
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        if entry.file_name().to_string_lossy().starts_with(STAGING_PREFIX) {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with(STAGING_PREFIX) || name.starts_with(PREVIEW_PREFIX) {
             let _ = std::fs::remove_file(entry.path());
         }
     }
@@ -283,6 +289,170 @@ pub fn import_paths(conn: &std::sync::Mutex<Connection>, dir: &Path, paths: &[St
         .collect()
 }
 
+/// How long a download may take in all.
+const DOWNLOAD_SECONDS: u64 = 60;
+
+fn web_agent() -> ureq::Agent {
+    // Redirects are followed by hand (see `fetch`), so each one can be checked.
+    ureq::AgentBuilder::new()
+        .redirects(0)
+        .timeout_connect(std::time::Duration::from_secs(10))
+        .timeout_read(std::time::Duration::from_secs(20))
+        .timeout(std::time::Duration::from_secs(DOWNLOAD_SECONDS))
+        .build()
+}
+
+/// Where a redirect from `base` points: a full address, one that starts with // or /, or one relative to the current page.
+fn resolve(base: &str, to: &str) -> Option<String> {
+    let (scheme, rest) = base.split_once("://")?;
+    let host = rest.split(['/', '?', '#']).next()?;
+    if to.contains("://") {
+        Some(to.to_string())
+    } else if let Some(no_scheme) = to.strip_prefix("//") {
+        Some(format!("{scheme}://{no_scheme}"))
+    } else if to.starts_with('/') {
+        Some(format!("{scheme}://{host}{to}"))
+    } else {
+        let path = rest[host.len()..].split(['?', '#']).next().unwrap_or("");
+        let dir = &path[..path.rfind('/').map_or(0, |i| i + 1)];
+        Some(format!("{scheme}://{host}{}{to}", if dir.is_empty() { "/" } else { dir }))
+    }
+}
+
+/// GET that follows a few redirects, to web addresses only.
+fn fetch(url: &str) -> Result<ureq::Response, String> {
+    let mut url = url.to_string();
+    for _ in 0..5 {
+        if !(url.starts_with("https://") || url.starts_with("http://")) {
+            return Err("Use a web address that starts with https://".into());
+        }
+        let resp = match web_agent().get(&url).set("User-Agent", concat!("WorshipBeam/", env!("CARGO_PKG_VERSION"))).set("Accept", "image/*").call() {
+            Ok(r) => r,
+            Err(ureq::Error::Status(404 | 410, _)) => return Err("Nothing was found at that address.".into()),
+            Err(ureq::Error::Status(401 | 403, _)) => return Err("That website did not allow the download.".into()),
+            Err(ureq::Error::Status(code, _)) => return Err(format!("That website had a problem ({code}). Try again later.")),
+            Err(_) => return Err("Could not reach that address. Check it and your internet connection.".into()),
+        };
+        if (300..400).contains(&resp.status()) {
+            let to = resp.header("location").ok_or("The website sent a bad redirect.")?;
+            let next = resolve(&url, to).ok_or("The website sent a bad redirect.")?;
+            if url.starts_with("https://") && !next.starts_with("https://") {
+                return Err("The website sent the download to an unsecured address.".into());
+            }
+            url = next;
+            continue;
+        }
+        return Ok(resp);
+    }
+    Err("That address redirected too many times.".into())
+}
+
+/// A readable name for a picture from its web address: the file name without its ending, with %20 and the like decoded.
+fn name_from_url(url: &str) -> String {
+    let path = url.split(['?', '#']).next().unwrap_or("");
+    let last = path.rsplit('/').next().unwrap_or("");
+    let mut bytes = Vec::new();
+    let raw = last.as_bytes();
+    let mut i = 0;
+    while i < raw.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        if raw[i] == b'%' && i + 2 < raw.len() {
+            if let (Some(h), Some(l)) = (hex(raw[i + 1]), hex(raw[i + 2])) {
+                bytes.push((h * 16 + l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        bytes.push(raw[i]);
+        i += 1;
+    }
+    let decoded = String::from_utf8_lossy(&bytes).to_string();
+    let stem = decoded.rsplit_once('.').map_or(decoded.as_str(), |(s, _)| s).trim().to_string();
+    if stem.is_empty() { "Web picture".into() } else { stem }
+}
+
+/// Downloads a picture's bytes from a web address into `dest`, held to the size limit.
+fn download_picture(url: &str, dest: &Path) -> Result<(), String> {
+    let url = url.trim();
+    if url.is_empty() || url.chars().count() > 2000 || url.chars().any(char::is_whitespace) {
+        return Err("Enter the web address of a picture.".into());
+    }
+    let resp = fetch(url)?;
+    if resp.header("content-length").and_then(|v| v.parse::<u64>().ok()).is_some_and(|n| n > MAX_IMAGE_BYTES) {
+        return Err("That picture is larger than 50 MB.".into());
+    }
+    let mut file = std::fs::File::create(dest).map_err(|e| e.to_string())?;
+    let copied = std::io::copy(&mut resp.into_reader().take(MAX_IMAGE_BYTES + 1), &mut file).map_err(|_| "The download was interrupted. Try again.".to_string())?;
+    if copied > MAX_IMAGE_BYTES {
+        return Err("That picture is larger than 50 MB.".into());
+    }
+    Ok(())
+}
+
+const NOT_A_PICTURE: &str = "That address is not a picture (PNG, JPEG, WebP or GIF). Use the address of the picture itself.";
+// No leading dot: the asset protocol that shows the file to the page does not serve hidden files. A new name each time, so the page never shows an old cached picture.
+const PREVIEW_PREFIX: &str = "web-preview-";
+
+/// Deletes the picture kept for a preview.
+pub fn remove_previews(dir: &Path) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with(PREVIEW_PREFIX) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Downloads a picture so it can be looked at before it is imported. Returns where it was saved. Only one preview is
+/// kept: the next replaces it, and importing (or the next start of the app) removes it.
+pub fn preview_url(dir: &Path, url: &str) -> Result<String, String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    remove_previews(dir);
+    let tmp = dir.join(format!("{STAGING_PREFIX}preview.tmp"));
+    let result = (|| {
+        download_picture(url, &tmp)?;
+        let mut head = [0u8; 16];
+        let n = std::fs::File::open(&tmp).and_then(|mut f| f.read(&mut head)).map_err(|e| e.to_string())?;
+        let ext = match detect(&head[..n]) {
+            Some(("image", ext)) => ext,
+            _ => return Err(NOT_A_PICTURE.to_string()),
+        };
+        let shown = dir.join(format!("{PREVIEW_PREFIX}{}.{ext}", STAGED.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        std::fs::rename(&tmp, &shown).map_err(|e| e.to_string())?;
+        Ok(shown.to_string_lossy().to_string())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Downloads one picture from a web address and adds it to the library (or finds the copy the library already has).
+/// Only pictures are taken. The download is held to the size limit and checked by what it holds, not by its name.
+pub fn import_url(conn: &std::sync::Mutex<Connection>, dir: &Path, url: &str) -> ImportOutcome {
+    let fail = |error: String| ImportOutcome { item: None, error: Some(error), duplicate: false };
+    if let Err(e) = std::fs::create_dir_all(dir) {
+        return fail(e.to_string());
+    }
+    let tmp = dir.join(format!("{STAGING_PREFIX}{}-{}.dl", std::process::id(), STAGED.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let result = (|| -> Result<ImportOutcome, String> {
+        download_picture(url, &tmp)?;
+        if let Some(item) = find_same_file(conn, dir, &tmp) {
+            return Ok(ImportOutcome { item: Some(item), error: None, duplicate: true });
+        }
+        // Only a file that is not a picture says so; a full disk or the size limit keeps its own message.
+        let staged = stage_named(dir, &tmp, Some(&name_from_url(url))).map_err(|e| if e.contains("is not a supported") { NOT_A_PICTURE.to_string() } else { e })?;
+        if !staged.is_image() {
+            let _ = std::fs::remove_file(&staged.path);
+            return Err(NOT_A_PICTURE.into());
+        }
+        let c = conn.lock().map_err(|e| e.to_string())?;
+        Ok(ImportOutcome { item: Some(commit_staged(&c, dir, staged)?), error: None, duplicate: false })
+    })();
+    let _ = std::fs::remove_file(&tmp);
+    remove_previews(dir);
+    result.unwrap_or_else(fail)
+}
+
 pub fn save_thumb(conn: &Connection, dir: &Path, id: i64, data: &[u8]) -> Result<(), String> {
     if !data.starts_with(&[0xFF, 0xD8, 0xFF]) || data.len() > MAX_THUMB_BYTES {
         return Err("Invalid thumbnail.".into());
@@ -353,6 +523,29 @@ pub fn delete(conn: &Connection, dir: &Path, id: i64) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_picture_from_the_web_is_named_after_its_address() {
+        assert_eq!(super::name_from_url("https://example.org/img/Sunrise%20Hill.jpg?w=800#top"), "Sunrise Hill");
+        assert_eq!(super::name_from_url("https://example.org/a/b/"), "Web picture");
+        assert_eq!(super::name_from_url("https://example.org/100%.png"), "100%");
+    }
+
+    #[test]
+    fn redirects_are_resolved_like_a_browser_does() {
+        let base = "https://example.org/a/b/pic.jpg?x=1";
+        assert_eq!(super::resolve(base, "https://cdn.org/p.jpg").as_deref(), Some("https://cdn.org/p.jpg"));
+        assert_eq!(super::resolve(base, "//cdn.org/p.jpg").as_deref(), Some("https://cdn.org/p.jpg"));
+        assert_eq!(super::resolve(base, "/p.jpg").as_deref(), Some("https://example.org/p.jpg"));
+        assert_eq!(super::resolve(base, "other.jpg").as_deref(), Some("https://example.org/a/b/other.jpg"));
+        assert_eq!(super::resolve("https://example.org", "p.jpg").as_deref(), Some("https://example.org/p.jpg"));
+    }
+
+    #[test]
+    fn only_web_addresses_are_downloaded() {
+        assert_eq!(super::fetch("ftp://example.org/a.png").err().as_deref(), Some("Use a web address that starts with https://"));
+        assert_eq!(super::fetch("file:///etc/passwd").err().as_deref(), Some("Use a web address that starts with https://"));
+    }
+
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 

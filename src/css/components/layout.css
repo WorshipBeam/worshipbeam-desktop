@@ -226,11 +226,11 @@
 .bg-button-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .thumb { flex: none; width: 56px; height: 36px; object-fit: cover; border-radius: 3px; background: #000; }
 
-.bg-tabs { margin-bottom: 8px; }
+.bg-kinds { margin: 0 0 10px; }
 .bg-panel { margin-bottom: 8px; }
 .bg-import-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-.dim-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
-.dim-row .select-btn { min-width: 90px; }
+.dim-row { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; gap: 12px; margin-top: 8px; }
+.dim-row .select-btn { width: 100%; min-width: 0; }
 .bg-preview { position: relative; height: 110px; margin-top: 4px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); }
 .bg-preview-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .bg-preview-dim { position: absolute; inset: 0; }
@@ -536,3 +536,9 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .event-settings[hidden], .event-settings .settings[hidden] { display: none; }
 
 .btn.has-menu::after { content: ""; display: inline-block; width: 5px; height: 5px; margin: 0 1px 2px 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); }
+
+.web-url { width: 100%; min-width: 360px; }
+.web-preview { position: relative; display: grid; place-items: center; height: 200px; margin-top: 10px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-alt); }
+.web-preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; } /* out of the grid, so a tall picture cannot stretch the box and get cut off */
+.web-preview-note { padding: 8px 12px; text-align: center; color: var(--text-dim); }
+.web-preview [hidden] { display: none; }

@@ -2,10 +2,12 @@ import * as api from './api.js';
 import { openModal } from './components/modal.js';
 import { createSelect } from './components/select.js';
 import { colorControl, BG_PRESETS } from './components/color-control.js';
-import { el, button } from './components/form.js';
+import { el } from './components/form.js';
 import { thumbUrl, mediaUrl, loadMedia } from './media.js';
 import { createMediaPicker } from './media-picker.js';
 import { toPayload } from './background.js';
+import { cameraOf } from './camera-item-dialog.js';
+import { listVideoSources } from './camera-source.js';
 import { resolveTheme } from './theme.js';
 import { showError } from './components/error-dialog.js';
 
@@ -26,7 +28,9 @@ function lyricsColor(layers = []) {
 // current: { mode, color, media_id, dim }. onPick receives the same shape. theme: the one the words will be drawn with.
 export function openBackgroundPicker({ store, title = 'Background', current, theme = resolveTheme(null, store), inheritLabel = null, onPick }) {
   let mode = current.mode === 'inherit' && !inheritLabel ? 'color' : current.mode;
-  let color = current.color ?? '#000000';
+  const wasCamera = current.mode === 'camera';
+  let color = wasCamera ? '#000000' : current.color ?? '#000000';
+  let source = wasCamera ? cameraOf({ body: current.color }) : null; // { id, label } of the camera or capture card
   let mediaId = current.media_id ?? null;
   let dim = current.dim ?? 0;
   let fit = current.fit ?? 'cover';
@@ -39,16 +43,23 @@ export function openBackgroundPicker({ store, title = 'Background', current, the
   const previewDim = el('div', 'bg-preview-dim');
   const previewNote = el('div', 'bg-preview-note');
   const previewSample = el('div', 'bg-preview-sample', 'Sample text');
-  preview.append(previewImg, previewDim, previewSample, previewNote);
+  const previewVideo = el('video', 'bg-preview-img');
+  previewVideo.muted = true;
+  previewVideo.autoplay = true;
+  previewVideo.playsInline = true;
+  previewVideo.hidden = true;
+  preview.append(previewImg, previewVideo, previewDim, previewSample, previewNote);
   function showPreview() {
     const m = store.get().media[mediaId];
     previewImg.hidden = !(mode === 'media' && m);
+    previewVideo.hidden = mode !== 'camera' || !previewVideo.srcObject;
+    previewVideo.style.objectFit = FIT_CSS[fit] ?? 'cover';
     previewDim.hidden = previewImg.hidden;
     previewNote.hidden = mode !== 'inherit';
     previewSample.hidden = mode === 'inherit';
     previewSample.style.color = lyricsColor(theme.layers) ?? theme.color; // how the theme's text color reads on this background
     previewNote.textContent = inheritLabel ?? '';
-    preview.style.background = mode === 'media' ? '#000000' : mode === 'color' ? color : 'transparent';
+    preview.style.background = mode === 'media' || mode === 'camera' ? '#000000' : mode === 'color' ? color : 'transparent';
     if (!previewImg.hidden) {
       previewImg.src = m.kind === 'video' ? thumbUrl(m) : mediaUrl(m); // a still frame is enough for a preview
       previewImg.style.objectFit = FIT_CSS[fit] ?? 'cover';
@@ -56,24 +67,18 @@ export function openBackgroundPicker({ store, title = 'Background', current, the
     }
   }
 
-  // ----- tabs -----
-  const tabs = el('div', 'tabs bg-tabs');
-  tabs.setAttribute('role', 'tablist');
+  // ----- the kind of background: a dropdown, so more kinds (a live feed, say) can be added later -----
   const panels = {};
-  const tabButtons = {};
-  const modes = [...(inheritLabel ? [['inherit', inheritLabel]] : []), ['color', 'Color'], ['media', 'Image / video']];
-  for (const [m, label] of modes) {
-    const b = button(label, 'tab', () => setMode(m));
-    b.setAttribute('role', 'tab');
-    tabButtons[m] = b;
-    tabs.append(b);
-  }
+  const modes = [...(inheritLabel ? [['inherit', inheritLabel]] : []), ['color', 'Color'], ['media', 'Picture or video'], ['camera', 'Live video (camera or capture card)']];
+  const kindSelect = createSelect({ label: 'Kind of background', onChange: (v) => setMode(v) });
+  kindSelect.setOptions(modes.map(([value, label]) => ({ value, label })));
+  const kinds = el('div', 'dim-row bg-kinds');
+  kinds.append(el('span', 'hint', 'Background'), kindSelect.el);
   function setMode(next) {
     mode = next;
-    for (const [m] of modes) {
-      tabButtons[m].setAttribute('aria-selected', String(m === mode));
-      panels[m].hidden = m !== mode;
-    }
+    kindSelect.setValue(mode);
+    for (const [m] of modes) panels[m].hidden = m !== mode;
+    if (mode === 'camera') loadSources(); else stopStream(); // the camera is only open while its panel is shown
     showPreview();
   }
 
@@ -101,7 +106,9 @@ export function openBackgroundPicker({ store, title = 'Background', current, the
   dimSelect.setOptions(DIMS.map(([value, label]) => ({ value, label })));
   dimSelect.setValue(DIMS.some(([v]) => v === dim) ? dim : 0);
   const dimField = el('div', 'dim-row');
-  dimField.append(el('span', 'hint', 'Darken (keeps text readable)'), dimSelect.el);
+  const dimLabel = el('span', 'hint', 'Darken');
+  dimLabel.title = 'Keeps text readable on a bright picture';
+  dimField.append(dimLabel, dimSelect.el);
 
   const fitSelect = createSelect({ label: 'How it fills the screen', onChange: (v) => { fit = v; showPreview(); } });
   fitSelect.setOptions(FITS.map(([value, label]) => ({ value, label })));
@@ -112,9 +119,69 @@ export function openBackgroundPicker({ store, title = 'Background', current, the
   panels.media = el('div', 'bg-panel');
   panels.media.append(picker.el, fitField, dimField);
 
+  // ----- camera or capture card: the source is only opened while this dialog shows it -----
+  let devices = [];
+  let stream = null;
+  let closed = false;
+  const stopStream = () => { stream?.getTracks().forEach((t) => t.stop()); stream = null; previewVideo.srcObject = null; };
+  const wanted = (id) => !closed && mode === 'camera' && source?.id === id; // still the chosen source, and its panel still showing
+  const sourceSelect = createSelect({ label: 'Video source', onChange: (id) => showSource(id) });
+  const sourceNote = el('div', 'form-hint', 'Shows a camera or capture card behind the text. There is no sound.');
+  async function showSource(id) {
+    const d = devices.find((x) => x.deviceId === id);
+    stopStream();
+    source = d ? { id: d.deviceId, label: d.label } : null;
+    showPreview();
+    if (!d) return;
+    try {
+      const next = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: id } }, audio: false });
+      if (!wanted(id)) { next.getTracks().forEach((t) => t.stop()); return; }
+      stream = next;
+      previewVideo.srcObject = next;
+      showPreview();
+    } catch {
+      showError('This source could not be opened. It may be in use by another program.');
+    }
+  }
+  let sourcesLoaded = false;
+  async function loadSources() {
+    if (sourcesLoaded) { if (source && !stream) showSource(source.id); return; } // back on this panel: open the source again
+    sourcesLoaded = true;
+    try {
+      devices = await listVideoSources();
+    } catch {
+      sourcesLoaded = false;
+      showError('No video source could be opened. Connect a camera or capture card, and allow WorshipBeam to use the camera in the system settings.');
+      return;
+    }
+    if (closed || mode !== 'camera') { sourcesLoaded = false; return; }
+    if (!devices.length) { showError('No camera or capture card was found.'); return; }
+    sourceSelect.setOptions(devices.map((d) => ({ value: d.deviceId, label: d.label })));
+    const found = devices.find((d) => d.deviceId === source?.id) ?? devices.find((d) => d.label && d.label === source?.label);
+    if (!found && source) { // the saved source is not connected: keep it until another is chosen, rather than swapping in a different camera
+      sourceNote.textContent = `"${source.label}" is not connected. Choose another source, or keep it.`;
+      return;
+    }
+    const start = found ?? devices[0];
+    sourceSelect.setValue(start.deviceId);
+    showSource(start.deviceId);
+  }
+  const sourceRow = el('div', 'dim-row');
+  sourceRow.append(el('span', 'hint', 'Source'), sourceSelect.el);
+  panels.camera = el('div', 'bg-panel');
+  panels.camera.append(sourceNote, sourceRow, ...(() => {
+    const row = el('div', 'dim-row');
+    const camFit = createSelect({ label: 'How it fills the screen', onChange: (v) => { fit = v; showPreview(); } });
+    camFit.setOptions(FITS.map(([value, label]) => ({ value, label })));
+    camFit.setValue(fit);
+    row.append(el('span', 'hint', 'Fit'), camFit.el);
+    return [row];
+  })());
+
   async function apply(close) {
+    if (mode === 'camera' && !source) { showError('Choose a video source.'); return; }
     if (mode === 'media' && mediaId == null) { showError('Choose an image or video, or import one.'); return; }
-    const result = mode === 'inherit' ? { mode: 'inherit' } : mode === 'color' ? { mode, color } : { mode, media_id: mediaId, dim, fit };
+    const result = mode === 'inherit' ? { mode: 'inherit' } : mode === 'color' ? { mode, color } : mode === 'camera' ? { mode, color: JSON.stringify(source), fit } : { mode, media_id: mediaId, dim, fit };
     try {
       await onPick(toPayload(result));
       if (result.media_id) { await api.touchMedia(result.media_id); await loadMedia(store); }
@@ -127,12 +194,12 @@ export function openBackgroundPicker({ store, title = 'Background', current, the
   openModal({
     title,
     wide: true,
-    onClose: () => picker.browser.destroy(),
+    onClose: () => { closed = true; stopStream(); picker.browser.destroy(); },
     build(body) {
-      body.append(tabs, ...Object.values(panels), preview);
+      body.append(kinds, ...Object.values(panels), preview);
       picker.init();
       setMode(mode);
-      (tabButtons[mode]).focus();
+      kindSelect.el.focus();
     },
     actions: [
       { label: 'Cancel', onClick: (close) => close() },

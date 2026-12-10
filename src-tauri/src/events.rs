@@ -279,6 +279,15 @@ fn clean_bg(conn: &Connection, bg: Bg) -> Result<Bg, String> {
             }
             Ok(Bg { mode: "media".into(), color: None, media_id: Some(id), dim: bg.dim, fit: Some(fit.to_string()) })
         }
+        "camera" => {
+            // A camera or capture card behind the text. Its id and name are kept as JSON in the color column, like a Live video item's.
+            let source = clean_source(bg.color.as_deref().unwrap_or(""))?;
+            let fit = bg.fit.as_deref().unwrap_or("cover");
+            if !["cover", "contain", "stretch"].contains(&fit) {
+                return Err("Unknown fit option.".into());
+            }
+            Ok(Bg { mode: "camera".into(), color: Some(source), media_id: None, dim: 0, fit: Some(fit.to_string()) })
+        }
         _ => Err("Unknown background type.".into()),
     }
 }
@@ -1588,6 +1597,11 @@ mod tests {
         let m = image(&c);
         let err = |bg: Bg| set_item_background(&c, id, bg).unwrap_err();
         assert_eq!(err(Bg { mode: "color".into(), color: Some("red".into()), ..Bg::default() }), "Choose a color.");
+        let camera = |color: &str, fit: Option<&str>| Bg { mode: "camera".into(), color: Some(color.into()), fit: fit.map(String::from), ..Bg::default() };
+        let ok = clean_bg(&c, camera(r#"{"id":" cam1 ","label":"Capture card"}"#, None)).unwrap();
+        assert_eq!((ok.mode.as_str(), ok.color.as_deref(), ok.fit.as_deref(), ok.dim), ("camera", Some(r#"{"id":"cam1","label":"Capture card"}"#), Some("cover"), 0));
+        assert_eq!(err(camera("nonsense", None)), "Choose a video source.");
+        assert_eq!(err(camera(r#"{"id":"a"}"#, Some("zoomy"))), "Unknown fit option.");
         assert_eq!(err(Bg { mode: "media".into(), ..Bg::default() }), "Choose an image.");
         assert_eq!(err(Bg { mode: "media".into(), media_id: Some(999), ..Bg::default() }), "That image is no longer in the library.");
         assert_eq!(err(Bg { mode: "media".into(), media_id: Some(m), dim: 90, ..Bg::default() }), "Darkening must be between 0 and 80%.");

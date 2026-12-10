@@ -463,6 +463,41 @@ async fn list_media(s: State<'_, Dbs>) -> Result<Vec<media::MediaItem>, String> 
     media::list(&c, &s.media_dir).map_err(err)
 }
 
+/// Deletes the picture kept for a preview (the dialog was closed without importing it).
+#[tauri::command]
+async fn discard_media_preview(app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || media::remove_previews(&app.state::<Dbs>().media_dir)).await.map_err(err)
+}
+
+/// Downloads a picture to look at before it is imported. Returns the file to show.
+#[tauri::command]
+async fn preview_media_url(app: tauri::AppHandle, url: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || media::preview_url(&app.state::<Dbs>().media_dir, &url)).await.map_err(err)?
+}
+
+/// Downloads a picture from a web address into the library (in `folder`, if given).
+#[tauri::command]
+async fn import_media_url(app: tauri::AppHandle, url: String, folder: Option<i64>) -> Result<media::ImportOutcome, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let s = app.state::<Dbs>();
+        if let Some(f) = folder {
+            let c = s.events.lock().map_err(err)?;
+            if media_folders::list(&c).map_err(err)?.iter().any(|x| x.id == f && x.kind == "linked") {
+                return Err("A linked folder shows the files that are in it on disk. Copy the file into that folder instead.".to_string());
+            }
+        }
+        let mut outcome = media::import_url(&s.events, &s.media_dir, &url);
+        if let Some(item) = outcome.item.as_mut().filter(|_| folder.is_some() && !outcome.duplicate) {
+            let c = s.events.lock().map_err(err)?;
+            let _ = media_folders::move_media(&c, &[item.id], folder);
+            item.folder_id = folder;
+        }
+        Ok(outcome)
+    })
+    .await
+    .map_err(err)?
+}
+
 /// Imports files by path (from the file chooser or a drop). The files are copied by the OS, so even a
 /// multi-gigabyte video never passes through the webview. `folder` is where they are filed.
 #[tauri::command]
@@ -1115,6 +1150,9 @@ pub fn run() {
             song_languages,
             list_media,
             import_media_paths,
+            import_media_url,
+            preview_media_url,
+            discard_media_preview,
             save_media_thumb,
             rename_media,
             media_usage,

@@ -9,7 +9,7 @@ export function resolveBackground(bg, display, media) {
   const src = bg ?? { mode: display.bgMode, color: display.bg, media_id: display.bgMedia, dim: display.bgDim, fit: display.bgFit };
   if (src.mode === 'camera') {
     const source = cameraOf({ body: src.color }); // a Live video item: its source is kept as JSON
-    if (source) return { kind: 'camera', deviceId: source.id, label: source.label, fit: 'contain', color: '#000000', own: !!src.own };
+    if (source) return { kind: 'camera', deviceId: source.id, label: source.label, fit: src.fit ?? 'contain', color: '#000000', own: !!src.own };
   }
   if (src.mode === 'media') {
     const m = media[src.media_id];
@@ -26,6 +26,7 @@ export function resolveBackground(bg, display, media) {
 // Small description for chips and buttons: { color, image (thumbnail url or null), label }.
 export function describeBackground(bg, display, media) {
   const src = bg ?? { mode: display.bgMode, color: display.bg, media_id: display.bgMedia };
+  if (src.mode === 'camera') return { color: '#000000', image: null, label: `Live video: ${cameraOf({ body: src.color })?.label ?? 'not chosen'}` };
   if (src.mode === 'media' && media[src.media_id]) {
     const m = media[src.media_id];
     return { color: '#000000', image: convertFileSrc(m.thumb ?? m.path), label: m.name };
