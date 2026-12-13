@@ -202,7 +202,7 @@ fn bible_find(app: &AppHandle, translation: &str, query: &str) -> Result<String,
     if let Some(r) = reference {
         return serde_json::to_string(&serde_json::json!({ "reference": r })).map_err(err);
     }
-    let hits = crate::find_in_bible(app, translation, query, 50)?;
+    let hits = crate::find_in_bible(app, translation, query, 50, "english")?;
     serde_json::to_string(&serde_json::json!({ "hits": hits })).map_err(err)
 }
 

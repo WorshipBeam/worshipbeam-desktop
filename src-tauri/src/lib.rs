@@ -450,11 +450,12 @@ async fn bible_passage(
     chapter: i64,
     verse_start: Option<i64>,
     verse_end: Option<i64>,
+    names: Option<String>,
 ) -> Result<Vec<bible::PassageVerse>, String> {
     let handles = translations.iter().map(|t| bible(&s, t)).collect::<Result<Vec<_>, _>>()?;
     let guards = lock_all(&handles)?;
     let pairs: Vec<(&Connection, bool)> = guards.iter().zip(&translations).map(|(g, t)| (&**g, is_ml(&s, t))).collect();
-    bible::passage(&pairs, &book, chapter, verse_start, verse_end).map_err(err)
+    bible::passage(&pairs, &book, chapter, verse_start, verse_end, names.as_deref().unwrap_or("own")).map_err(err)
 }
 
 #[tauri::command]
@@ -982,7 +983,7 @@ struct BibleHit {
 
 /// Verses that contain the words typed, in one Bible. The first search of a Bible builds its index (a moment), after
 /// that it is instant. Slow: call it from a worker thread.
-fn find_in_bible(app: &tauri::AppHandle, translation: &str, query: &str, limit: usize) -> Result<Vec<BibleHit>, String> {
+fn find_in_bible(app: &tauri::AppHandle, translation: &str, query: &str, limit: usize, names: &str) -> Result<Vec<BibleHit>, String> {
     let s = app.state::<Dbs>();
     let handle = bible(&s, translation)?;
     let path = s.search_dir.join(format!("{translation}.fts"));
@@ -992,14 +993,14 @@ fn find_in_bible(app: &tauri::AppHandle, translation: &str, query: &str, limit: 
         bible_search::ensure_index(&conn, &path)?;
     }
     let hits = bible_search::search(&path, query, limit)?;
-    let names: HashMap<String, String> = {
+    let labels: HashMap<String, String> = {
         let conn = handle.lock().map_err(err)?;
-        bible::books(&conn, is_ml(&s, translation)).map_err(err)?.into_iter().map(|b| (b.usfm, b.name)).collect()
+        bible::books(&conn, is_ml(&s, translation)).map_err(err)?.into_iter().map(|b| (b.usfm.clone(), b.label(names))).collect()
     };
     Ok(hits
         .into_iter()
         .map(|h| BibleHit {
-            label: format!("{} {}:{}", names.get(&h.book).unwrap_or(&h.book), h.chapter, h.verse),
+            label: format!("{} {}:{}", labels.get(&h.book).unwrap_or(&h.book), h.chapter, h.verse),
             book: h.book,
             chapter: h.chapter,
             verse: h.verse,
@@ -1010,16 +1011,16 @@ fn find_in_bible(app: &tauri::AppHandle, translation: &str, query: &str, limit: 
 
 /// Verses that contain the words typed.
 #[tauri::command]
-async fn search_bible(app: tauri::AppHandle, translation: String, query: String) -> Result<Vec<BibleHit>, String> {
-    tauri::async_runtime::spawn_blocking(move || find_in_bible(&app, &translation, &query, 100)).await.map_err(err)?
+async fn search_bible(app: tauri::AppHandle, translation: String, query: String, names: Option<String>) -> Result<Vec<BibleHit>, String> {
+    tauri::async_runtime::spawn_blocking(move || find_in_bible(&app, &translation, &query, 100, names.as_deref().unwrap_or("own"))).await.map_err(err)?
 }
 
 #[tauri::command]
-async fn cross_refs(s: State<'_, Dbs>, translation: String, reference: String) -> Result<Vec<bible::CrossRef>, String> {
+async fn cross_refs(s: State<'_, Dbs>, translation: String, reference: String, names: Option<String>) -> Result<Vec<bible::CrossRef>, String> {
     let h = bible(&s, &translation)?;
     let b = h.lock().map_err(err)?;
     let x = s.crossrefs.lock().map_err(err)?;
-    bible::cross_refs(&b, &x, &reference, is_ml(&s, &translation), 30).map_err(err)
+    bible::cross_refs(&b, &x, &reference, is_ml(&s, &translation), 30, names.as_deref().unwrap_or("own")).map_err(err)
 }
 
 pub fn run() {

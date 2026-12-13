@@ -14,7 +14,7 @@ export const convertChords = (text) => invoke('convert_chords', { text });
 export const previewSlides = (body) => invoke('preview_slides', { body });
 export const listEvents = (templates = false) => invoke('list_events', { templates });
 export const copyEvent = (id, name, asTemplate) => invoke('copy_event', { id, name, asTemplate });
-export const searchBible = (translation, query) => invoke('search_bible', { translation, query });
+export const searchBible = (translation, query, names = 'own') => invoke('search_bible', { translation, query, names });
 export const exportRunSheetText = (eventId, includeLyrics, includeChords, transposes) => invoke('export_run_sheet_text', { eventId, includeLyrics, includeChords, transposes });
 export const saveTextFile = (path, content) => invoke('save_text_file', { path, content });
 export const chooseSavePath = (options) => window.__TAURI__.dialog.save(options);
@@ -38,8 +38,8 @@ export const deleteDesign = (id) => invoke('delete_design', { id });
 export const moveEventItem = (id, delta) => invoke('move_event_item', { id, delta });
 // `count` items from `id` on move together (a section and the items under it).
 export const moveEventItemTo = (id, index, count = 1) => invoke('move_event_item_to', { id, index, count });
-export const biblePassage = (translations, book, chapter, verseStart, verseEnd) =>
-  invoke('bible_passage', { translations, book, chapter, verseStart: verseStart ?? null, verseEnd: verseEnd ?? null });
+export const biblePassage = (translations, book, chapter, verseStart, verseEnd, names = 'own') =>
+  invoke('bible_passage', { translations, book, chapter, verseStart: verseStart ?? null, verseEnd: verseEnd ?? null, names });
 export const { convertFileSrc } = window.__TAURI__.core;
 export const listMedia = () => invoke('list_media');
 // Files are imported by path: Rust copies them, so even a large video never passes through the webview.
@@ -94,7 +94,7 @@ export const getSong = (id, options = {}) => invoke('get_song', { id, maxLines: 
 export const bibleBooks = (translation) => invoke('bible_books', { translation });
 export const bibleChapter = (translations, book, chapter) => invoke('bible_chapter', { translations, book, chapter });
 export const parseReference = (translation, input) => invoke('parse_reference', { translation, input });
-export const crossRefs = (translation, reference) => invoke('cross_refs', { translation, reference });
+export const crossRefs = (translation, reference, names = 'own') => invoke('cross_refs', { translation, reference, names });
 export const listMonitors = () => invoke('list_monitors');
 export const openScreen = (label, x, y) => invoke('open_screen', { label, x, y });
 export const closeScreen = (label) => invoke('close_screen', { label });

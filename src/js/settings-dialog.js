@@ -371,11 +371,22 @@ function pageRemote() {
   return [root];
 }
 
-function pageBibles(versions) {
+function pageBibles(store, versions) {
   const manage = el('button', 'btn', 'Manage Bibles');
   manage.type = 'button';
   manage.addEventListener('click', () => openBibleDownloads(versions));
-  return [heading('Bible versions', 'Download more Bibles, or remove ones you do not use.'), manage];
+  const books = createSelect({ label: 'Book names', onChange: (v) => updateDisplay(store, { bookList: v }) });
+  books.setOptions([{ value: 'english', label: 'English' }, { value: 'own', label: "Bible's language" }]);
+  books.setValue(store.get().display.bookList);
+  const unsubscribe = store.subscribe((s, changed) => { if (changed.includes('display')) books.setValue(s.display.bookList); }); // also follows a settings reset
+  return {
+    unsubscribe,
+    nodes: [
+      heading('Bible versions', 'Download more Bibles, or remove ones you do not use.'),
+      manage,
+      settingRow('Book names', books.el, 'Used in the book list, the history and search results. The name on the screen is the Book name setting in the Bible tab\'s display settings.'),
+    ],
+  };
 }
 
 function pageSongs(importSongs) {
@@ -400,10 +411,11 @@ let settingsDialogOpen = false;
 export function showSettings({ store, versions, importSongs, page: first = 'general' }) {
   if (settingsDialogOpen) return;
   settingsDialogOpen = true;
+  let bibles = null;
   openModal({
     title: 'Settings',
     wide: true,
-    onClose: () => { settingsDialogOpen = false; },
+    onClose: () => { settingsDialogOpen = false; bibles?.unsubscribe(); },
     build(body) {
       const general = pageGeneral(store);
       // Each page is built the first time it is opened (the Fonts page starts reading the installed fonts).
@@ -412,7 +424,7 @@ export function showSettings({ store, versions, importSongs, page: first = 'gene
         output: () => pageOutput(store),
         fonts: () => pageFonts(store, versions),
         songs: () => pageSongs(importSongs),
-        bibles: () => pageBibles(versions),
+        bibles: () => (bibles = pageBibles(store, versions)).nodes,
         remote: () => pageRemote(),
         support: () => [createDiagnosticsSection(), el('div', 'form-section', 'Reset'), ...resetSection(store, general.select)],
       };

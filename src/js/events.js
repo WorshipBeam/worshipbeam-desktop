@@ -402,7 +402,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       const parsed = await api.previewSlides(item.body);
       return parsed.map((s) => fromSongSlide(s, item.lang || 'en'));
     }
-    const verses = await api.biblePassage(item.translations, item.book, item.chapter, item.verse_start, item.verse_end);
+    const verses = await api.biblePassage(item.translations, item.book, item.chapter, item.verse_start, item.verse_end, store.get().display.bookRef);
     const langs = item.translations.map(langOfVersion);
     return verses.map((v) => {
       const columns = v.texts.map((text, k) => ({ text, lang: langs[k], ref: v.refs[k], version: versions.find((x) => x.id === item.translations[k])?.abbr ?? item.translations[k], translit: null })).filter((c) => c.text);
@@ -726,6 +726,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   let shownTranslit = `${store.get().display.translit}|${store.get().display.translitBible}`;
   let shownChords = store.get().showChords;
   let shownBlank = store.get().display.blankBeforeSong;
+  let shownBookRef = store.get().display.bookRef;
   store.subscribe((s, changed) => {
     if (changed.includes('live')) refreshMarks();
     // A design gained or lost slides in the Designs tab: the item shows the new number of them.
@@ -753,6 +754,10 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
         const l = store.get().live;
         if (l?.kind === 'event' && shown >= 0 && l.key.startsWith(`${items[shown].id}:`) && l.index < slides.length) slidesList.select(l.index, { notify: false });
       });
+    }
+    if (changed.includes('display') && s.display.bookRef !== shownBookRef) {
+      shownBookRef = s.display.bookRef;
+      if (items[shown]?.kind === 'bible') refreshSlides(); // the references carry the book names
     }
     if ((changed.includes('display') && `${s.display.translit}|${s.display.translitBible}` !== shownTranslit) || (changed.includes('showChords') && s.showChords !== shownChords)) {
       shownTranslit = `${s.display.translit}|${s.display.translitBible}`;

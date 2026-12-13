@@ -27,6 +27,8 @@ export const DEFAULT_DISPLAY = {
   blankBeforeSong: 'no', // 'no' | 'yes': Events tab, a blank slide (the background only) before each song's first slide
   translit: 'off',     // 'off' | 'both' | 'only': for songs
   translitBible: 'off', // the same, for Bible verses
+  bookList: 'english',  // 'english' | 'own': Bible book names in the control window and the history (English, or the Bible's language); set in Settings, Bibles
+  bookRef: 'own',       // 'own' | 'english' | 'both': the book name in the reference on the screen ("both": John (യോഹന്നാൻ) 3:16)
   maxLines: 0,         // 0 = every line of a stanza on one slide; otherwise longer stanzas are split into slides of at most this many lines
   bgTransition: 'fade', // 'fade' | 'none': how a changed background appears
   bgTransitionMs: 400,
@@ -173,6 +175,7 @@ export function createOutputSettings(store, section) {
 // Which tabs a setting is for. The Events tab holds both songs and Bible items, so it shows everything.
 const ONLY_ON = {
   'Bible version': ['bible', 'events'],
+  'Book name': ['bible', 'events'],
   'Stanza numbers': ['songs', 'events'],
   'Repeat marks': ['songs', 'events'],
   'Lines per slide': ['songs', 'events'],
@@ -211,6 +214,7 @@ export function createDisplayPanel(store, { tab = 'songs', background = null, ba
 
   const controls = [
     [backgroundLabel, backgroundControl(store, tab, background)],
+    ['Book name', choice('Book name in the reference on the screen', [['own', 'Bible language'], ['english', 'English'], ['both', 'English + Bible language']], get('bookRef'), set('bookRef'))],
     ['Bible version', choice('Show the Bible version after the reference', [['show', 'Show'], ['hide', 'Hide']], get('showVersion'), set('showVersion'))],
     ['Stanza numbers', choice('Stanza numbers', [['show', 'Show'], ['hide', 'Hide']], get('hideNumbers'), set('hideNumbers'))],
     ['Repeat marks', choice('Repeat marks such as (2) or x2', [['show', 'Show'], ['hide', 'Hide']], get('hideRepeats'), set('hideRepeats'))],

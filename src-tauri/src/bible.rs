@@ -38,8 +38,24 @@ fn ml_name(usfm: &str) -> Option<&'static str> {
 #[derive(Serialize, Debug)]
 pub struct Book {
     pub usfm: String,
+    /// The name in the Bible's own language.
     pub name: String,
+    /// The English name (the same as `name` for an English Bible).
+    pub english: String,
     pub chapters: i64,
+}
+
+impl Book {
+    /// The name for a "book names" choice: "own", "english", or "both" (English, then the Bible's own in brackets
+    /// when it differs).
+    pub fn label(&self, mode: &str) -> String {
+        match mode {
+            "english" => self.english.clone(),
+            "both" if self.english != self.name => format!("{} ({})", self.english, self.name),
+            "both" => self.english.clone(),
+            _ => self.name.clone(),
+        }
+    }
 }
 
 #[derive(Serialize, Debug)]
@@ -62,12 +78,18 @@ pub struct CrossRef {
 
 /// Books in canonical order. `ml` selects Malayalam display names.
 pub fn books(conn: &Connection, ml: bool) -> rusqlite::Result<Vec<Book>> {
-    let mut st = conn.prepare("SELECT usfm, short_name, chapters FROM books ORDER BY book_id")?;
+    let mut st = conn.prepare("SELECT usfm, short_name, long_name, chapters FROM books ORDER BY book_id")?;
     let rows = st.query_map([], |r| {
         let usfm: String = r.get(0)?;
-        let english: String = r.get(1)?;
-        let name = if ml { ml_name(&usfm).map(String::from).unwrap_or(english) } else { english };
-        Ok(Book { usfm, name, chapters: r.get(2)? })
+        let short: String = r.get(1)?;
+        let long: Option<String> = r.get(2)?;
+        // An imported Bible in its own script keeps the English name in the long name.
+        let english = match long {
+            Some(l) if !short.is_ascii() && !l.is_empty() => l,
+            _ => short.clone(),
+        };
+        let name = if ml { ml_name(&usfm).map(String::from).unwrap_or(short) } else { short };
+        Ok(Book { usfm, name, english, chapters: r.get(3)? })
     })?;
     rows.collect()
 }
@@ -179,12 +201,12 @@ pub struct PassageVerse {
 }
 
 /// Verses `from..=to` of one chapter (the whole chapter when `from` is None), merged across translations.
-/// `translations` is (connection, use Malayalam book names).
-pub fn passage(translations: &[(&Connection, bool)], book: &str, chapter: i64, from: Option<i64>, to: Option<i64>) -> rusqlite::Result<Vec<PassageVerse>> {
-    let mut names = Vec::new();
+/// `translations` is (connection, use Malayalam book names). `names` is the book names choice for the references.
+pub fn passage(translations: &[(&Connection, bool)], book: &str, chapter: i64, from: Option<i64>, to: Option<i64>, names: &str) -> rusqlite::Result<Vec<PassageVerse>> {
+    let mut labels = Vec::new();
     let mut chapters = Vec::new();
     for (conn, ml) in translations {
-        names.push(books(conn, *ml)?.into_iter().find(|b| b.usfm == book).map(|b| b.name).unwrap_or_else(|| book.to_string()));
+        labels.push(books(conn, *ml)?.into_iter().find(|b| b.usfm == book).map(|b| b.label(names)).unwrap_or_else(|| book.to_string()));
         chapters.push(self::chapter(conn, book, chapter)?);
     }
     let lo = from.unwrap_or(1);
@@ -196,7 +218,7 @@ pub fn passage(translations: &[(&Connection, bool)], book: &str, chapter: i64, f
         .into_iter()
         .filter(|v| v.num >= lo && v.num <= hi)
         .map(|v| PassageVerse {
-            refs: names.iter().map(|n| format!("{n} {chapter}:{}", v.num)).collect(),
+            refs: labels.iter().map(|n| format!("{n} {chapter}:{}", v.num)).collect(),
             id: v.id,
             num: v.num,
             texts: v.texts,
@@ -207,7 +229,7 @@ pub fn passage(translations: &[(&Connection, bool)], book: &str, chapter: i64, f
 /// Top cross references for a verse id such as `GEN.1.1`, best-voted first, with the
 /// verse text and a display label in the chosen translation. Verses missing from that
 /// translation are skipped.
-pub fn cross_refs(bible: &Connection, xrefs: &Connection, reference: &str, ml: bool, limit: usize) -> rusqlite::Result<Vec<CrossRef>> {
+pub fn cross_refs(bible: &Connection, xrefs: &Connection, reference: &str, ml: bool, limit: usize, names: &str) -> rusqlite::Result<Vec<CrossRef>> {
     let mut st = xrefs.prepare_cached(
         "SELECT to_reference, votes FROM cross_references WHERE from_reference=?1 ORDER BY votes DESC LIMIT ?2",
     )?;
@@ -217,7 +239,7 @@ pub fn cross_refs(bible: &Connection, xrefs: &Connection, reference: &str, ml: b
     if refs.is_empty() {
         return Ok(vec![]);
     }
-    let names: HashMap<String, String> = books(bible, ml)?.into_iter().map(|b| (b.usfm, b.name)).collect();
+    let labels: HashMap<String, String> = books(bible, ml)?.into_iter().map(|b| (b.usfm.clone(), b.label(names))).collect();
     // One scan for all verses instead of one per reference.
     let marks = vec!["?"; refs.len()].join(",");
     let mut vs = bible.prepare(&format!("SELECT verseid, COALESCE(versetexts, '') FROM verses WHERE verseid IN ({marks})"))?;
@@ -230,7 +252,7 @@ pub fn cross_refs(bible: &Connection, xrefs: &Connection, reference: &str, ml: b
             let text = clean_verse(texts.get(&reference)?);
             let mut p = reference.split('.');
             let (book, chapter, verse) = (p.next()?.to_string(), p.next()?.parse().ok()?, p.next()?.parse().ok()?);
-            let label = format!("{} {}:{}", names.get(&book).unwrap_or(&book), chapter, verse);
+            let label = format!("{} {}:{}", labels.get(&book).unwrap_or(&book), chapter, verse);
             Some(CrossRef { reference, label, book, chapter, verse, text, votes })
         })
         .collect())
@@ -270,14 +292,14 @@ mod tests {
     fn passage_selects_a_verse_range_with_references() {
         let (Some(kjv), Some(mal)) = (open("engkjv.sqlite"), open("mal10ro.sqlite")) else { return };
         let two = [(&mal, true), (&kjv, false)];
-        let p = passage(&two, "JHN", 3, Some(16), Some(18)).unwrap();
+        let p = passage(&two, "JHN", 3, Some(16), Some(18), "own").unwrap();
         assert_eq!(p.iter().map(|v| v.num).collect::<Vec<_>>(), vec![16, 17, 18]);
         assert!(p[0].texts[1].starts_with("For God so loved the world"));
         assert!(!p[0].texts[0].is_empty());
         assert_eq!(p[0].refs[1], "John 3:16");
         assert!(p[0].refs[0].ends_with(" 3:16") && p[0].refs[0] != p[0].refs[1]);
-        assert_eq!(passage(&two, "JHN", 3, Some(16), None).unwrap().len(), 1);
-        assert_eq!(passage(&[(&kjv, false)], "JHN", 3, None, None).unwrap().len(), 36);
+        assert_eq!(passage(&two, "JHN", 3, Some(16), None, "own").unwrap().len(), 1);
+        assert_eq!(passage(&[(&kjv, false)], "JHN", 3, None, None, "own").unwrap().len(), 36);
     }
 
     #[test]
@@ -294,13 +316,13 @@ mod tests {
     #[test]
     fn cross_refs_have_text_and_sorted_votes() {
         let (Some(b), Some(x)) = (open("engkjv.sqlite"), open("crossrefs.sqlite")) else { return };
-        let r = cross_refs(&b, &x, "GEN.1.1", false, 10).unwrap();
+        let r = cross_refs(&b, &x, "GEN.1.1", false, 10, "own").unwrap();
         assert!(!r.is_empty());
         assert!(r.windows(2).all(|w| w[0].votes >= w[1].votes));
         assert!(r.iter().all(|c| !c.text.is_empty() && c.label.contains(':')));
         // Malayalam is a download, so only check it when it is present.
         let Some(mal) = open("mal10ro.sqlite") else { return };
-        let ml = cross_refs(&mal, &x, "GEN.1.1", true, 10).unwrap();
+        let ml = cross_refs(&mal, &x, "GEN.1.1", true, 10, "own").unwrap();
         assert!(ml[0].label.chars().any(|c| ('\u{0d00}'..='\u{0d7f}').contains(&c)));
     }
 
@@ -330,6 +352,16 @@ mod tests {
         assert_eq!(parse("john 99"), None);
         assert_eq!(parse("nonsense 1"), None);
         assert_eq!(parse("12"), None);
+    }
+
+    #[test]
+    fn book_names_follow_the_choice() {
+        let b = Book { usfm: "JHN".into(), name: "യോഹന്നാൻ".into(), english: "John".into(), chapters: 21 };
+        assert_eq!(b.label("own"), "യോഹന്നാൻ");
+        assert_eq!(b.label("english"), "John");
+        assert_eq!(b.label("both"), "John (യോഹന്നാൻ)");
+        let e = Book { usfm: "JHN".into(), name: "John".into(), english: "John".into(), chapters: 21 };
+        assert_eq!(e.label("both"), "John");
     }
 
     #[test]

@@ -7,7 +7,7 @@ import { showError } from './components/error-dialog.js';
 
 // Search the Bible by the words in its verses. The results open in a list under the search box; choosing one
 // opens that chapter at the verse. getTranslation() says which version to search (the first one chosen).
-export function createBibleSearch({ input, getTranslation, onPick }) {
+export function createBibleSearch({ input, getTranslation, getNames = () => 'own', onPick }) {
   const popup = el('div', 'select-popup search-popup');
   popup.hidden = true;
   const head = el('div', 'search-head hint');
@@ -74,7 +74,7 @@ export function createBibleSearch({ input, getTranslation, onPick }) {
       open();
       let hits = [];
       try {
-        hits = await api.searchBible(translation, query);
+        hits = await api.searchBible(translation, query, getNames());
       } catch (e) {
         if (mine === token) { head.textContent = ''; showError(e); }
         return false;

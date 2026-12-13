@@ -1011,6 +1011,7 @@ const bible = createBibleView({ store, setLive, versions, initial: initialVersio
 const bibleSearch = createBibleSearch({
   input: search,
   getTranslation: () => bible.current().translations[0],
+  getNames: () => store.get().display.bookList,
   onPick: (hit) => bible.showVerse(hit.book, hit.chapter, hit.verse),
 });
 const versionSelect = createVersionSelect({ versions, onChange: (list) => { saveVersions(list); bible.setTranslations(list); }, live: true });
