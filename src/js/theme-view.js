@@ -682,8 +682,8 @@ export function createThemeView({ store, mode = 'theme' }) {
     slideAt = i;
     draft = deck[i];
     editingId = null;
-    selected = firstId();
-    picks = new Set(selected ? [selected] : []);
+    selected = null;
+    picks = new Set();
     cursor = null;
     renderSlides();
     renderLayers();
@@ -732,8 +732,8 @@ export function createThemeView({ store, mode = 'theme' }) {
   // After slides were added, removed or moved: the new current slide is shown, and the change can be undone.
   function afterSlideChange() {
     editingId = null;
-    selected = firstId();
-    picks = new Set(selected ? [selected] : []);
+    selected = null;
+    picks = new Set();
     cursor = null;
     renderLayers();
     renderPanel();
@@ -832,7 +832,6 @@ export function createThemeView({ store, mode = 'theme' }) {
       picks.add(id);
       selected = id;
     }
-    panelMode = 'layer';
     cursor = id;
     renderLayers();
     renderPanel();
@@ -1049,7 +1048,6 @@ export function createThemeView({ store, mode = 'theme' }) {
   function selectFromCanvas(ids, primary) {
     picks = new Set(ids);
     selected = primary;
-    if (primary) panelMode = 'layer'; // choosing a layer shows its properties
     cursor = primary;
     renderLayers();
     renderPanel();
@@ -1058,7 +1056,6 @@ export function createThemeView({ store, mode = 'theme' }) {
 
   function setSelected(id) {
     selected = id;
-    if (id) panelMode = 'layer';
     picks = new Set(id ? [id] : []);
     cursor = id;
     renderLayers();
@@ -1069,22 +1066,12 @@ export function createThemeView({ store, mode = 'theme' }) {
   // ----- the properties panel -----
   // The layout never changes: layer or theme, who is selected, then tabs. Only the content under the tabs changes,
   // and the chosen tab stays put while you click through different layers.
-  let panelMode = 'layer';  // 'layer' | 'theme'
   let activeTab = 'content';
   const form = $('theme-form');
 
-  const modeBar = el('div', 'props-mode tabs');
-  const modeButtons = {};
-  for (const [key, label] of [['layer', 'Selected layer'], ['theme', design ? 'This slide' : 'Whole theme']]) {
-    const b = el('button', 'tab', label);
-    b.type = 'button';
-    b.addEventListener('click', () => { panelMode = key; renderPanel(); });
-    modeButtons[key] = b;
-    modeBar.append(b);
-  }
   const header = el('div', 'prop-header');
   const tabBar = el('div', 'props-tabs tabs');
-  form.before(modeBar, header, tabBar);
+  form.before(header, tabBar);
 
   // Which tabs a layer has.
   function tabsFor(l, parent) {
@@ -1447,50 +1434,11 @@ export function createThemeView({ store, mode = 'theme' }) {
   // Settings that belong to the theme as a whole (for a design: to the slide on the canvas). The name is changed in the list.
   function themeRows() {
     const T = () => draft;
-    const others = rows().filter((t) => t.id !== currentId);
-    const copy = createSelect({ label: 'Copy layers from', placeholder: 'Choose a theme' });
-    copy.setOptions(others.map((t) => ({ value: String(t.id), label: t.name, icon: () => themeSwatch(t, store, { design }) })));
-    const copyBtn = button('Copy layers', async () => {
-      const t = byId()[Number(copy.value)];
-      if (!t) return;
-      const ok = await confirmDialog({
-        openModal,
-        title: 'Copy layers',
-        confirmLabel: 'Replace layers',
-        build(body) {
-          const p = el('div', 'confirm-text');
-          p.append('Replace this theme\'s layers with the layers of ', el('strong', '', t.name), '? You can undo this.');
-          body.append(p);
-        },
-      });
-      if (!ok) return;
-      draft.layers = clone(t.theme.layers);
-      selected = firstId();
-      drawPreview();
-      renderLayers();
-      canvas.refresh();
-      syncCanvas();
-      renderPanel();
-      commit();
-    });
-    const copyWrap = el('div', 'theme-row');
-    copyWrap.append(copy.el, copyBtn);
     return [
-      ...(design ? [] : [row('Start from', copyWrap, 'Starting points: copy the layers of another theme, then change them.')]),
-      section('Text style', 'Every layer starts from this style. A single layer can override it.'),
-      row('Font', fontControl('Font', T, 'font')),
-      row('Weight', choice('Weight', T, 'weight', [[400, 'Regular'], [500, 'Medium'], [700, 'Bold']], { numeric: true })),
-      row('Color', color('Text color', T, 'color', FG_PRESETS)),
-      row('Align', choice('Alignment', T, 'align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right'], ['justify', 'Justify']])),
-      row('Shadow', choice('Shadow', T, 'shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']])),
-      row('Line spacing', num(T, 'line_height', { min: 0.5, max: 4, step: 0.05, unit: '× text size' }).el),
       ...(design ? [] : [
         section('Songs'),
         row('Lines per slide', choice('Lines per slide', T, 'max_lines', [[0, 'Follow the setting'], [1, '1 line'], [2, '2 lines'], [3, '3 lines'], [4, '4 lines'], [6, '6 lines']], { numeric: true }), 'Longer song stanzas are split into slides of at most this many lines. "Follow the setting" uses Settings → Display. The preview shows the first slide of the song lyrics sample.'),
       ]),
-      section('Animation'),
-      row('Animation', choice('Animation', T, 'transition', TEXT_ANIMATIONS, { play: true })),
-      row('Speed', num(T, 'transition_ms', { min: 50, max: 3000, step: 50, unit: 'ms', play: true }).el),
       section('Background'),
       ...backgroundRows(),
     ];
@@ -1535,22 +1483,16 @@ export function createThemeView({ store, mode = 'theme' }) {
     header.replaceChildren();
     $('theme-props-title').textContent = 'Properties';
     if (!draft) { tabBar.hidden = true; return; }
-    modeButtons.layer.setAttribute('aria-selected', String(panelMode === 'layer'));
-    modeButtons.theme.setAttribute('aria-selected', String(panelMode === 'theme'));
-    const layerMode = panelMode === 'layer';
-    if (layerMode && picks.size > 1) {
+    // With nothing selected (a click outside every layer) the panel shows the whole theme.
+    if (picks.size > 1) {
       tabBar.hidden = true;
       header.append(el('div', 'selected-banner', `${picks.size} layers selected`));
       form.append(...multiRows());
       return;
     }
-    const f = layerMode ? find(selected) : null;
+    const f = find(selected);
     tabBar.hidden = !f;
-    if (!layerMode) { form.append(...themeRows()); return; }
-    if (!f) {
-      form.append(hint(`Click a layer on the canvas, or choose it in the Layers list. To change ${design ? 'the background or text style of this slide' : 'the whole theme'}, use "${design ? 'This slide' : 'Whole theme'}".`));
-      return;
-    }
+    if (!f) { form.append(...themeRows()); return; }
     const L = () => layerOf(selected);
     const nameField = input('layer-name', L().name, nameOf(L()));
     nameField.setAttribute('aria-label', 'Layer name');
@@ -1811,7 +1753,8 @@ export function createThemeView({ store, mode = 'theme' }) {
     deck = design ? clone(t.slides) : [clone(t.theme)];
     slideAt = 0;
     draft = deck[0];
-    selected = firstId();
+    selected = null; // nothing is selected when a theme opens, so the panel shows the whole theme
+    picks = new Set();
     history = [];
     hIndex = -1;
     pushHistory();

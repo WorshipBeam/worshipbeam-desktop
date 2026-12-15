@@ -303,11 +303,10 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .textarea.item-text { min-height: 56px; max-height: 120px; font-size: 13px; }
 
 /* Properties panel: the header, layers and tabs never move; only the content below them changes. */
-.props-mode { margin: 8px 10px 0; }
 .selected-banner { margin: 8px 10px 2px; font-weight: 700; }
 .selected-banner.muted { color: var(--text-dim); font-weight: 400; }
 .props-tabs { margin: 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
-.props-mode[hidden], .props-tabs[hidden], .layers-host[hidden] { display: none; }
+.props-tabs[hidden], .layers-host[hidden] { display: none; }
 .prop-header { display: grid; gap: 6px; margin: 8px 10px 6px; }
 .prop-header .setting-row { grid-template-columns: 96px minmax(0, 1fr); }
 .theme-form { padding-top: 8px; }
