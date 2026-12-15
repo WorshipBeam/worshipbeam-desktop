@@ -685,8 +685,9 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
   // A bar behind each line of lyrics or transliteration, with space between the bars. A bar belongs to a line as it
   // is drawn on the screen: a lyric line that wraps gets one bar for each part, so the bars always follow the text.
   // Here the lines only get their bar settings; `resplit` cuts them into bars once the width and text size are known.
-  function applyBars(text, l, k, H) {
-    const edge = { left: 'flex-start', center: 'center', right: 'flex-end', justify: 'flex-start' }[l.align ?? current?.theme?.align ?? 'center'];
+  function applyBars(text, l, k, H, group) {
+    const align = l.align ?? group?.align ?? current?.theme?.align;
+    const edge = { left: 'flex-start', center: 'center', right: 'flex-end', justify: 'flex-start' }[align ?? 'center'];
     const bars = {
       paint: l.line_fill === 'gradient' ? `linear-gradient(${l.line_angle}deg, ${l.line_bg}, ${l.line_bg2})` : l.line_bg,
       pad: px((H * l.line_pad) / 100),
@@ -694,7 +695,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       radius: l.line_radius ? px(l.line_radius * k) : '0',
       fit: l.line_fit,
       edge,
-      justify: (l.align ?? current?.theme?.align) === 'justify',
+      justify: align === 'justify',
     };
     for (const box of text.classList.contains('layer-text') && text.querySelector('.layer-col') ? text.querySelectorAll('.layer-col') : [text]) {
       box.style.display = 'flex';
@@ -910,7 +911,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     }
     const barred = !!l.line_bg && (l.kind === 'lyrics' || l.kind === 'translit');
     if (barred) {
-      applyBars(text, l, k, H);
+      applyBars(text, l, k, H, group);
       if (l.bar_animation) node.dataset.barsApart = '1'; // the bars animate on their own (see playTransition, playBars)
     }
     node.style.opacity = String(l.opacity / 100);

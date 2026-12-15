@@ -5,7 +5,7 @@ import { createSelect } from './components/select.js';
 import { colorControl, BG_PRESETS, FG_PRESETS } from './components/color-control.js';
 import { createCanvasEditor } from './components/canvas-editor.js';
 import { openModal } from './components/modal.js';
-import { el, input, textarea, confirmDialog } from './components/form.js';
+import { el, input, textarea, confirmDialog, checkbox } from './components/form.js';
 import { icon, grip } from './icons.js';
 import { createFontSelect } from './components/font-select.js';
 import { createMonitor } from './monitor.js';
@@ -492,9 +492,9 @@ export function createThemeView({ store, mode = 'theme' }) {
   // ----- form controls (each edits `getObj()[key]`; getObj is re-read each time so undo cannot leave a stale object) -----
   // `inherit` (a function giving the value to show when the field is empty) makes the field optional: empty means
   // "same as the theme" and is stored as null; a "Same as theme" button empties it.
-  function num(getObj, key, { min, max, step = 1, unit = '', range = null, inherit = null, rebuild = false, play = false, resetTitle = 'Use the value of the theme' }) {
+  function num(getObj, key, { min, max, step = 1, unit = '', range = null, inherit = null, fallback = null, rebuild = false, play = false, resetTitle = 'Use the value of the theme', resetLabel = 'Same as theme' }) {
     const box = el('div', 'number-field');
-    const shown = () => (getObj()[key] == null ? '' : String(getObj()[key]));
+    const shown = () => { const v = getObj()[key] ?? (fallback ? fallback() : null); return v == null ? '' : String(v); }; // a layer with no value of its own shows the one it follows
     const field = input('', shown(), inherit ? String(inherit()) : '');
     field.inputMode = 'decimal';
     field.setAttribute('aria-label', key);
@@ -519,7 +519,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     });
     box.append(field, el('span', 'hint', unit));
     if (inherit) {
-      const reset = button('Same as theme', () => { field.value = ''; getObj()[key] = null; done(); }, { title: resetTitle });
+      const reset = button(resetLabel, () => { field.value = ''; getObj()[key] = null; done(); }, { title: resetTitle });
       box.append(reset);
     }
     return { el: box, field };
@@ -540,7 +540,7 @@ export function createThemeView({ store, mode = 'theme' }) {
   }
 
   // nullable: adds a "Same as theme" choice that stores null.
-  function choice(label, getObj, key, options, { numeric = false, rebuild = false, nullable = false, play = false, inheritLabel = 'Same as theme' } = {}) {
+  function choice(label, getObj, key, options, { numeric = false, rebuild = false, nullable = false, fallback = undefined, play = false, inheritLabel = 'Same as theme' } = {}) {
     const sel = createSelect({
       label,
       onChange: (v) => {
@@ -550,14 +550,14 @@ export function createThemeView({ store, mode = 'theme' }) {
       },
     });
     sel.setOptions([...(nullable ? [['', inheritLabel]] : []), ...options].map(([value, text]) => ({ value, label: text })));
-    sel.setValue(getObj()[key] ?? (nullable ? '' : undefined));
+    sel.setValue(getObj()[key] ?? fallback ?? (nullable ? '' : undefined));
     return sel.el;
   }
 
   const yesNo = (label, getObj, key, rebuild = false) => choice(label, getObj, key, [[false, 'No'], [true, 'Yes']], { rebuild });
 
-  function color(label, getObj, key, presets, optional = null, { alpha = false, rebuild = false } = {}) {
-    const cc = colorControl(presets, label, () => getObj()[key], (hex) => { getObj()[key] = hex; cc.sync(); changed(); if (rebuild) renderPanel(); }, { alpha });
+  function color(label, getObj, key, presets, optional = null, { alpha = false, rebuild = false, fallback = null } = {}) {
+    const cc = colorControl(presets, label, () => getObj()[key] ?? fallback, (hex) => { getObj()[key] = hex; cc.sync(); changed(); if (rebuild) renderPanel(); }, { alpha });
     const wrap = el('div', 'color-optional');
     if (optional) {
       const none = el('button', 'btn small', optional);
@@ -1077,22 +1077,58 @@ export function createThemeView({ store, mode = 'theme' }) {
   }
 
   // A font choice for `getObj()[key]`: the bundled fonts and the ones installed on this computer.
-  function fontControl(label, getObj, key, { inherit = false } = {}) {
+  function fontControl(label, getObj, key, { inherit = false, fallback = '' } = {}) {
     const fs = createFontSelect({ label, inherit, onChange: (v) => { getObj()[key] = v === '' ? null : v; changed(); } });
-    fs.setValue(getObj()[key] ?? '');
+    fs.setValue(getObj()[key] ?? fallback);
     return fs.el;
   }
 
   // A bar behind each line of lyrics or transliteration. The other fields show once a bar color is chosen.
+  // What a layer in a group gets from the group when it sets nothing itself.
+  function inheritedOf(L, key) {
+    const f = find(L().id);
+    return f?.parent?.[key] ?? null;
+  }
+
+  // Icon buttons for one choice, like the alignment buttons of a text editor. A layer with no value of its own shows
+  // `fallback` as pressed.
+  function iconChoice(label, getObj, key, options, fallback) {
+    const seg = el('div', 'seg');
+    seg.setAttribute('role', 'group');
+    seg.setAttribute('aria-label', label);
+    const current = getObj()[key] ?? fallback;
+    for (const [value, name, text] of options) {
+      const b = el('button', 'seg-btn');
+      b.type = 'button';
+      b.title = text;
+      b.setAttribute('aria-label', text);
+      b.setAttribute('aria-pressed', String(current === value));
+      b.append(icon(name, 15));
+      b.addEventListener('click', () => {
+        getObj()[key] = value;
+        for (const c of getObj().children ?? []) c[key] = null; // a choice made for a group applies to everything in it
+        changed();
+        renderPanel();
+      });
+      seg.append(b);
+    }
+    return seg;
+  }
+
+  // An optional feature with a checkbox, like Stroke or Shadow in a presentation app: the settings of the feature show
+  // only while it is on, so the panel lists what can be turned on and nothing that does not apply.
+  // `setOn(true)` gives it a starting value, `setOn(false)` switches it off. `help` is explained at the checkbox.
+  function feature(label, isOn, setOn, rows, help = null) {
+    const head = el('div', 'feature-head');
+    head.append(checkbox(label, isOn(), (v) => { setOn(v); changed(); renderPanel(); }));
+    if (help) head.append(createHelp(help));
+    return [head, ...(isOn() ? rows() : [])];
+  }
+
   function lineBarRows(L) {
     const gradient = L().line_fill === 'gradient';
-    const rows = [
-      section('Line bars'),
-      row(gradient ? 'Color 1' : 'Bar color', color('Line bar color', L, 'line_bg', BG_PRESETS, 'None', { alpha: true, rebuild: true })),
-    ];
-    if (!L().line_bg) return rows;
-    return [
-      ...rows,
+    return feature('Line bars', () => !!L().line_bg, (on) => { L().line_bg = on ? '#000000b3' : null; }, () => [
+      row(gradient ? 'Color 1' : 'Bar color', color('Line bar color', L, 'line_bg', BG_PRESETS, null, { alpha: true })),
       row('Bar fill', choice('Bar fill', L, 'line_fill', [['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true })),
       ...(gradient
         ? [
@@ -1105,45 +1141,49 @@ export function createThemeView({ store, mode = 'theme' }) {
       row('Padding', num(L, 'line_pad', { min: 0, max: 10, step: 0.25, unit: '%' }).el),
       row('Gap', num(L, 'line_gap', { min: 0, max: 10, step: 0.25, unit: '%' }).el),
       row('Corners', num(L, 'line_radius', { min: 0, max: 200, step: 2, unit: 'px' }).el),
-    ];
+    ]);
   }
 
   // The text color: one color, or a gradient from the first color to a second. Same order as every other fill: the kind
   // first, then its colors, then the direction. A gradient is not offered with line bars, which would cover it.
   function textColorRows(L) {
-    const first = (label) => row(label, color('Text color', L, 'color', FG_PRESETS, 'Same as theme'));
-    if (L().line_bg && ['lyrics', 'translit'].includes(L().kind)) return [first('Color')];
     const gradient = L().text_fill === 'gradient';
-    const rows = [row('Fill', choice('Text fill', L, 'text_fill', [['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true })), first(gradient ? 'Color 1' : 'Color')];
-    if (gradient) {
-      rows.push(
-        row('Color 2', color('Second text color', L, 'text_color2', FG_PRESETS)),
-        row('Direction', num(L, 'text_angle', { min: 0, max: 360, step: 5, unit: '°' }).el),
-        row('', angleButtons(L, 'text_angle')),
-      );
-    }
-    return rows;
+    return [row(gradient ? 'Color 1' : 'Color', color('Text color', L, 'color', FG_PRESETS, null, { fallback: draft.color }))];
+  }
+
+  // A gradient from the text color to a second one. Not offered with line bars, which would cover it.
+  function gradientTextRows(L) {
+    if (L().line_bg && ['lyrics', 'translit'].includes(L().kind)) return [];
+    return feature('Gradient text', () => L().text_fill === 'gradient', (on) => { L().text_fill = on ? 'gradient' : 'solid'; }, () => [
+      row('Color 2', color('Second text color', L, 'text_color2', FG_PRESETS)),
+      row('Direction', num(L, 'text_angle', { min: 0, max: 360, step: 5, unit: '°' }).el),
+      row('', angleButtons(L, 'text_angle')),
+    ]);
   }
 
   // The style fields a layer can override (empty means "same as the theme").
   function styleRows(L) {
+    const shadowOn = () => (L().shadow ?? draft.shadow) !== 'none';
     return [
-      row('Font', fontControl('Font', L, 'font', { inherit: true }), 'Text in a language that has its own font under Settings → Fonts uses that font instead.'),
-      row('Weight', choice('Weight', L, 'weight', [[400, 'Regular'], [500, 'Medium'], [700, 'Bold']], { numeric: true, nullable: true })),
+      row('Font', fontControl('Font', L, 'font', { fallback: draft.font }), 'Text in a language that has its own font under Settings → Fonts uses that font instead.'),
+      row('Weight', choice('Weight', L, 'weight', [[400, 'Regular'], [500, 'Medium'], [700, 'Bold']], { numeric: true, fallback: draft.weight })),
       ...textColorRows(L),
-      row('Align', choice('Alignment', L, 'align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right'], ['justify', 'Justify']], { nullable: true })),
-      row('Vertical', choice('Vertical position', L, 'valign', [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']], { nullable: true })),
-      row('Shadow', choice('Text shadow', L, 'shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']], { nullable: true })),
+      row('Align', iconChoice('Alignment', L, 'align', [['left', 'align-left', 'Left'], ['center', 'align-center', 'Center'], ['right', 'align-right', 'Right'], ['justify', 'align-justify', 'Justify']], inheritedOf(L, 'align') ?? draft.align)),
+      row('Vertical', iconChoice('Vertical position', L, 'valign', [['top', 'align-vertical-start', 'Top'], ['middle', 'align-vertical-center', 'Middle'], ['bottom', 'align-vertical-end', 'Bottom']], inheritedOf(L, 'valign') ?? draft.valign ?? 'middle')),
       ...(['clock', 'timer'].includes(L().kind) ? [] : [row('Letter case', choice('Letter case', L, 'text_case', [['none', 'As written'], ['upper', 'UPPERCASE'], ['lower', 'lowercase']]))]), // a clock or timer redraws its own text
-      row('Line spacing', num(L, 'line_height', { min: 0.5, max: 4, step: 0.05, unit: '× size', inherit: () => draft.line_height, resetTitle: 'Use the line spacing of the theme' }).el),
-      row('Letter spacing', num(L, 'letter_spacing', { min: -0.5, max: 2, step: 0.05, unit: 'em', rebuild: true }).el),
-      ...(L().letter_spacing
-        ? [
-            row('Other scripts', choice('Space out every script', L, 'space_all_scripts', [[false, 'Not spaced'], [true, 'Spaced too']]), 'Letter spacing applies to scripts written as separate letters, such as Latin, Cyrillic and Greek. Spacing scripts whose letters join (Malayalam, Tamil, Hindi, Arabic, Thai and others) can pull words apart, so they are left alone unless you choose Spaced too.'),
-          ]
-        : []),
-      row('Outline', color('Text outline color', L, 'outline_color', FG_PRESETS, 'None', { rebuild: true })),
-      ...(L().outline_color ? [row('Outline size', num(L, 'outline_width', { min: 0.5, max: 20, step: 0.5, unit: 'px' }).el)] : []),
+      row('Line spacing', num(L, 'line_height', { min: 0.5, max: 4, step: 0.05, unit: '× size', fallback: () => draft.line_height }).el),
+      ...gradientTextRows(L),
+      ...feature('Shadow', shadowOn, (on) => { L().shadow = on ? 'soft' : 'none'; }, () => [
+        row('Strength', choice('Text shadow', L, 'shadow', [['soft', 'Soft'], ['strong', 'Strong']], { fallback: draft.shadow })),
+      ]),
+      ...feature('Outline', () => !!L().outline_color, (on) => { L().outline_color = on ? '#000000' : null; }, () => [
+        row('Color', color('Text outline color', L, 'outline_color', FG_PRESETS, null)),
+        row('Size', num(L, 'outline_width', { min: 0.5, max: 20, step: 0.5, unit: 'px' }).el),
+      ]),
+      ...feature('Letter spacing', () => !!L().letter_spacing, (on) => { L().letter_spacing = on ? 0.05 : 0; if (!on) L().space_all_scripts = false; }, () => [
+        row('Amount', num(L, 'letter_spacing', { min: -0.5, max: 2, step: 0.05, unit: 'em', rebuild: true }).el),
+        row('Other scripts', choice('Space out every script', L, 'space_all_scripts', [[false, 'Not spaced'], [true, 'Spaced too']]), 'Letter spacing applies to scripts written as separate letters, such as Latin, Cyrillic and Greek. Spacing scripts whose letters join (Malayalam, Tamil, Hindi, Arabic, Thai and others) can pull words apart, so they are left alone unless you choose Spaced too.'),
+      ]),
       ...(['lyrics', 'translit'].includes(L().kind) ? lineBarRows(L) : []),
     ];
   }
@@ -1151,20 +1191,20 @@ export function createThemeView({ store, mode = 'theme' }) {
   // How this text appears on a new slide. Only lyrics, transliteration and reference animate.
   function animationRows(L) {
     if (!['lyrics', 'translit', 'reference'].includes(L().kind)) return [];
-    return [
-      section('Animation'),
-      row('Effect', choice('Animation', L, 'animation', TEXT_ANIMATIONS, { nullable: true, play: true })),
-      row('Speed', num(L, 'animation_ms', { min: 50, max: 3000, step: 50, unit: 'ms', inherit: () => draft.transition_ms, play: true, resetTitle: 'Use the speed of the theme' }).el),
+    const on = () => (L().animation ?? draft.transition) !== 'none';
+    return feature('Animation', on, (v) => { L().animation = v ? (draft.transition !== 'none' ? null : 'fade') : 'none'; }, () => [
+      row('Effect', choice('Animation', L, 'animation', TEXT_ANIMATIONS.filter(([value]) => value !== 'none'), { fallback: draft.transition, play: true })),
+      row('Speed', num(L, 'animation_ms', { min: 50, max: 3000, step: 50, unit: 'ms', fallback: () => draft.transition_ms, play: true }).el),
       row('Start', choice('Animation start', L, 'animation_delay', [[0, 'With the others'], [300, 'Short delay'], [600, 'Medium delay'], [1000, 'Long delay']], { numeric: true, play: true })),
       // The bars behind the lines come in with the text, or on their own.
       ...(L().line_bg && ['lyrics', 'translit'].includes(L().kind) ? [
         row('Bar effect', choice('Bar animation', L, 'bar_animation', BAR_ANIMATIONS, { nullable: true, play: true, rebuild: true, inheritLabel: 'With the text' })),
         ...(L().bar_animation ? [
-          row('Bar speed', num(L, 'bar_animation_ms', { min: 50, max: 3000, step: 50, unit: 'ms', inherit: () => L().animation_ms ?? draft.transition_ms, play: true, resetTitle: 'Use the speed of the text' }).el),
+          row('Bar speed', num(L, 'bar_animation_ms', { min: 50, max: 3000, step: 50, unit: 'ms', inherit: () => L().animation_ms ?? draft.transition_ms, play: true, resetTitle: 'Use the speed of the text', resetLabel: 'Same as text' }).el),
           row('Bar start', choice('Bar animation start', L, 'bar_animation_delay', [[0, 'With the text'], [300, 'Short delay'], [600, 'Medium delay'], [1000, 'Long delay']], { numeric: true, play: true })),
         ] : []),
       ] : []),
-    ];
+    ]);
   }
 
   // The size of a group or a layer on the screen, or of a layer inside a group.
@@ -1192,12 +1232,11 @@ export function createThemeView({ store, mode = 'theme' }) {
     return quick;
   }
 
-  // Fill, border, corners and shadow of a shape.
-  function boxRows(L, { shape = false } = {}) {
+  // The fill of a box or shape: none, one color or a gradient. A line or an arrow is drawn in its fill color, so it
+  // always has one (its rows are these, without the checkbox).
+  function fillRows(L) {
     const mode = L().fill_mode;
-    const rows = [
-      row('Fill', choice('Fill', L, 'fill_mode', [['none', 'None'], ['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true })),
-    ];
+    const rows = [row('Fill', choice('Fill', L, 'fill_mode', [['none', 'None'], ['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true }))];
     if (mode !== 'none') {
       rows.push(row(mode === 'gradient' ? 'Color 1' : 'Color', color('Fill color', L, 'fill', BG_PRESETS, null, { alpha: true })));
       if (mode === 'gradient') {
@@ -1207,16 +1246,43 @@ export function createThemeView({ store, mode = 'theme' }) {
       }
       rows.push(row('Fill opacity', num(L, 'fill_opacity', { min: 0, max: 100, step: 5, unit: '%' }).el));
     }
-    if (!shape || L().shape === 'rectangle') rows.push(row('Corner radius', num(L, 'radius', { min: 0, max: 200, step: 2, unit: 'px' }).el));
-    rows.push(row('Border', num(L, 'border_width', { min: 0, max: 20, unit: 'px', rebuild: true }).el));
-    if (L().border_width) {
-      rows.push(
-        row('Border color', color('Border color', L, 'border_color', FG_PRESETS, 'None')),
-        row('Border style', choice('Border style', L, 'border_style', [['solid', 'Solid'], ['dashed', 'Dashed']])),
-      );
-    }
-    rows.push(row('Shadow', choice('Box shadow', L, 'box_shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']])));
     return rows;
+  }
+
+  function borderRows(L) {
+    return feature('Border', () => L().border_width > 0, (on) => { L().border_width = on ? 2 : 0; }, () => [
+      row('Width', num(L, 'border_width', { min: 1, max: 20, unit: 'px', rebuild: true }).el),
+      row('Color', color('Border color', L, 'border_color', FG_PRESETS, 'None')),
+      row('Style', choice('Border style', L, 'border_style', [['solid', 'Solid'], ['dashed', 'Dashed']])),
+    ]);
+  }
+
+  function boxShadowRows(L, label = 'Box shadow') {
+    return feature('Shadow', () => L().box_shadow !== 'none', (on) => { L().box_shadow = on ? 'soft' : 'none'; }, () => [
+      row('Strength', choice(label, L, 'box_shadow', [['soft', 'Soft'], ['strong', 'Strong']])),
+    ]);
+  }
+
+  // The look of a box or shape: a fill, corners, a border and a shadow, each switched on when it is wanted.
+  function boxRows(L, { shape = false } = {}) {
+    const gradient = L().fill_mode === 'gradient';
+    return [
+      ...feature('Fill', () => L().fill_mode !== 'none', (on) => { L().fill_mode = on ? 'solid' : 'none'; }, () => [
+        row('Type', choice('Fill type', L, 'fill_mode', [['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true })),
+        row(gradient ? 'Color 1' : 'Color', color('Fill color', L, 'fill', BG_PRESETS, null, { alpha: true })),
+        ...(gradient
+          ? [
+              row('Color 2', color('Second fill color', L, 'fill2', BG_PRESETS, null, { alpha: true })),
+              row('Direction', num(L, 'angle', { min: 0, max: 360, step: 5, unit: '°' }).el),
+              row('', angleButtons(L, 'angle')),
+            ]
+          : []),
+        row('Opacity', num(L, 'fill_opacity', { min: 0, max: 100, step: 5, unit: '%' }).el),
+      ]),
+      ...(!shape || L().shape === 'rectangle' ? [row('Corner radius', num(L, 'radius', { min: 0, max: 200, step: 2, unit: 'px' }).el)] : []),
+      ...borderRows(L),
+      ...boxShadowRows(L),
+    ];
   }
 
   // The angle in degrees; the field follows the rotate handle on the canvas.
@@ -1354,14 +1420,8 @@ export function createThemeView({ store, mode = 'theme' }) {
       }
       return [
         row('Corner radius', num(L, 'radius', { min: 0, max: 200, step: 2, unit: 'px' }).el),
-        row('Border', num(L, 'border_width', { min: 0, max: 20, unit: 'px', rebuild: true }).el),
-        ...(L().border_width
-          ? [
-              row('Border color', color('Border color', L, 'border_color', FG_PRESETS, 'None')),
-              row('Border style', choice('Border style', L, 'border_style', [['solid', 'Solid'], ['dashed', 'Dashed']])),
-            ]
-          : []),
-        row('Shadow', choice('Box shadow', L, 'box_shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']])),
+        ...borderRows(L),
+        ...boxShadowRows(L),
       ];
     }
     if (kind === 'qr') {
@@ -1391,8 +1451,7 @@ export function createThemeView({ store, mode = 'theme' }) {
       // Lines and arrows are drawn in the fill color; the border width is how thick they are.
       const mode = L().fill_mode === 'none' ? 'solid' : L().fill_mode;
       if (L().fill_mode === 'none') L().fill_mode = mode;
-      const rows = boxRows(L, { shape: true }).slice(0, mode === 'gradient' ? 6 : 3);
-      return [row('Shape', type.el), ...groupRow(id), ...rows, row('Thickness', num(L, 'border_width', { min: 1, max: 20, unit: 'px' }).el), row('Style', choice('Line style', L, 'border_style', [['solid', 'Solid'], ['dashed', 'Dashed']])), row('Shadow', choice('Shadow', L, 'box_shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']])), opacity];
+      return [row('Shape', type.el), ...groupRow(id), ...fillRows(L), row('Thickness', num(L, 'border_width', { min: 1, max: 20, unit: 'px' }).el), row('Style', choice('Line style', L, 'border_style', [['solid', 'Solid'], ['dashed', 'Dashed']])), ...boxShadowRows(L, 'Shadow'), opacity];
     }
     return [row('Shape', type.el), ...groupRow(id), ...boxRows(L, { shape: true }), opacity];
   }
