@@ -1159,20 +1159,24 @@ export function createThemeView({ store, mode = 'theme' }) {
     ]);
   }
 
-  // The text color: one color, or a gradient from the first color to a second. Same order as every other fill: the kind
-  // first, then its colors, then the direction. A gradient is not offered with line bars, which would cover it.
+  // The text color. Off, the text follows its group or the theme; on, it has a color of its own: solid, or a gradient
+  // from one color to a second. A gradient is not offered with line bars, which would cover it.
   function textColorRows(L) {
-    const gradient = L().text_fill === 'gradient';
-    return [row(gradient ? 'Color 1' : 'Color', color('Text color', L, 'color', FG_PRESETS, null, { fallback: followed(L, 'color') }))];
-  }
-
-  // A gradient from the text color to a second one. Not offered with line bars, which would cover it.
-  function gradientTextRows(L) {
-    if (L().line_bg && ['lyrics', 'translit'].includes(L().kind)) return [];
-    return feature('Gradient text', () => L().text_fill === 'gradient', (on) => { L().text_fill = on ? 'gradient' : 'solid'; }, () => [
-      row('Color 2', color('Second text color', L, 'text_color2', FG_PRESETS)),
-      row('Direction', num(L, 'text_angle', { min: 0, max: 360, step: 5, unit: '°' }).el),
-      row('', angleButtons(L, 'text_angle')),
+    const bars = L().line_bg && ['lyrics', 'translit'].includes(L().kind);
+    const gradient = !bars && L().text_fill === 'gradient';
+    return feature('Text color', () => L().color != null || (!bars && L().text_fill === 'gradient'), (on) => {
+      L().color = on ? followed(L, 'color') : null;
+      if (!on) L().text_fill = 'solid';
+    }, () => [
+      ...(bars ? [] : [row('Type', choice('Text fill', L, 'text_fill', [['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true }))]),
+      row(gradient ? 'Color 1' : 'Color', color('Text color', L, 'color', FG_PRESETS, null, { fallback: followed(L, 'color') })),
+      ...(gradient
+        ? [
+            row('Color 2', color('Second text color', L, 'text_color2', FG_PRESETS)),
+            row('Direction', num(L, 'text_angle', { min: 0, max: 360, step: 5, unit: '°' }).el),
+            row('', angleButtons(L, 'text_angle')),
+          ]
+        : []),
     ]);
   }
 
@@ -1182,12 +1186,11 @@ export function createThemeView({ store, mode = 'theme' }) {
     return [
       row('Font', fontControl('Font', L, 'font', { fallback: followed(L, 'font') }), 'Text in a language that has its own font under Settings → Fonts uses that font instead.'),
       row('Weight', choice('Weight', L, 'weight', [[400, 'Regular'], [500, 'Medium'], [700, 'Bold']], { numeric: true, fallback: followed(L, 'weight') })),
-      ...textColorRows(L),
       row('Align', iconChoice('Alignment', L, 'align', [['left', 'align-left', 'Left'], ['center', 'align-center', 'Center'], ['right', 'align-right', 'Right'], ['justify', 'align-justify', 'Justify']], inheritedOf(L, 'align') ?? draft.align)),
       row('Vertical', iconChoice('Vertical position', L, 'valign', [['top', 'align-vertical-start', 'Top'], ['middle', 'align-vertical-center', 'Middle'], ['bottom', 'align-vertical-end', 'Bottom']], 'middle')), // a layer with no value is drawn in the middle; a group's value places the group's own content
       ...(['clock', 'timer'].includes(L().kind) ? [] : [row('Letter case', choice('Letter case', L, 'text_case', [['none', 'As written'], ['upper', 'UPPERCASE'], ['lower', 'lowercase']]))]), // a clock or timer redraws its own text
       row('Line spacing', num(L, 'line_height', { min: 0.5, max: 4, step: 0.05, unit: '× size', fallback: () => followed(L, 'line_height') }).el),
-      ...gradientTextRows(L),
+      ...textColorRows(L),
       ...feature('Shadow', shadowOn, (on) => { L().shadow = on ? 'soft' : 'none'; }, () => [
         row('Strength', choice('Text shadow', L, 'shadow', [['soft', 'Soft'], ['strong', 'Strong']], { fallback: followed(L, 'shadow') })),
       ]),
