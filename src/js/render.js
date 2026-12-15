@@ -1167,12 +1167,12 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
   // Draws every layer of the theme for the current content. Pictures are reused, and so is a text layer or group that
   // is exactly as it was drawn last time (editing one layer in the theme designer leaves the others untouched: no
   // rebuild, no new fitting, no flicker). Anything that moves or ticks by itself is always drawn again.
-  // Which version each lyrics layer shows: counted down the layers list (the last layer in the data is the first in the list).
+  // Which version each lyrics layer shows: counted down the layers list.
   const versionOf = new Map();
+  // The list shows the top-level layers last first, and the layers of a group in their own order.
   function numberLyrics(layers) {
-    for (const l of [...layers].reverse()) {
+    for (const l of [...layers].reverse().flatMap((x) => [x, ...(x.children ?? [])])) {
       if (l.kind === 'lyrics') versionOf.set(l.id, versionOf.size);
-      else if (l.children?.length) numberLyrics(l.children);
     }
   }
   let animated = [];

@@ -4,7 +4,7 @@
 //! on any display. Sizes in pixels (corner radius, border) are for a 1080-pixel-high screen and scale with it.
 
 use crate::db::nfc;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 fn hex(c: &str) -> Option<String> {
@@ -666,6 +666,51 @@ fn stage_item(id: &str, kind: &str, a: Area, size: f64, weight: i64, align: &str
     Layer { id: id.into(), kind: kind.into(), x: a.x, y: a.y, w: a.w, h: a.h, size, weight: Some(weight), align: Some(align.into()), fill_mode: "none".into(), ..Layer::default() }
 }
 
+const BIBLE_TWO: &str = "Bible, two versions";
+
+/// Each lyrics layer shows one Bible version, the first layer in the list the first version. So the two versions are
+/// two lyrics layers side by side in a group, with the reference below them, all over one box.
+fn bible_two_versions() -> Theme {
+    let mut back = backdrop("#000000", Some("#101c36"), 180, 70, 24);
+    (back.x, back.y, back.w, back.h) = (4.0, 8.0, 92.0, 84.0);
+    let mut verses = group("g1", "Verses", Area { x: 6.0, y: 11.0, w: 88.0, h: 66.0 }, vec![
+        Layer { name: "Version 1".into(), ..content("t1", "lyrics") },
+        Layer { name: "Version 2".into(), ..content("t2", "lyrics") },
+    ]);
+    verses.direction = "row".into();
+    verses.gap = 4.0;
+    let reference = Layer { opacity: 85, ..stage_item("t3", "reference", Area { x: 6.0, y: 79.0, w: 88.0, h: 11.0 }, 4.0, 500, "center") };
+    Theme { layers: vec![back, verses, reference], ..Theme::default() }
+}
+
+/// Every computer gets the new Bible theme once, even when the user had changed the old one. Whether it was done is
+/// remembered in `theme_notes`, so a later change the user makes to the theme is kept. The user is told once (see
+/// `take_notes`). A new computer already has the new theme: nothing is replaced and nothing is said.
+fn upgrade_bible(conn: &Connection, fresh: bool) -> rusqlite::Result<()> {
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS theme_notes (name TEXT PRIMARY KEY, seen INTEGER NOT NULL DEFAULT 0);")?;
+    if conn.query_row("SELECT 1 FROM theme_notes WHERE name=?1", params![BIBLE_TWO], |_| Ok(())).optional()?.is_some() {
+        return Ok(());
+    }
+    let new = serde_json::to_string(&bible_two_versions()).expect("themes serialize");
+    let replaced = !fresh && conn.execute("UPDATE themes SET json=?1 WHERE name=?2", params![new, BIBLE_TWO])? > 0;
+    conn.execute("INSERT INTO theme_notes (name, seen) VALUES (?1, ?2)", params![BIBLE_TWO, if replaced { 0 } else { 1 }])?;
+    Ok(())
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Note {
+    pub name: String,
+}
+
+/// The built-in themes that were replaced and the user has not been told about yet. Each is returned once.
+pub fn take_notes(conn: &Connection) -> rusqlite::Result<Vec<Note>> {
+    let mut st = conn.prepare("SELECT name FROM theme_notes WHERE seen=0 ORDER BY name")?;
+    let notes = st.query_map([], |r| Ok(Note { name: r.get(0)? }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(st);
+    conn.execute("UPDATE theme_notes SET seen=1 WHERE seen=0", [])?;
+    Ok(notes)
+}
+
 fn presets() -> Vec<(&'static str, Theme)> {
     let lower = |green: bool| Theme {
         align: "left".into(),
@@ -674,13 +719,7 @@ fn presets() -> Vec<(&'static str, Theme)> {
         layers: vec![main_group(Area { x: 4.0, y: 66.0, w: 92.0, h: 28.0 }, Look::Bar)],
         ..Theme::default()
     };
-    let bible = {
-        let mut g = main_group(Area { x: 4.0, y: 8.0, w: 92.0, h: 84.0 }, Look::Plain);
-        g.pad = 3.0;
-        // The versions side by side, then the reference, with no transliteration, over a box.
-        g.children = vec![content("t1", "lyrics"), content("t3", "reference"), backdrop("#000000", Some("#101c36"), 180, 70, 24)];
-        Theme { layers: vec![g], ..Theme::default() }
-    };
+    let bible = bible_two_versions();
     let songs = {
         let mut g = main_group(Area { x: 5.0, y: 6.0, w: 90.0, h: 88.0 }, Look::Plain);
         g.children[1].color = Some("#ffe066".into());
@@ -704,7 +743,7 @@ fn presets() -> Vec<(&'static str, Theme)> {
         ("Lower third", lower(false)),
         ("Lower third on green screen", lower(true)),
         ("Side panel", Theme { align: "left".into(), layers: vec![main_group(Area { x: 3.0, y: 6.0, w: 42.0, h: 88.0 }, Look::Panel)], ..Theme::default() }),
-        ("Bible, two versions", bible),
+        (BIBLE_TWO, bible),
         ("Songs with transliteration", songs),
         ("Stage display", stage),
     ]
@@ -720,7 +759,7 @@ pub fn init(conn: &Connection) -> rusqlite::Result<()> {
             conn.execute("INSERT INTO themes (name, json) VALUES (?1, ?2)", params![name, json])?;
         }
     }
-    Ok(())
+    upgrade_bible(conn, count == 0)
 }
 
 fn clean_name(name: &str) -> Result<String, String> {
@@ -853,6 +892,30 @@ mod tests {
         // The box is a layer of its own, last in the group's list, so it is behind the text.
         let b = g.children.last().unwrap();
         assert!(g.y > 60.0 && b.kind == "shape" && b.fill_mode == "gradient" && g.children[0].kind == "reference");
+    }
+
+    #[test]
+    fn the_bible_theme_is_replaced_once_even_when_it_was_changed() {
+        let c = db();
+        let lyrics = |c: &Connection| list(c).unwrap().into_iter().find(|t| t.name == BIBLE_TWO).unwrap().theme.layers.iter().flat_map(|l| l.children.iter().chain(std::iter::once(l))).filter(|l| l.kind == "lyrics").count();
+        assert_eq!(lyrics(&c), 2, "a new computer gets one lyrics layer for each version");
+        assert!(take_notes(&c).unwrap().is_empty(), "and is told nothing");
+        // A computer from before: the old theme (changed or not), and no record that it was replaced.
+        let mut mine = bible_two_versions();
+        mine.layers = vec![mine.layers[1].clone()];
+        mine.layers[0].children.truncate(1);
+        c.execute("UPDATE themes SET json=?1 WHERE name=?2", params![serde_json::to_string(&mine).unwrap(), BIBLE_TWO]).unwrap();
+        c.execute("DELETE FROM theme_notes", []).unwrap();
+        assert_eq!(lyrics(&c), 1);
+        init(&c).unwrap();
+        assert_eq!(lyrics(&c), 2, "the theme is replaced");
+        assert_eq!(take_notes(&c).unwrap(), vec![Note { name: BIBLE_TWO.into() }]);
+        assert!(take_notes(&c).unwrap().is_empty(), "each note comes once");
+        // The user changes the new theme: it is kept at the next start.
+        c.execute("UPDATE themes SET json=?1 WHERE name=?2", params![serde_json::to_string(&mine).unwrap(), BIBLE_TWO]).unwrap();
+        init(&c).unwrap();
+        assert_eq!(lyrics(&c), 1);
+        assert!(take_notes(&c).unwrap().is_empty());
     }
 
     #[test]

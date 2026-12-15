@@ -104,6 +104,23 @@ export function announceUpdates(store) {
   store.subscribe((_, changed) => { if (changed.includes('update')) maybe(); });
 }
 
+// Built-in themes the app changed (or could not change, because the user had edited them). Told once, never while
+// presenting or over another dialog; the note stays for the next start when it could not be shown.
+export async function announceThemeChanges(store) {
+  if (store.get().outputOpen || document.querySelector('.modal-backdrop')) return;
+  let notes = [];
+  try { notes = await api.takeThemeNotes(); } catch { return; }
+  if (!notes.length) return;
+  openModal({
+    title: 'Themes updated',
+    build(body) {
+      body.append(el('div', 'confirm-text', 'Each text layer for lyrics or verses in a theme now shows one Bible version: the first layer in the list the first version, the next layer the second. To show two versions, a theme needs two of these layers.'));
+      for (const n of notes) body.append(el('div', 'confirm-text', `"${n.name}" was replaced with the new version: it now has two version layers side by side. Changes you made to it are gone.`));
+    },
+    actions: [{ label: 'OK', primary: true, onClick: (close) => close() }],
+  });
+}
+
 // A newer song library came with this version of the app. Updating replaces the user's songs, so it is only ever done
 // when the user agrees, and a copy of the old library is kept. Asked at every start until the user updates; never
 // while presenting or over another dialog. `onUpdated` runs once the new library is in place.
