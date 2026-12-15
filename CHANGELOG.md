@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Text alignment in the theme editor uses icon buttons (left, center, right, justify, and top, middle, bottom). The optional features sit together below the basic style settings.
 - Choosing an alignment for a group applies it to everything in the group, and a layer in a group shows its group's alignment.
 - The theme editor no longer offers "Same as theme" choices: a layer shows the value it follows, and changing it sets the layer's own.
+- Scrolling text can also scroll up or down, repeating its lines.
 - In the theme editor's Style tab, optional features have a checkbox, and their settings show only while it is on: Shadow, Outline, Letter spacing, Gradient text, Line bars and Animation for text, and Fill, Border and Shadow for boxes, shapes and pictures.
 - The theme editor's preview shows each text layer's name instead of sample text, with no preview content dropdown, and sits on a checkerboard instead of the background chosen in Songs or Settings.
 

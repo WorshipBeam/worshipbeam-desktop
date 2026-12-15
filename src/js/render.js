@@ -842,13 +842,14 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       return l.text !== '';
     }
     if (l.kind === 'marquee') {
+      const upDown = l.marquee_dir === 'up' || l.marquee_dir === 'down';
       const words = l.marquee_from === 'lyrics'
-        ? cols.slice(0, 3).flatMap((c) => c.lines.filter((x) => !x.tl).map((x) => x.text)).join('   •   ')
+        ? cols.slice(0, 3).flatMap((c) => c.lines.filter((x) => !x.tl).map((x) => x.text)).join(upDown ? '\n' : '   •   ')
         : fillPlaceholders(l.text);
       if (!words) return false;
       // One copy of the words; drawLayers repeats it to fill the layer once the size is known.
       const track = document.createElement('div');
-      track.className = 'marquee-track';
+      track.className = upDown ? 'marquee-track marquee-vertical' : 'marquee-track';
       const unit = document.createElement('span');
       unit.className = 'marquee-unit';
       unit.textContent = words;
@@ -1256,14 +1257,17 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     for (const { node, l } of list) {
       const track = node.querySelector('.marquee-track');
       const unit = track?.firstElementChild;
-      const one = unit?.offsetWidth; // layout pixels: a preview's stage is scaled down, which would change a measured box
+      const vertical = l.marquee_dir === 'up' || l.marquee_dir === 'down';
+      const axis = vertical ? 'Y' : 'X';
+      const one = vertical ? unit?.offsetHeight : unit?.offsetWidth; // layout pixels: a preview's stage is scaled down, which would change a measured box
       if (!one) continue;
-      const copies = Math.max(1, Math.ceil(node.clientWidth / one));
+      const copies = Math.max(1, Math.ceil((vertical ? node.clientHeight : node.clientWidth) / one));
       for (let i = 1; i < copies * 2; i++) track.append(unit.cloneNode(true));
       const period = one * copies;
       const ms = (period / ((W * l.marquee_speed) / 100)) * 1000;
-      const left = l.marquee_dir !== 'right';
-      const anim = track.animate([{ transform: left ? 'translateX(0)' : `translateX(${-period}px)` }, { transform: left ? `translateX(${-period}px)` : 'translateX(0)' }], { duration: ms, iterations: Infinity, easing: 'linear' });
+      const forward = l.marquee_dir === 'left' || l.marquee_dir === 'up'; // toward the start of the track
+      const at = (n) => `translate${axis}(${n}px)`;
+      const anim = track.animate([{ transform: forward ? at(0) : at(-period) }, { transform: forward ? at(-period) : at(0) }], { duration: ms, iterations: Infinity, easing: 'linear' });
       anim.currentTime = (performance.now() - marqueeStart) % ms;
     }
   }

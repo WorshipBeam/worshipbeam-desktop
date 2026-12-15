@@ -1386,7 +1386,7 @@ export function createThemeView({ store, mode = 'theme' }) {
         rows.push(row('Text', box), emptyRow());
       }
       rows.push(
-        row('Direction', choice('Scroll direction', L, 'marquee_dir', [['left', 'Right to left'], ['right', 'Left to right']])),
+        row('Direction', choice('Scroll direction', L, 'marquee_dir', [['left', 'Right to left'], ['right', 'Left to right'], ['up', 'Bottom to top'], ['down', 'Top to bottom']])),
         row('Speed', num(L, 'marquee_speed', { min: 1, max: 60, step: 1, unit: '% of width per second' }).el),
       );
     } else if (kind === 'text') {

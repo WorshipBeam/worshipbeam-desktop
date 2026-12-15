@@ -493,7 +493,7 @@ impl Layer {
         one_of(&self.direction, &["column", "row"], "direction")?;
         within(self.gap, 0.0, 10.0, "Gap")?;
         within(self.grow as f64, 1.0, 10.0, "Width share")?;
-        one_of(&self.marquee_dir, &["left", "right"], "scroll direction")?;
+        one_of(&self.marquee_dir, &["left", "right", "up", "down"], "scroll direction")?;
         within(self.marquee_speed as f64, 1.0, 60.0, "Scroll speed")?;
         one_of(&self.marquee_from, &["text", "lyrics"], "scroll text source")?;
         if !self.children.is_empty() {
