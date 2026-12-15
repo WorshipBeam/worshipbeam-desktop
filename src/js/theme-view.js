@@ -1262,11 +1262,12 @@ export function createThemeView({ store, mode = 'theme' }) {
     return rows;
   }
 
-  function borderRows(L) {
+  function borderRows(L, extra = null) {
     return feature('Border', () => L().border_width > 0, (on) => { L().border_width = on ? 2 : 0; }, () => [
       row('Width', num(L, 'border_width', { min: 1, max: 20, unit: 'px', rebuild: true }).el),
       row('Color', color('Border color', L, 'border_color', FG_PRESETS, 'None')),
       row('Style', choice('Border style', L, 'border_style', [['solid', 'Solid'], ['dashed', 'Dashed']])),
+      ...(extra ? extra() : []),
     ]);
   }
 
@@ -1277,8 +1278,10 @@ export function createThemeView({ store, mode = 'theme' }) {
   }
 
   // The look of a box or shape: a fill, corners, a border and a shadow, each switched on when it is wanted.
-  function boxRows(L, { shape = false } = {}) {
+  function boxRows(L, { shape = false, shadow = true } = {}) {
     const gradient = L().fill_mode === 'gradient';
+    // Rounded corners show with the Fill, or with the Border when there is only a border.
+    const corners = () => (!shape || L().shape === 'rectangle' ? [row('Corner radius', num(L, 'radius', { min: 0, max: 200, step: 2, unit: 'px' }).el)] : []);
     return [
       ...feature('Fill', () => L().fill_mode !== 'none', (on) => { L().fill_mode = on ? 'solid' : 'none'; }, () => [
         row('Type', choice('Fill type', L, 'fill_mode', [['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true })),
@@ -1291,10 +1294,10 @@ export function createThemeView({ store, mode = 'theme' }) {
             ]
           : []),
         row('Opacity', num(L, 'fill_opacity', { min: 0, max: 100, step: 5, unit: '%' }).el),
+        ...corners(),
       ]),
-      ...(!shape || L().shape === 'rectangle' ? [row('Corner radius', num(L, 'radius', { min: 0, max: 200, step: 2, unit: 'px' }).el)] : []),
-      ...borderRows(L),
-      ...boxShadowRows(L),
+      ...borderRows(L, L().fill_mode === 'none' ? corners : null),
+      ...(shadow ? boxShadowRows(L) : []),
     ];
   }
 
@@ -1421,7 +1424,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     if (tab === 'position') return positionRows(L, !f.parent); // a layer inside a group is placed by the group
     if (isText) {
       if (tab === 'content') return contentRows(id);
-      return [...sizeRows(L, f.parent), row('Opacity', num(L, 'opacity', { min: 0, max: 100, step: 5, unit: '%' }).el), section('Text style'), ...styleRows(L), ...animationRows(L)];
+      return [...sizeRows(L, f.parent), row('Opacity', num(L, 'opacity', { min: 0, max: 100, step: 5, unit: '%' }).el), ...(kind === 'group' ? [] : boxRows(L, { shadow: false })), section('Text style'), ...styleRows(L), ...animationRows(L)];
     }
     const opacity = row('Opacity', num(L, 'opacity', { min: 0, max: 100, step: 5, unit: '%' }).el);
     if (kind === 'image') {
