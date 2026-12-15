@@ -592,6 +592,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
   let liveTicker = null;
   let gradientCount = 0;
   const TEXT_KINDS = ['lyrics', 'translit', 'reference', 'title', 'next', 'key', 'clock', 'timer', 'text', 'marquee'];
+  const LABELLED = ['lyrics', 'translit', 'reference', 'title', 'next', 'key'];
   const ANIMATED = ['lyrics', 'translit', 'reference']; // only the text moves on a slide change, never its box
   const VALIGN = { top: '0 0 auto 0', middle: 'auto 0', bottom: 'auto 0 0 0' };
   const px = (v) => `${v}px`;
@@ -798,20 +799,25 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
 
   // Fills a layer's text element. Returns false when there is nothing to show.
   function fillText(text, l, cols) {
+    // In the theme editor, a text layer shows its own name, so every layer can be found without choosing a sample.
+    const label = current?.labels?.[l.id];
+    if (label !== undefined && LABELLED.includes(l.kind)) {
+      const line = document.createElement('div');
+      line.textContent = label;
+      text.append(line);
+      return true;
+    }
     if (l.kind === 'lyrics') {
-      const row = l.layout === 'row';
-      text.style.display = 'flex';
-      text.style.flexDirection = row ? 'row' : 'column';
-      text.style.gap = row ? px(stage.offsetWidth * 0.04) : '0.4em';
-      for (const c of cols.slice(0, 3)) {
-        const lines = c.lines.filter((x) => !x.tl);
-        if (!lines.length) continue;
-        const col = document.createElement('div');
-        col.className = 'layer-col';
-        renderLines(col, lines.map((x) => ({ ...x, first: false })));
-        text.append(col);
-      }
-      return text.childElementCount > 0;
+      // One version for each lyrics layer: the first layer in the list shows the first version, the next layer the
+      // next one, and so on. A song has one version, so the other lyrics layers stay empty.
+      const c = cols[versionOf.get(l.id) ?? 0];
+      const lines = c ? c.lines.filter((x) => !x.tl) : [];
+      if (!lines.length) return false;
+      const col = document.createElement('div');
+      col.className = 'layer-col';
+      renderLines(col, lines.map((x) => ({ ...x, first: false })));
+      text.append(col);
+      return true;
     }
     if (l.kind === 'translit') {
       for (const c of cols.slice(0, 3)) renderLines(text, c.lines.filter((x) => x.tl && x.text !== '').map((x) => ({ text: x.text, lang: x.lang })));
@@ -945,6 +951,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       } else if (c.kind === 'shape' || c.kind === 'image' || c.kind === 'qr') {
         node = c.kind === 'shape' ? buildShape(c, k, W, H) : c.kind === 'qr' ? buildQr(c, k, H) : buildImage(c, k);
         node.classList.add('layer-backdrop');
+        node.dataset.lid = c.id; // so the theme editor can outline it on the canvas (see rectOf)
       } else return;
       node.style.zIndex = String(kids.length - i);
       nodes.push(node);
@@ -1160,6 +1167,14 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
   // Draws every layer of the theme for the current content. Pictures are reused, and so is a text layer or group that
   // is exactly as it was drawn last time (editing one layer in the theme designer leaves the others untouched: no
   // rebuild, no new fitting, no flicker). Anything that moves or ticks by itself is always drawn again.
+  // Which version each lyrics layer shows: counted down the layers list (the last layer in the data is the first in the list).
+  const versionOf = new Map();
+  function numberLyrics(layers) {
+    for (const l of [...layers].reverse()) {
+      if (l.kind === 'lyrics') versionOf.set(l.id, versionOf.size);
+      else if (l.children?.length) numberLyrics(l.children);
+    }
+  }
   let animated = [];
   let layerCache = new Map(); // layer id -> { key, node, size } from the last draw
   const moving = (l) => l.kind === 'marquee' || l.kind === 'clock' || l.kind === 'timer' || (l.children ?? []).some(moving);
@@ -1171,12 +1186,14 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     layerHost.style.textShadow = SHADOWS[t.shadow] ?? 'none';
     liveTicks = [];
     animated = [];
+    versionOf.clear();
+    numberLyrics(t.layers ?? []);
     const fits = [];
     const nodes = [];
     const seen = new Set();
     const kept = [];
     const nextCache = new Map();
-    const context = JSON.stringify([{ ...t, layers: 0, background: 0 }, cols, info, languageStylesKey(), W, H]);
+    const context = JSON.stringify([{ ...t, layers: 0, background: 0 }, cols, current?.labels ?? null, [...versionOf], info, languageStylesKey(), W, H]);
     for (const l of t.layers ?? []) {
       if (l.kind === 'image') seen.add(l.id);
       for (const c of l.children ?? []) if (c.kind === 'image') seen.add(c.id);
@@ -1341,7 +1358,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       widgetArea.hidden = true;
       const shown = visible(state);
       const cols = shown ? state.columns : [];
-      const key = JSON.stringify([theme, cols, info, state.display?.showVersion, languageStylesKey(), stage.offsetWidth, stage.offsetHeight]);
+      const key = JSON.stringify([theme, cols, state.labels ?? null, info, state.display?.showVersion, languageStylesKey(), stage.offsetWidth, stage.offsetHeight]);
       // Animate only when the slide itself changed (a repeated line is another slide), not when a setting did.
       const signature = JSON.stringify([state.slide ?? null, state.columns]);
       const changed = signature !== lastSignature;
@@ -1373,6 +1390,15 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     // How large a layer's text was drawn last time, as a fraction of the screen height (the designer's text editor
     // uses it, so the text keeps its size while it is typed). Undefined for a layer that has not been drawn.
     fittedSize: (id) => fitted.get(id),
+    // Where a drawn layer is on the screen, as percentages of it (the theme editor outlines a layer that sits inside
+    // a group, which has no position of its own). Null when it is not drawn.
+    rectOf(id) {
+      const n = layerHost.querySelector(`[data-lid="${CSS.escape(id)}"]`);
+      const s = stage.getBoundingClientRect();
+      if (!n || !s.width || !s.height) return null;
+      const r = n.getBoundingClientRect();
+      return { x: ((r.left - s.left) / s.width) * 100, y: ((r.top - s.top) / s.height) * 100, w: (r.width / s.width) * 100, h: (r.height / s.height) * 100 };
+    },
     // Commands from the control window's video player: toggle, seek (0 to 1), volume (0 to 1), mute and loop (true or false).
     control(cmd) {
       const v = bgHost.lastElementChild?.querySelector('video[data-once]');

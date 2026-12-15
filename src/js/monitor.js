@@ -46,6 +46,7 @@ export function createMonitor(box, { playsVideoItems = () => false, onVideo = nu
     ink: (op) => ink.apply(op),
     control: (cmd) => stage.control(cmd),
     fittedSize: (id) => stage.fittedSize(id),
+    rectOf: (id) => stage.rectOf(id),
     visible: () => box.offsetParent !== null, // only the preview that is on screen is drawn
     setAspect(a) {
       aspect = a;

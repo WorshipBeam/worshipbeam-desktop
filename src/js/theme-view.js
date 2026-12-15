@@ -9,7 +9,6 @@ import { el, input, textarea, confirmDialog } from './components/form.js';
 import { icon, grip } from './icons.js';
 import { createFontSelect } from './components/font-select.js';
 import { createMonitor } from './monitor.js';
-import { resolveBackground } from './background.js';
 import { loadThemes, loadDesigns, enrichTheme } from './theme.js';
 import { loadMedia } from './media.js';
 import { themeSwatch } from './theme-swatch.js';
@@ -21,36 +20,6 @@ import { blankLayer, fontStack, canSpace } from './render.js';
 import { showError } from './components/error-dialog.js';
 import { renameInList } from './components/inline-rename.js';
 import { attachContextMenu } from './components/context-menu.js';
-
-const SAMPLES = {
-  song: {
-    label: 'Song lyrics',
-    columns: [{ ref: '', lines: [{ text: 'Amazing grace, how sweet the sound', lang: 'en' }, { text: 'That saved a wretch like me', lang: 'en' }, { text: 'I once was lost, but now am found', lang: 'en' }, { text: 'Was blind, but now I see', lang: 'en' }, { text: "'Twas grace that taught my heart to fear", lang: 'en' }, { text: 'And grace my fears relieved', lang: 'en' }] }],
-  },
-  verse: {
-    label: 'Bible verse',
-    columns: [{ ref: 'John 3:16', lines: [{ text: 'For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life.', lang: 'en' }] }],
-  },
-  dual: {
-    label: 'Bible, two versions',
-    columns: [
-      { ref: 'യോഹന്നാൻ 3:16', lines: [{ text: 'ദൈവം ലോകത്തെ അത്രോളം സ്നേഹിച്ചു, തന്റെ ഏകജാതനായ പുത്രനെ നൽകി.', lang: 'ml' }] },
-      { ref: 'John 3:16', lines: [{ text: 'For God so loved the world, that he gave his only begotten Son.', lang: 'en' }] },
-    ],
-  },
-  triple: {
-    label: 'Bible, three versions',
-    columns: [
-      { ref: 'യോഹന്നാൻ 3:16', lines: [{ text: 'ദൈവം ലോകത്തെ അത്രോളം സ്നേഹിച്ചു.', lang: 'ml' }] },
-      { ref: 'யோவான் 3:16', lines: [{ text: 'தேவன் உலகத்தின்மீது அன்புகூர்ந்தார்.', lang: 'ta' }] },
-      { ref: 'John 3:16', lines: [{ text: 'For God so loved the world.', lang: 'en' }] },
-    ],
-  },
-  translit: {
-    label: 'Song with transliteration',
-    columns: [{ ref: '', lines: [{ text: 'ദൈവം സ്നേഹം ആകുന്നു', lang: 'ml' }, { text: 'daivam sneham aakunnu', lang: 'en', tl: true, first: true }] }],
-  },
-};
 
 const SAMPLE_INFO = {
   title: 'Amazing Grace',
@@ -166,7 +135,6 @@ export function createThemeView({ store, mode = 'theme' }) {
   let history = [];
   let hIndex = -1;
   let saving = Promise.resolve();
-  let sample = 'song';
   let posInputs = {};
   const collapsed = new Set(); // groups folded shut in the layers list
   const monitor = createMonitor($('theme-preview'), { scroll: true, video: true }); // the editor's preview shows scrolling text moving and plays a background video
@@ -352,21 +320,25 @@ export function createThemeView({ store, mode = 'theme' }) {
       monitor.render({ columns: [], widget: null, background: { kind: 'color', color: '#000000' }, theme: { font: 'sans', weight: 500, color: '#ffffff', align: 'center', shadow: 'none', line_height: 1.5, transition: 'none', transition_ms: 0, background: { mode: 'inherit' }, layers: [] }, transition: null, info: SAMPLE_INFO, black: false, display: store.get().display }, { animate: false });
       return;
     }
-    monitor.render(previewState(sampleColumns()), animate ? { animate: true } : undefined);
+    monitor.render(previewState(design ? [] : [{ ref: '', lines: [{ text: ' ', lang: 'en' }] }], design ? null : layerNames()), animate ? { animate: true } : undefined);
+    syncMarks(); // the layers may have moved: an outlined layer inside a group follows
   }
 
-  function sampleColumns() {
-    // A song is shown a slide at a time: with a line limit, the preview shows the first slide.
-    const limit = draft.max_lines || store.get().display.maxLines;
-    return design ? [] : clone(SAMPLES[sample].columns).map((c) => (sample === 'song' && limit ? { ...c, lines: c.lines.slice(0, limit) } : c));
+  // The preview shows each text layer's name instead of sample text, so every layer can be seen and found.
+  function layerNames() {
+    const names = {};
+    const walk = (list) => { for (const l of list) { names[l.id] = nameOf(l); if (l.children?.length) walk(l.children); } };
+    walk(draft.layers);
+    return names;
   }
 
-  function previewState(columns) {
-    const { display, media } = store.get();
+  function previewState(columns, labels = null) {
+    const { display } = store.get();
     return {
       columns,
+      labels,
       widget: null,
-      background: resolveBackground(null, display, media),
+      background: { kind: 'color', color: 'transparent' }, // not the background chosen in Songs or Settings: the editor shows the theme alone, on a checkerboard
       theme: withoutEditedText(enrichTheme(draft, store)),
       transition: null,
       info: SAMPLE_INFO,
@@ -804,6 +776,20 @@ export function createThemeView({ store, mode = 'theme' }) {
   const targetsOf = (id) => (picks.has(id) ? pickedIds() : [id]);
 
   // The canvas shows top-level layers; a picked layer inside a group is shown as its group.
+  // A layer inside a group has no box on the canvas (its group does), so its place on the screen is outlined.
+  function syncMarks() {
+    const rects = [];
+    for (const id of picks) if (find(id)?.parent) rects.push(monitor.rectOf(id));
+    canvas.setMarks(rects.filter(Boolean));
+  }
+
+  // The pointer is over a row of the layers list: that layer is outlined on the preview.
+  function hoverLayer(id) {
+    const f = id ? find(id) : null;
+    const l = f?.layer;
+    canvas.setHover(!l || !l.visible ? null : f.parent ? monitor.rectOf(id) : { x: l.x, y: l.y, w: l.w, h: l.h });
+  }
+
   function syncCanvas() {
     const tops = [...new Set(pickedIds().map((id) => topOf(id)?.id).filter(Boolean))];
     canvas.setSelection(tops, topOf(selected)?.id ?? tops[0] ?? null, false);
@@ -811,6 +797,8 @@ export function createThemeView({ store, mode = 'theme' }) {
 
   function renderLayers() {
     syncCanvas();
+    syncMarks();
+    hoverLayer(null); // the rows were drawn again: the pointer is over another one now
     const entries = layerEntries();
     layerList.setItems(entries);
     const i = entries.findIndex((e) => e.id === selected);
@@ -839,6 +827,11 @@ export function createThemeView({ store, mode = 'theme' }) {
   }
 
   // The eye, lock and fold buttons inside rows act without selecting the row; the others select.
+  layerList.el.addEventListener('mouseover', (ev) => {
+    const row = ev.target.closest('.row');
+    hoverLayer(row ? layerList.items[Number(row.dataset.index)]?.id ?? null : null);
+  });
+  layerList.el.addEventListener('mouseleave', () => hoverLayer(null));
   layerList.el.addEventListener('click', (ev) => {
     if (justDragged) { ev.stopPropagation(); return; }
     const rowEl = ev.target.closest('.row');
@@ -1290,7 +1283,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     }
     const rows = [];
     if (kind === 'lyrics') {
-      rows.push(row('Versions', choice('Several Bible versions', L, 'layout', [['row', 'Side by side'], ['column', 'One above the other']]), 'Songs show one text. With two or three Bible versions, this decides how they are arranged.'), emptyRow());
+      rows.push(section(KINDS.lyrics[0], 'Each lyrics layer shows one Bible version: the first layer in the list shows the first version, the next layer the second, and so on. To show more versions, add more lyrics layers. A song has one version.'), emptyRow());
     } else if (kind === 'translit') {
       rows.push(section(KINDS.translit[0], 'The Latin transliteration of the song, when it is switched on.'), emptyRow());
     } else if (kind === 'reference') {
@@ -1437,7 +1430,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     return [
       ...(design ? [] : [
         section('Songs'),
-        row('Lines per slide', choice('Lines per slide', T, 'max_lines', [[0, 'Follow the setting'], [1, '1 line'], [2, '2 lines'], [3, '3 lines'], [4, '4 lines'], [6, '6 lines']], { numeric: true }), 'Longer song stanzas are split into slides of at most this many lines. "Follow the setting" uses Settings → Display. The preview shows the first slide of the song lyrics sample.'),
+        row('Lines per slide', choice('Lines per slide', T, 'max_lines', [[0, 'Follow the setting'], [1, '1 line'], [2, '2 lines'], [3, '3 lines'], [4, '4 lines'], [6, '6 lines']], { numeric: true }), 'Longer song stanzas are split into slides of at most this many lines. "Follow the setting" uses Settings → Display.'),
       ]),
       section('Background'),
       ...backgroundRows(),
@@ -1983,11 +1976,6 @@ export function createThemeView({ store, mode = 'theme' }) {
         showError(e, 'Could not create design');
       }
     });
-  } else {
-    const sampleSel = createSelect({ label: 'Preview content', onChange: (v) => { sample = v; drawPreview(); } });
-    sampleSel.setOptions(Object.entries(SAMPLES).map(([value, s]) => ({ value, label: s.label })));
-    sampleSel.setValue(sample);
-    $('theme-sample-slot').append(sampleSel.el);
   }
 
   // ----- the screen shape of the preview -----

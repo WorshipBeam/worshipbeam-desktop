@@ -33,6 +33,11 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
   const nodes = new Map(); // id -> element
   let selected = null;          // the main selected item
   let picked = new Set();       // every selected item
+  const hoverMark = document.createElement('div');
+  hoverMark.className = 'canvas-mark';
+  hoverMark.hidden = true;
+  overlay.append(hoverMark);
+  const marks = []; // outlines of layers that are inside a group (they have no box of their own to select)
   const marquee = document.createElement('div');
   marquee.className = 'canvas-marquee';
   marquee.hidden = true;
@@ -88,6 +93,27 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
     }
     for (const id of [...picked]) if (!seen.has(id)) picked.delete(id);
     if (selected && !seen.has(selected)) selected = [...picked][0] ?? null;
+  }
+
+  // Outlines one area (or none) while the pointer is over its row in the layers list.
+  function setHover(r) {
+    hoverMark.hidden = !r;
+    if (r) Object.assign(hoverMark.style, { left: `${r.x}%`, top: `${r.y}%`, width: `${r.w}%`, height: `${r.h}%` });
+  }
+
+  // Outlines areas of the screen, given as { x, y, w, h } in percent. Only a highlight: it cannot be clicked.
+  function setMarks(rects) {
+    while (marks.length < rects.length) {
+      const m = document.createElement('div');
+      m.className = 'canvas-mark';
+      overlay.append(m);
+      marks.push(m);
+    }
+    marks.forEach((m, i) => {
+      const r = rects[i];
+      m.hidden = !r;
+      if (r) Object.assign(m.style, { left: `${r.x}%`, top: `${r.y}%`, width: `${r.w}%`, height: `${r.h}%` });
+    });
   }
 
   // Selects the items `ids`; `primary` (default: the first) is the one the properties show.
@@ -436,6 +462,8 @@ export function createCanvasEditor({ box, getItems, onChange, onCommit, onSelect
   refresh();
   return {
     refresh,
+    setMarks,
+    setHover,
     editText,
     select,
     setSelection,
