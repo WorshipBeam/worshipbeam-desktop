@@ -800,9 +800,11 @@ const OLD_NAMES: [&str; 8] = ["Default", "Boxed", "Lower third", "Lower third on
 pub fn replace_starting_themes(conn: &Connection) -> rusqlite::Result<()> {
     for (name, theme) in presets() {
         let json = serde_json::to_string(&theme).expect("themes serialize");
-        let n = conn.execute("UPDATE themes SET json=?1 WHERE name=?2", params![json, name])?;
-        if n == 0 && !OLD_NAMES.contains(&name) {
-            conn.execute("INSERT INTO themes (name, json) VALUES (?1, ?2)", params![name, json])?;
+        if OLD_NAMES.contains(&name) {
+            conn.execute("UPDATE themes SET json=?1 WHERE name=?2", params![json, name])?;
+        } else {
+            // A new theme is only added: one the user made with the same name is left as it is.
+            conn.execute("INSERT INTO themes (name, json) SELECT ?1, ?2 WHERE NOT EXISTS (SELECT 1 FROM themes WHERE name=?1)", params![name, json])?;
         }
     }
     Ok(())
@@ -967,6 +969,10 @@ mod tests {
         assert_eq!(json(&c, "Mine"), "{}", "a theme the user made is left alone");
         let names: Vec<String> = list(&c).unwrap().into_iter().map(|t| t.name).collect();
         assert!(names.contains(&"Neon".to_string()), "a new theme is added");
+        // A theme the user made with the name of a new theme is not overwritten.
+        c.execute("UPDATE themes SET json='{}' WHERE name='Color Pop'", []).unwrap();
+        replace_starting_themes(&c).unwrap();
+        assert_eq!(json(&c, "Color Pop"), "{}");
         assert!(!names.contains(&"Stage display".to_string()), "a deleted old theme is not brought back");
     }
 

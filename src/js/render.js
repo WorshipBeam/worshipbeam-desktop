@@ -1170,9 +1170,13 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
   // Which version each lyrics layer shows: counted down the layers list.
   const versionOf = new Map();
   // The list shows the top-level layers last first, and the layers of a group in their own order.
+  // A hidden layer, or a layer in a hidden group, is not drawn and does not take a version.
   function numberLyrics(layers) {
-    for (const l of [...layers].reverse().flatMap((x) => [x, ...(x.children ?? [])])) {
-      if (l.kind === 'lyrics') versionOf.set(l.id, versionOf.size);
+    for (const x of [...layers].reverse()) {
+      if (!x.visible) continue;
+      for (const l of [x, ...(x.children ?? [])]) {
+        if (l.visible && l.kind === 'lyrics') versionOf.set(l.id, versionOf.size);
+      }
     }
   }
   let animated = [];

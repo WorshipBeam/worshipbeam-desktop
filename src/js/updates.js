@@ -120,9 +120,10 @@ export async function announceUpgrades(store) {
   const save = (list) => setPref('pendingUpgrades', JSON.stringify(list));
   if (!areas.length) { save([]); return; }
   if (store.get().outputOpen || document.querySelector('.modal-backdrop')) { save(areas); return; }
-  save([]);
+  save(areas); // forgotten only once the user has closed the message
   openModal({
     title: 'Updated',
+    onClose: () => save([]),
     build(body) { for (const a of areas) body.append(...UPGRADE_NOTES[a].map((t) => el('div', 'confirm-text', t))); },
     actions: [{ label: 'OK', primary: true, onClick: (close) => close() }],
   });
