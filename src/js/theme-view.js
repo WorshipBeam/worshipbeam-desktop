@@ -1084,6 +1084,15 @@ export function createThemeView({ store, mode = 'theme' }) {
   }
 
   // A bar behind each line of lyrics or transliteration. The other fields show once a bar color is chosen.
+  // The value a text layer follows when it sets none: its group's, else the theme's.
+  const followed = (L, key) => L()[key] ?? find(L().id)?.parent?.[key] ?? draft[key];
+
+  // Rebuild the panel and put keyboard focus back on the control that was used, so Tab carries on from there.
+  function rebuildKeepingFocus(fk) {
+    renderPanel();
+    for (const c of form.querySelectorAll('[data-fk]')) if (c.dataset.fk === fk) { c.focus(); break; }
+  }
+
   // What a layer in a group gets from the group when it sets nothing itself.
   function inheritedOf(L, key) {
     const f = find(L().id);
@@ -1103,12 +1112,14 @@ export function createThemeView({ store, mode = 'theme' }) {
       b.title = text;
       b.setAttribute('aria-label', text);
       b.setAttribute('aria-pressed', String(current === value));
+      b.dataset.fk = `${label}:${value}`;
       b.append(icon(name, 15));
       b.addEventListener('click', () => {
-        getObj()[key] = value;
-        for (const c of getObj().children ?? []) c[key] = null; // a choice made for a group applies to everything in it
+        const o = getObj();
+        if (o[key] !== value) for (const c of o.children ?? []) c[key] = null; // a new choice for a group applies to everything in it
+        o[key] = value;
         changed();
-        renderPanel();
+        rebuildKeepingFocus(b.dataset.fk);
       });
       seg.append(b);
     }
@@ -1120,7 +1131,9 @@ export function createThemeView({ store, mode = 'theme' }) {
   // `setOn(true)` gives it a starting value, `setOn(false)` switches it off. `help` is explained at the checkbox.
   function feature(label, isOn, setOn, rows, help = null) {
     const head = el('div', 'feature-head');
-    head.append(checkbox(label, isOn(), (v) => { setOn(v); changed(); renderPanel(); }));
+    const box = checkbox(label, isOn(), (v) => { setOn(v); changed(); rebuildKeepingFocus(`feature:${label}`); });
+    box.querySelector('input').dataset.fk = `feature:${label}`;
+    head.append(box);
     if (help) head.append(createHelp(help));
     return [head, ...(isOn() ? rows() : [])];
   }
@@ -1148,7 +1161,7 @@ export function createThemeView({ store, mode = 'theme' }) {
   // first, then its colors, then the direction. A gradient is not offered with line bars, which would cover it.
   function textColorRows(L) {
     const gradient = L().text_fill === 'gradient';
-    return [row(gradient ? 'Color 1' : 'Color', color('Text color', L, 'color', FG_PRESETS, null, { fallback: draft.color }))];
+    return [row(gradient ? 'Color 1' : 'Color', color('Text color', L, 'color', FG_PRESETS, null, { fallback: followed(L, 'color') }))];
   }
 
   // A gradient from the text color to a second one. Not offered with line bars, which would cover it.
@@ -1163,25 +1176,25 @@ export function createThemeView({ store, mode = 'theme' }) {
 
   // The style fields a layer can override (empty means "same as the theme").
   function styleRows(L) {
-    const shadowOn = () => (L().shadow ?? draft.shadow) !== 'none';
+    const shadowOn = () => followed(L, 'shadow') !== 'none';
     return [
-      row('Font', fontControl('Font', L, 'font', { fallback: draft.font }), 'Text in a language that has its own font under Settings → Fonts uses that font instead.'),
-      row('Weight', choice('Weight', L, 'weight', [[400, 'Regular'], [500, 'Medium'], [700, 'Bold']], { numeric: true, fallback: draft.weight })),
+      row('Font', fontControl('Font', L, 'font', { fallback: followed(L, 'font') }), 'Text in a language that has its own font under Settings → Fonts uses that font instead.'),
+      row('Weight', choice('Weight', L, 'weight', [[400, 'Regular'], [500, 'Medium'], [700, 'Bold']], { numeric: true, fallback: followed(L, 'weight') })),
       ...textColorRows(L),
       row('Align', iconChoice('Alignment', L, 'align', [['left', 'align-left', 'Left'], ['center', 'align-center', 'Center'], ['right', 'align-right', 'Right'], ['justify', 'align-justify', 'Justify']], inheritedOf(L, 'align') ?? draft.align)),
-      row('Vertical', iconChoice('Vertical position', L, 'valign', [['top', 'align-vertical-start', 'Top'], ['middle', 'align-vertical-center', 'Middle'], ['bottom', 'align-vertical-end', 'Bottom']], inheritedOf(L, 'valign') ?? draft.valign ?? 'middle')),
+      row('Vertical', iconChoice('Vertical position', L, 'valign', [['top', 'align-vertical-start', 'Top'], ['middle', 'align-vertical-center', 'Middle'], ['bottom', 'align-vertical-end', 'Bottom']], 'middle')), // a layer with no value is drawn in the middle; a group's value places the group's own content
       ...(['clock', 'timer'].includes(L().kind) ? [] : [row('Letter case', choice('Letter case', L, 'text_case', [['none', 'As written'], ['upper', 'UPPERCASE'], ['lower', 'lowercase']]))]), // a clock or timer redraws its own text
-      row('Line spacing', num(L, 'line_height', { min: 0.5, max: 4, step: 0.05, unit: '× size', fallback: () => draft.line_height }).el),
+      row('Line spacing', num(L, 'line_height', { min: 0.5, max: 4, step: 0.05, unit: '× size', fallback: () => followed(L, 'line_height') }).el),
       ...gradientTextRows(L),
       ...feature('Shadow', shadowOn, (on) => { L().shadow = on ? 'soft' : 'none'; }, () => [
-        row('Strength', choice('Text shadow', L, 'shadow', [['soft', 'Soft'], ['strong', 'Strong']], { fallback: draft.shadow })),
+        row('Strength', choice('Text shadow', L, 'shadow', [['soft', 'Soft'], ['strong', 'Strong']], { fallback: followed(L, 'shadow') })),
       ]),
       ...feature('Outline', () => !!L().outline_color, (on) => { L().outline_color = on ? '#000000' : null; }, () => [
         row('Color', color('Text outline color', L, 'outline_color', FG_PRESETS, null)),
         row('Size', num(L, 'outline_width', { min: 0.5, max: 20, step: 0.5, unit: 'px' }).el),
       ]),
       ...feature('Letter spacing', () => !!L().letter_spacing, (on) => { L().letter_spacing = on ? 0.05 : 0; if (!on) L().space_all_scripts = false; }, () => [
-        row('Amount', num(L, 'letter_spacing', { min: -0.5, max: 2, step: 0.05, unit: 'em', rebuild: true }).el),
+        row('Amount', num(L, 'letter_spacing', { min: -0.5, max: 2, step: 0.05, unit: 'em' }).el),
         row('Other scripts', choice('Space out every script', L, 'space_all_scripts', [[false, 'Not spaced'], [true, 'Spaced too']]), 'Letter spacing applies to scripts written as separate letters, such as Latin, Cyrillic and Greek. Spacing scripts whose letters join (Malayalam, Tamil, Hindi, Arabic, Thai and others) can pull words apart, so they are left alone unless you choose Spaced too.'),
       ]),
       ...(['lyrics', 'translit'].includes(L().kind) ? lineBarRows(L) : []),
@@ -1387,7 +1400,7 @@ export function createThemeView({ store, mode = 'theme' }) {
       }
       rows.push(
         row('Direction', choice('Scroll direction', L, 'marquee_dir', [['left', 'Right to left'], ['right', 'Left to right'], ['up', 'Bottom to top'], ['down', 'Top to bottom']])),
-        row('Speed', num(L, 'marquee_speed', { min: 1, max: 60, step: 1, unit: '% of width per second' }).el),
+        row('Speed', num(L, 'marquee_speed', { min: 1, max: 60, step: 1, unit: '% of the screen per second' }).el),
       );
     } else if (kind === 'text') {
       const box = textarea('item-text', L().text);

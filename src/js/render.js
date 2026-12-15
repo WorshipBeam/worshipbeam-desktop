@@ -1264,7 +1264,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       const copies = Math.max(1, Math.ceil((vertical ? node.clientHeight : node.clientWidth) / one));
       for (let i = 1; i < copies * 2; i++) track.append(unit.cloneNode(true));
       const period = one * copies;
-      const ms = (period / ((W * l.marquee_speed) / 100)) * 1000;
+      const ms = (period / (((vertical ? stage.offsetHeight : W) * l.marquee_speed) / 100)) * 1000; // the speed is a share of the screen's width, or of its height when scrolling up or down
       const forward = l.marquee_dir === 'left' || l.marquee_dir === 'up'; // toward the start of the track
       const at = (n) => `translate${axis}(${n}px)`;
       const anim = track.animate([{ transform: forward ? at(0) : at(-period) }, { transform: forward ? at(-period) : at(0) }], { duration: ms, iterations: Infinity, easing: 'linear' });
