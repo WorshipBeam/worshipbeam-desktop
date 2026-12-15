@@ -917,7 +917,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     }
     node.style.opacity = String(l.opacity / 100);
     textStyle(node, l);
-    boxStyle(node, { ...l, pad: 0 }, k, H); // an optional background, corners and border behind the text
+    boxStyle(node, l, k, H); // an optional background, corners, border and padding behind the text
     if (l.text_fill === 'gradient' && !barred) gradientText(node, text, l); // a bar would cover the gradient
     text.style.margin = VALIGN[l.valign ?? 'middle'];
     node.append(text);

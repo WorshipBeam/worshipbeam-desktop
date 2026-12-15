@@ -1278,10 +1278,13 @@ export function createThemeView({ store, mode = 'theme' }) {
   }
 
   // The look of a box or shape: a fill, corners, a border and a shadow, each switched on when it is wanted.
-  function boxRows(L, { shape = false, shadow = true } = {}) {
+  function boxRows(L, { shape = false, shadow = true, padding = false } = {}) {
     const gradient = L().fill_mode === 'gradient';
-    // Rounded corners show with the Fill, or with the Border when there is only a border.
-    const corners = () => (!shape || L().shape === 'rectangle' ? [row('Corner radius', num(L, 'radius', { min: 0, max: 200, step: 2, unit: 'px' }).el)] : []);
+    // Rounded corners (and the space around text) show with the Fill, or with the Border when there is only a border.
+    const corners = () => [
+      ...(!shape || L().shape === 'rectangle' ? [row('Corner radius', num(L, 'radius', { min: 0, max: 200, step: 2, unit: 'px' }).el)] : []),
+      ...(padding ? [row('Padding', num(L, 'pad', { min: 0, max: 20, step: 0.5, unit: '% of height' }).el)] : []),
+    ];
     return [
       ...feature('Fill', () => L().fill_mode !== 'none', (on) => { L().fill_mode = on ? 'solid' : 'none'; }, () => [
         row('Type', choice('Fill type', L, 'fill_mode', [['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true })),
@@ -1424,7 +1427,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     if (tab === 'position') return positionRows(L, !f.parent); // a layer inside a group is placed by the group
     if (isText) {
       if (tab === 'content') return contentRows(id);
-      return [...sizeRows(L, f.parent), row('Opacity', num(L, 'opacity', { min: 0, max: 100, step: 5, unit: '%' }).el), ...(kind === 'group' ? [] : boxRows(L, { shadow: false })), section('Text style'), ...styleRows(L), ...animationRows(L)];
+      return [...sizeRows(L, f.parent), row('Opacity', num(L, 'opacity', { min: 0, max: 100, step: 5, unit: '%' }).el), ...(kind === 'group' ? [] : boxRows(L, { shadow: false, padding: true })), section('Text style'), ...styleRows(L), ...animationRows(L)];
     }
     const opacity = row('Opacity', num(L, 'opacity', { min: 0, max: 100, step: 5, unit: '%' }).el);
     if (kind === 'image') {
