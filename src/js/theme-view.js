@@ -1427,7 +1427,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     if (tab === 'position') return positionRows(L, !f.parent); // a layer inside a group is placed by the group
     if (isText) {
       if (tab === 'content') return contentRows(id);
-      return [...sizeRows(L, f.parent), row('Opacity', num(L, 'opacity', { min: 0, max: 100, step: 5, unit: '%' }).el), ...(kind === 'group' ? [] : boxRows(L, { shadow: false, padding: true })), section('Text style'), ...styleRows(L), ...animationRows(L)];
+      return [...sizeRows(L, f.parent), row('Opacity', num(L, 'opacity', { min: 0, max: 100, step: 5, unit: '%' }).el), ...styleRows(L), ...animationRows(L), ...(kind === 'group' ? [] : boxRows(L, { shadow: false, padding: true }))];
     }
     const opacity = row('Opacity', num(L, 'opacity', { min: 0, max: 100, step: 5, unit: '%' }).el);
     if (kind === 'image') {
