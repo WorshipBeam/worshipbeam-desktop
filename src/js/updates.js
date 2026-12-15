@@ -104,19 +104,26 @@ export function announceUpdates(store) {
   store.subscribe((_, changed) => { if (changed.includes('update')) maybe(); });
 }
 
-// Built-in themes the app changed (or could not change, because the user had edited them). Told once, never while
-// presenting or over another dialog; the note stays for the next start when it could not be shown.
-export async function announceThemeChanges(store) {
-  if (store.get().outputOpen || document.querySelector('.modal-backdrop')) return;
-  let notes = [];
-  try { notes = await api.takeThemeNotes(); } catch { return; }
-  if (!notes.length) return;
+// Built-in content the app brought up to date when it started (the app names the area, such as "themes"). The user is
+// told once for each: never while presenting or over another dialog, and then the message waits for the next start.
+const UPGRADE_NOTES = {
+  themes: [
+    'The built-in themes have a new design, and there are new themes to choose from. Changes you made to the built-in themes are gone. Themes you made yourself are untouched.',
+    'Each lyrics layer in a theme shows one Bible version: the first layer in the list the first version, the next layer the second. To show more versions, add more lyrics layers.',
+  ],
+};
+
+export async function announceUpgrades(store) {
+  const pending = new Set(JSON.parse(getPref('pendingUpgrades', '[]')));
+  try { for (const area of await api.takeUpgrades()) pending.add(area); } catch { /* nothing to tell */ }
+  const areas = [...pending].filter((a) => UPGRADE_NOTES[a]);
+  const save = (list) => setPref('pendingUpgrades', JSON.stringify(list));
+  if (!areas.length) { save([]); return; }
+  if (store.get().outputOpen || document.querySelector('.modal-backdrop')) { save(areas); return; }
+  save([]);
   openModal({
-    title: 'Themes updated',
-    build(body) {
-      body.append(el('div', 'confirm-text', 'Each text layer for lyrics or verses in a theme now shows one Bible version: the first layer in the list the first version, the next layer the second. To show two versions, a theme needs two of these layers.'));
-      for (const n of notes) body.append(el('div', 'confirm-text', `"${n.name}" was replaced with the new version: it now has two version layers side by side. Changes you made to it are gone.`));
-    },
+    title: 'Updated',
+    build(body) { for (const a of areas) body.append(...UPGRADE_NOTES[a].map((t) => el('div', 'confirm-text', t))); },
     actions: [{ label: 'OK', primary: true, onClick: (close) => close() }],
   });
 }

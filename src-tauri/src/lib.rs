@@ -655,11 +655,10 @@ async fn list_themes(s: State<'_, Dbs>) -> Result<Vec<themes::ThemeRow>, String>
     themes::list(&c).map_err(err)
 }
 
-/// Changes made to the built-in themes that the user has not been told about yet (each is returned once).
+/// The areas of built-in content (such as "themes") that were upgraded when the app started, so the user can be told. Returned once.
 #[tauri::command]
-async fn take_theme_notes(s: State<'_, Dbs>) -> Result<Vec<themes::Note>, String> {
-    let c = s.events.lock().map_err(err)?;
-    themes::take_notes(&c).map_err(err)
+async fn take_upgrades() -> Vec<String> {
+    events::take_upgraded()
 }
 
 #[tauri::command]
@@ -1178,7 +1177,7 @@ pub fn run() {
             set_item_background,
             set_item_transition,
             list_themes,
-            take_theme_notes,
+            take_upgrades,
             get_app_version,
             get_app_build,
             take_opened_files,
