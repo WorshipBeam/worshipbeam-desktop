@@ -1083,8 +1083,9 @@ export function createThemeView({ store, mode = 'theme' }) {
     return fs.el;
   }
 
-  // A bar behind each line of lyrics or transliteration. The other fields show once a bar color is chosen.
-  // The value a text layer follows when it sets none: its group's, else the theme's.
+  const spacingOpen = new Set(); // layers whose Letter spacing section is open, even at an amount of 0
+
+  // The value a text layer follows when it sets none: its group's, else the theme's (groups do not nest, so one level).
   const followed = (L, key) => L()[key] ?? find(L().id)?.parent?.[key] ?? draft[key];
 
   // Rebuild the panel and put keyboard focus back on the control that was used, so Tab carries on from there.
@@ -1138,6 +1139,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     return [head, ...(isOn() ? rows() : [])];
   }
 
+  // A bar behind each line of lyrics or transliteration. The other fields show once the checkbox is on.
   function lineBarRows(L) {
     const gradient = L().line_fill === 'gradient';
     return feature('Line bars', () => !!L().line_bg, (on) => { L().line_bg = on ? '#000000b3' : null; }, () => [
@@ -1193,7 +1195,7 @@ export function createThemeView({ store, mode = 'theme' }) {
         row('Color', color('Text outline color', L, 'outline_color', FG_PRESETS, null)),
         row('Size', num(L, 'outline_width', { min: 0.5, max: 20, step: 0.5, unit: 'px' }).el),
       ]),
-      ...feature('Letter spacing', () => !!L().letter_spacing, (on) => { L().letter_spacing = on ? 0.05 : 0; if (!on) L().space_all_scripts = false; }, () => [
+      ...feature('Letter spacing', () => !!L().letter_spacing || spacingOpen.has(L().id), (on) => { spacingOpen[on ? 'add' : 'delete'](L().id); L().letter_spacing = on ? 0.05 : 0; if (!on) L().space_all_scripts = false; }, () => [ // stays open while the amount is typed as 0
         row('Amount', num(L, 'letter_spacing', { min: -0.5, max: 2, step: 0.05, unit: 'em' }).el),
         row('Other scripts', choice('Space out every script', L, 'space_all_scripts', [[false, 'Not spaced'], [true, 'Spaced too']]), 'Letter spacing applies to scripts written as separate letters, such as Latin, Cyrillic and Greek. Spacing scripts whose letters join (Malayalam, Tamil, Hindi, Arabic, Thai and others) can pull words apart, so they are left alone unless you choose Spaced too.'),
       ]),

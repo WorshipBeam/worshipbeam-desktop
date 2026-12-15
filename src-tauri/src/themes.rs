@@ -227,7 +227,7 @@ impl Default for Layer {
             size: 6.0,
             shrink: true,
             scale: 100,
-            fill_mode: "solid".into(),
+            fill_mode: "none".into(), // a layer has no background unless it asks for one; boxes and shapes say "solid" themselves
             fill: "#1c6dd0".into(),
             fill2: "#0b1d3a".into(),
             angle: 180,
@@ -651,7 +651,7 @@ fn card(fill: &str, fill2: Option<&str>, opacity: i64, radius: i64) -> Layer {
 
 /// A flat rectangle of one color.
 fn block(id: &str, name: &str, a: Area, fill: &str) -> Layer {
-    Layer { id: id.into(), name: name.into(), kind: "shape".into(), x: a.x, y: a.y, w: a.w, h: a.h, fill: fill.into(), ..Layer::default() }
+    Layer { id: id.into(), name: name.into(), kind: "shape".into(), x: a.x, y: a.y, w: a.w, h: a.h, fill: fill.into(), fill_mode: "solid".into(), ..Layer::default() }
 }
 
 /// A rectangle with a gradient, on the screen (not inside a group).
@@ -991,7 +991,7 @@ mod tests {
         assert_eq!(t.layers, Theme::default().layers);
         assert!(t.validate().is_ok());
         let l: Layer = serde_json::from_str(r##"{"id":"a","kind":"text","text":"Hi"}"##).unwrap();
-        assert_eq!((l.visible, l.size_mode.as_str(), l.fill_mode.as_str()), (true, "fixed", "solid"));
+        assert_eq!((l.visible, l.size_mode.as_str(), l.fill_mode.as_str()), (true, "fixed", "none"));
     }
 
     #[test]
