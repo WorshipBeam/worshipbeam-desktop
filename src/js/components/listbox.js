@@ -16,6 +16,7 @@ export function createListbox({
   pageKeys = true,    // false lets PageUp/PageDown bubble to the global shortcut registry
   isHidden = null,    // (item, index) => boolean; a hidden row is not drawn and the keys step over it (a collapsed group)
   onReorder = null,   // (from, to) => void; rows can be dragged to a new place (plain lists only). `to` is the index the item ends up at
+  multi = false,      // Shift and Ctrl/Cmd+click, Shift+arrows and Ctrl/Cmd+A pick several rows; picked() lists them
 }) {
   const id = `lb${uid++}`;
   const el = document.createElement('div');
@@ -23,12 +24,18 @@ export function createListbox({
   el.setAttribute('role', 'listbox');
   el.setAttribute('aria-label', label);
   el.tabIndex = 0;
+  if (multi) el.setAttribute('aria-multiselectable', 'true');
   const inner = document.createElement('div');
   inner.className = 'listbox-inner';
   el.append(inner);
 
   let items = [];
   let selected = -1;
+  // Several rows: the picked indexes (empty means just the selected one) and the end that Shift+arrows move. The
+  // selected row does not change while picking, so what it opened stays open.
+  const picks = new Set();
+  let lead = -1;
+  const isOn = (i) => (picks.size ? picks.has(i) : i === selected);
   const rows = new Map(); // index -> row element
   const typeAhead = createTypeAhead(getLabel);
   let gridOn = false; // rows are laid out as cards in columns (see setGrid)
@@ -39,7 +46,7 @@ export function createListbox({
     row.id = `${id}-${i}`;
     row.dataset.index = String(i);
     row.setAttribute('role', 'option');
-    row.setAttribute('aria-selected', String(i === selected));
+    row.setAttribute('aria-selected', String(isOn(i)));
     renderRow(row, items[i], i);
     row.hidden = !!isHidden?.(items[i], i);
     if (rowHeight) row.style.transform = `translateY(${i * rowHeight}px)`;
@@ -66,6 +73,7 @@ export function createListbox({
   function setItems(next, { keepSelection = false } = {}) {
     items = next;
     rows.clear();
+    picks.clear();
     inner.replaceChildren();
     if (!keepSelection) selected = -1;
     selected = Math.min(selected, items.length - 1);
@@ -97,8 +105,46 @@ export function createListbox({
     }
   }
 
+  function markSelected() {
+    for (const [i, row] of rows) row.setAttribute('aria-selected', String(isOn(i)));
+  }
+
+  function clearPicks() {
+    if (!picks.size) return;
+    picks.clear();
+    markSelected();
+    if (selected >= 0) el.setAttribute('aria-activedescendant', `${id}-${selected}`);
+  }
+
+  // Picks everything from the selected row to `to` (hidden rows are left out).
+  function extendTo(to) {
+    if (!items.length) return;
+    to = Math.max(0, Math.min(items.length - 1, to));
+    const from = selected < 0 ? to : selected;
+    picks.clear();
+    for (let i = Math.min(from, to); i <= Math.max(from, to); i++) if (!isHidden?.(items[i], i)) picks.add(i);
+    lead = to;
+    markSelected();
+    ensureVisible(to);
+    el.setAttribute('aria-activedescendant', `${id}-${to}`);
+  }
+
+  function toggle(i) {
+    if (!picks.size && selected >= 0) picks.add(selected);
+    if (picks.has(i)) picks.delete(i);
+    else picks.add(i);
+    lead = i;
+    markSelected();
+  }
+
+  function selectAll() {
+    items.forEach((item, i) => { if (!isHidden?.(item, i)) picks.add(i); });
+    lead = selected < 0 ? 0 : selected;
+    markSelected();
+  }
+
   function syncSelection(notify) {
-    for (const [i, row] of rows) row.setAttribute('aria-selected', String(i === selected));
+    markSelected();
     if (selected >= 0) {
       ensureVisible(selected);
       el.setAttribute('aria-activedescendant', `${id}-${selected}`);
@@ -109,6 +155,7 @@ export function createListbox({
   function select(i, { notify = true } = {}) {
     if (!items.length) return;
     i = Math.max(0, Math.min(items.length - 1, i));
+    clearPicks();
     if (i === selected && notify) return;
     selected = i;
     syncSelection(notify);
@@ -158,30 +205,51 @@ export function createListbox({
   }
 
   el.addEventListener('keydown', (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target !== el && e.target.closest('button, input, select, textarea')) return; // a control inside a row keeps its own keys
+    // The physical key is read too, so Select all works with an Indic keyboard layout, where the key is not an "a".
+    if (multi && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (e.code === 'KeyA' || e.key.toLowerCase() === 'a')) {
+      e.preventDefault();
+      selectAll();
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const at = picks.size ? lead : selected; // where the arrows move from
+    if (multi && e.key === 'Escape' && picks.size) {
+      e.preventDefault();
+      e.stopPropagation(); // only drops the picks, not also the search text
+      clearPicks();
+      return;
+    }
+    if (multi && e.shiftKey) {
+      const to = {
+        ArrowDown: () => stepOver(at, 1), ArrowUp: () => stepOver(at, -1),
+        Home: () => nearestShown(0), End: () => nearestShown(items.length - 1, -1),
+        PageDown: () => nearestShown(at + pageSize()), PageUp: () => nearestShown(at - pageSize(), -1),
+      }[e.key];
+      if (to) { e.preventDefault(); extendTo(to()); return; }
+    }
     let handled = true;
     switch (e.key) {
       case 'ArrowDown': {
         const n = columns();
-        if (n === 1) pick(stepOver(selected, 1));
-        else if (selected + n < items.length) pick(selected + n);
-        else if (Math.floor(selected / n) < Math.floor((items.length - 1) / n)) pick(items.length - 1); // a short last line
+        if (n === 1) pick(stepOver(at, 1));
+        else if (at + n < items.length) pick(at + n);
+        else if (Math.floor(at / n) < Math.floor((items.length - 1) / n)) pick(items.length - 1); // a short last line
         break;
       }
       case 'ArrowUp': {
         const n = columns();
-        if (selected < 0) pick(0);
-        else if (n === 1) pick(stepOver(selected, -1));
-        else if (selected - n >= 0) pick(selected - n);
+        if (at < 0) pick(0);
+        else if (n === 1) pick(stepOver(at, -1));
+        else if (at - n >= 0) pick(at - n);
         break;
       }
-      case 'ArrowRight': if (gridOn) pick(selected + 1); else handled = false; break;
-      case 'ArrowLeft': if (gridOn) pick(selected < 0 ? 0 : selected - 1); else handled = false; break;
+      case 'ArrowRight': if (gridOn) pick(at + 1); else handled = false; break;
+      case 'ArrowLeft': if (gridOn) pick(at < 0 ? 0 : at - 1); else handled = false; break;
       case 'Home': pick(nearestShown(0)); break;
       case 'End': pick(nearestShown(items.length - 1, -1)); break;
-      case 'PageDown': if (pageKeys) pick(nearestShown(selected + pageSize())); else handled = false; break;
-      case 'PageUp': if (pageKeys) pick(nearestShown(selected - pageSize(), -1)); else handled = false; break;
+      case 'PageDown': if (pageKeys) pick(nearestShown(at + pageSize())); else handled = false; break;
+      case 'PageUp': if (pageKeys) pick(nearestShown(at - pageSize(), -1)); else handled = false; break;
       case 'Enter': if (selected >= 0) onActivate(items[selected], selected); break;
       case ' ':
         if (typeAhead.active) type(' '); // part of what is being typed
@@ -204,6 +272,8 @@ export function createListbox({
     if (!row) return;
     el.focus();
     const i = Number(row.dataset.index);
+    if (multi && e.shiftKey) return extendTo(i);
+    if (multi && (e.metaKey || e.ctrlKey)) return toggle(i);
     pick(i, true);
     onToggle?.(items[i], i);
   });
@@ -281,6 +351,7 @@ export function createListbox({
     el,
     setItems,
     select,
+    picked: () => (picks.size ? [...picks].sort((a, b) => a - b).map((i) => items[i]) : selected >= 0 ? [items[selected]] : []),
     focus: () => el.focus(),
     get selectedIndex() { return selected; },
     get selectedItem() { return items[selected]; },

@@ -315,6 +315,12 @@ async fn delete_song(s: State<'_, Dbs>, id: i64) -> Result<(), String> {
     songs::delete(&c, id).map_err(err)
 }
 
+#[tauri::command]
+async fn delete_songs(s: State<'_, Dbs>, ids: Vec<i64>) -> Result<(), String> {
+    let c = s.songs.lock().map_err(err)?;
+    songs::delete_many(&c, &ids).map_err(err)
+}
+
 /// Parses lyrics text the way the app will show it (used by the editor for transliteration).
 #[tauri::command]
 async fn preview_slides(body: String) -> Vec<lyrics::Slide> {
@@ -1226,6 +1232,7 @@ pub fn run() {
             create_song,
             update_song,
             delete_song,
+            delete_songs,
             library_update_available,
             apply_library_update,
             bible_versions,

@@ -56,6 +56,7 @@
     "allow-move-media",
     "allow-theme-assets-folder",
     "allow-delete-song",
+    "allow-delete-songs",
     "allow-library-update-available",
     "allow-apply-library-update",
     "allow-delete-theme",

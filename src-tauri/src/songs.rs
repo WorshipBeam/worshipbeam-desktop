@@ -407,6 +407,15 @@ pub fn delete(conn: &Connection, id: i64) -> rusqlite::Result<()> {
     conn.execute("DELETE FROM songs WHERE id=?", [id]).map(|_| ())
 }
 
+/// Deletes several songs at once: all of them, or none if one fails.
+pub fn delete_many(conn: &Connection, ids: &[i64]) -> rusqlite::Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    for &id in ids {
+        delete(&tx, id)?;
+    }
+    tx.commit()
+}
+
 /// Builds an FTS5 query: every whitespace-separated term is quoted (so user input
 /// can't inject FTS syntax) and the last one is a prefix match, for search-as-you-type.
 pub fn build_fts_query(input: &str) -> Option<String> {
@@ -497,6 +506,14 @@ pub fn get(conn: &Connection, id: i64) -> rusqlite::Result<Song> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn delete_many_removes_only_the_given_songs() {
+        let c = fixture();
+        delete_many(&c, &[1, 3]).unwrap();
+        let left: i64 = c.query_row("SELECT group_concat(id, '') FROM (SELECT id FROM songs ORDER BY id)", [], |r| r.get::<_, String>(0)).unwrap().parse().unwrap();
+        assert_eq!(left, 24);
+    }
 
     fn fixture() -> Connection {
         let c = Connection::open_in_memory().unwrap();

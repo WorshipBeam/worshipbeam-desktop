@@ -93,17 +93,30 @@ const songs = createListbox({
   },
   onSelect: (s) => loadSong(s.id),
   onActivate: () => focusSlides(),
+  multi: true,
 });
 $('songs-body').append(songs.el);
 // Right-click (or the Menu key) on a song. The actions work on the song that was clicked; the song that is open stays open.
 attachContextMenu(songs, {
   select: false,
-  build: (s) => [
-    { label: 'Edit…', onClick: () => editSongById(s.id, () => {}) },
-    { label: 'Add to event…', onClick: () => addSongToEvent(s) },
-    'separator',
-    { label: 'Delete…', onClick: () => confirmDeleteSong(s) },
-  ],
+  build: (s) => {
+    const picked = songs.picked();
+    if (picked.length > 1 && picked.includes(s)) return [{ label: `Delete ${picked.length} songs…`, onClick: () => confirmDeleteSongs(picked) }];
+    return [
+      { label: 'Edit…', onClick: () => editSongById(s.id, () => {}) },
+      { label: 'Add to event…', onClick: () => addSongToEvent(s) },
+      'separator',
+      { label: 'Delete…', onClick: () => confirmDeleteSong(s) },
+    ];
+  },
+});
+on('item.delete', () => {
+  if (store.get().tab !== 'songs' || document.activeElement !== songs.el) return false;
+  const picked = songs.picked();
+  if (!picked.length) return false;
+  if (picked.length > 1) confirmDeleteSongs(picked);
+  else confirmDeleteSong(picked[0]);
+  return true;
 });
 
 // ---------- Slides ----------
@@ -580,10 +593,10 @@ function newSong() {
   openSongEditor({ defaultLang: store.get().lang, onSaved: revealSong });
 }
 
-function removeDeleted(id) {
+function removeDeleted(...ids) {
   const { live, song } = store.get();
-  if (live?.kind === 'song' && live.key === id) store.set({ live: null });
-  if (song?.id === id) {
+  if (live?.kind === 'song' && ids.includes(live.key)) store.set({ live: null });
+  if (ids.includes(song?.id)) {
     store.set({ song: null });
     $('slides-title').textContent = 'Slides';
     $('slides-title').lang = '';
@@ -613,6 +626,40 @@ async function editSongById(id, onChanged) {
       onChanged();
     },
     onDelete: (s, closeEditor) => confirmDeleteSong(s, () => { closeEditor(); onChanged(); }),
+  });
+}
+
+function confirmDeleteSongs(targets) {
+  openModal({
+    title: 'Delete songs',
+    build(body) {
+      const p = document.createElement('div');
+      p.className = 'confirm-text';
+      p.append('Delete ');
+      const count = document.createElement('strong');
+      count.textContent = `${targets.length} songs`;
+      p.append(count, '? This cannot be undone.');
+      body.append(p);
+    },
+    actions: [
+      { label: 'Cancel', onClick: (close) => close() },
+      {
+        label: 'Delete',
+        danger: true,
+        async onClick(close) {
+          const ids = targets.map((s) => s.id);
+          try {
+            await api.deleteSongs(ids);
+          } catch (e) {
+            showError(e);
+            return;
+          }
+          close();
+          removeDeleted(...ids);
+          songs.focus();
+        },
+      },
+    ],
   });
 }
 

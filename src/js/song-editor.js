@@ -160,7 +160,7 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
 
   // ----- cards -----
   const labelOf = (c) => KINDS.find(([k]) => k === c.kind)?.[2] ?? (c.kind === 'custom' ? c.custom.value.trim() || null : null);
-  const stanzas = () => cards.map((c) => ({ label: labelOf(c), key: c.hotkey.value.trim() || null, lyrics: c.lyrics.value, translit: c.tlText.value || null }));
+  const stanzas = () => cards.map((c) => ({ label: labelOf(c), key: c.hotkey.value.trim() || null, lyrics: c.lyrics.value, translit: ownTl(c) || null }));
 
   function renumber() {
     let verse = 0;
@@ -189,21 +189,33 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
     return slides.flatMap((s) => s.text.split('\n')).filter(Boolean).map((l) => autoTransliterate(l, lang)).join('\n');
   }
 
+  // A slide's transliteration box holds the automatic spelling until it is typed in. Only what was typed is saved
+  // with the song (as `~` lines), so an untouched box keeps following the lyrics.
+  const ownTl = (c) => (c.manual ? c.tlText.value : '');
+
+  function showTlState(c) {
+    c.tlText.classList.toggle('auto', !c.manual);
+    c.tlHint.textContent = c.manual ? 'Your own version. Clear the box to go back to automatic.'
+      : canTransliterate(lang) ? 'Automatic. Type in the box to correct it.'
+        : "Automatic transliteration isn't available for this language. Type the Latin spelling.";
+  }
+
   async function refreshAuto(c) {
-    if (!canTransliterate(lang)) {
-      c.tlAuto.textContent = "Automatic transliteration isn't available for this language. Type the Latin spelling below.";
-      c.tlCopy.disabled = true;
-      return;
+    showTlState(c);
+    if (c.manual) return;
+    const run = ++c.tlRun;
+    let latin = '';
+    if (canTransliterate(lang)) {
+      const slides = await api.previewSlides(c.lyrics.value.replace(/\n[ \t]*\n/g, '\n'));
+      latin = slides.map((s) => s.text).join('\n').split('\n').filter(Boolean).map((l) => autoTransliterate(l, lang)).join('\n');
     }
-    const slides = await api.previewSlides(c.lyrics.value.replace(/\n[ \t]*\n/g, '\n'));
-    const latin = slides.map((s) => s.text).join('\n').split('\n').filter(Boolean).map((l) => autoTransliterate(l, lang)).join('\n');
-    c.tlAuto.textContent = latin || 'Type the lyrics above to see the automatic transliteration.';
-    c.tlCopy.disabled = !latin;
-    c.autoText = latin;
+    if (run !== c.tlRun || c.manual) return; // typed in, or asked again, while waiting
+    c.tlText.value = latin;
+    fitRows(c.tlText);
   }
 
   function makeCard(init = {}) {
-    const c = { kind: init.kind ?? 'verse', tlOpen: !!init.translit, autoText: '' };
+    const c = { kind: init.kind ?? 'verse', tlOpen: !!init.translit, manual: !!init.translit, tlRun: 0 };
     c.el = el('div', 'card');
 
     const kindSel = createSelect({ label: 'Slide type', onChange: (v) => { c.kind = v; markDirty(); renumber(); if (v === 'custom') c.custom.focus(); } });
@@ -242,27 +254,24 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
     foot.append(chordBtn, c.tlToggle);
 
     c.tl = el('div', 'card-tl');
-    c.tlAuto = el('div', 'tl-auto');
-    c.tlCopy = button('Edit this', 'btn small', () => {
-      c.tlText.value = c.autoText;
-      fitRows(c.tlText);
-      markDirty();
-      c.tlText.focus();
-    }, 'Copy the automatic transliteration into the box so you can correct it');
     c.tlText = textarea('card-translit', init.translit);
     c.tlText.lang = 'en';
-    c.tlText.setAttribute('aria-label', 'Your transliteration of this slide');
-    c.tlText.placeholder = 'Leave empty to use the automatic transliteration, or type your own.';
-    const tlHead = el('div', 'tl-head');
-    tlHead.append(el('span', 'hint', 'Automatic (used when the box below is empty)'), c.tlCopy);
-    c.tl.append(tlHead, c.tlAuto, c.tlText);
+    c.tlText.setAttribute('aria-label', 'Transliteration of this slide');
+    c.tlText.placeholder = 'Latin spelling of this slide';
+    c.tlHint = el('span', 'hint');
+    c.tl.append(c.tlText, c.tlHint);
     c.tl.hidden = true;
 
     c.el.append(head, c.lyrics, foot, c.tl);
 
     for (const t of [c.lyrics, c.tlText, c.custom, c.hotkey]) t.addEventListener('input', markDirty);
     c.lyrics.addEventListener('input', () => fitRows(c.lyrics));
-    c.tlText.addEventListener('input', () => fitRows(c.tlText));
+    c.tlText.addEventListener('input', () => {
+      c.manual = !!c.tlText.value.trim();
+      showTlState(c);
+      fitRows(c.tlText);
+    });
+    c.tlText.addEventListener('change', () => { if (!c.manual) refreshAuto(c); }); // cleared: automatic again
     c.lyrics.addEventListener('change', () => { if (c.tlOpen) refreshAuto(c); }); // fires when leaving the box
     // A blank line (Enter on an empty line) ends the slide: what follows goes into a new slide of the same type, as in the Text tab.
     c.lyrics.addEventListener('input', (e) => {
@@ -275,12 +284,13 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
       const blankAbove = /\n[ \t]*\n$/.test(head);
       const blankHere = head.endsWith('\n') && ta.value[at] === '\n';
       if (!blankAbove && !blankHere) return;
-      if (c.tlText.value.trim()) return; // its transliteration covers the whole slide and cannot be divided here
+      if (c.manual) return; // its transliteration covers the whole slide and cannot be divided here
       const before = head.replace(/\s+$/, '');
       if (!before) { ta.value = ta.value.slice(at); ta.setSelectionRange(0, 0); fitRows(ta); return; }
       const rest = ta.value.slice(at).replace(/^\s+/, '');
       ta.value = before;
       fitRows(ta);
+      if (c.tlOpen) refreshAuto(c);
       const next = addCard({ kind: c.kind, custom: c.custom.value, key: '', lyrics: rest }, c);
       next.lyrics.focus();
       next.lyrics.setSelectionRange(0, 0);
@@ -292,7 +302,7 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
       if (e.key !== 'Backspace' || e.isComposing || ta.selectionStart !== 0 || ta.selectionEnd !== 0) return;
       const i = cards.indexOf(c);
       const prev = cards[i - 1];
-      if (i < 1 || c.hotkey.value.trim() || c.tlText.value.trim()) return;
+      if (i < 1 || c.hotkey.value.trim() || c.manual) return;
       if (c.kind !== prev.kind || (c.kind === 'custom' && c.custom.value.trim() !== prev.custom.value.trim())) return; // a different type would be lost
       e.preventDefault();
       const end = prev.lyrics.value.replace(/\s+$/, '').length;
@@ -304,6 +314,7 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
       const join = end ? end + 1 : 0;
       prev.lyrics.setSelectionRange(join, join);
       fitRows(prev.lyrics);
+      if (prev.tlOpen) refreshAuto(prev);
     });
     c.lyrics.addEventListener('paste', (e) => {
       const text = e.clipboardData?.getData('text') ?? '';
@@ -349,7 +360,7 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
     c.lyrics.focus();
   }
   function duplicate(c) {
-    const copy = addCard({ kind: c.kind, custom: c.custom.value, key: '', lyrics: c.lyrics.value, translit: c.tlText.value }, c);
+    const copy = addCard({ kind: c.kind, custom: c.custom.value, key: '', lyrics: c.lyrics.value, translit: ownTl(c) }, c);
     copy.lyrics.focus();
   }
   function remove(c) {
@@ -416,7 +427,8 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
         c.lyrics.value = init.lyrics;
         fitRows(c.lyrics);
         c.tlText.value = init.translit;
-        if (init.translit) openTl(c);
+        c.manual = !!init.translit;
+        if (c.manual || c.tlOpen) openTl(c);
       } else {
         after = addCard(init, after);
       }

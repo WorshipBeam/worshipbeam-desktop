@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Select several songs and delete them together: Shift or Ctrl/Cmd+click, Shift+arrow keys, or Ctrl/Cmd+A for all songs in the list, then the Delete key or the right-click menu.
 - Bible book names: the book list, history and search results show English names, and Settings can switch them to the Bible's language. A new display setting shows the book on the screen in English or in English with the Bible's own name, such as John (യോഹന്നാൻ) 3:16.
 - A warning on themes and designs made with a newer version of WorshipBeam. They are shown as well as possible and cannot be changed until the app is updated. Theme and design files that use new features are refused by 1.0.1 instead of showing wrongly.
 - A lyrics layer in a theme can show all the Bible versions in its box, as before, or one version per box, so each version can be placed and styled on its own.
@@ -19,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- In the song editor, a slide's automatic transliteration is now in the transliteration box, ready to correct. Only what you type is saved; clearing the box goes back to automatic.
 - Song import has tabs for all, new, repeated and rejected songs. Songs repeated within the chosen files are now told apart from songs already in the library, the preview names the copy that is kept, and a copy with transliteration is preferred.
 - The video and audio players in the grid view of an event have the Repeat button again.
 - The background picker chooses the kind of background (color, picture or video, live video) from a dropdown, and its rows line up.
