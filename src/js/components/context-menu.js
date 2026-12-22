@@ -66,7 +66,7 @@ export function attachContextMenu(list, { build, keep = () => false, select = tr
   // The Menu key and Shift+F10 open it for the selected row, so it is not mouse-only.
   list.el.addEventListener('keydown', (e) => {
     if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
-    const index = list.selectedIndex;
+    const index = list.menuIndex ?? list.selectedIndex;
     if (index < 0) return;
     e.preventDefault();
     const rect = (list.rowEl?.(index) ?? list.el).getBoundingClientRect();

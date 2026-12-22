@@ -1,4 +1,5 @@
 import { createTypeAhead } from './type-ahead.js';
+import { isMac } from '../platform.js';
 
 // Single-focus-stop listbox. Fixed `rowHeight` => windowed rendering (only visible rows exist in the DOM);
 // `rowHeight: null` => plain flow layout, for short lists with variable-height rows.
@@ -31,11 +32,13 @@ export function createListbox({
 
   let items = [];
   let selected = -1;
-  // Several rows: the picked indexes (empty means just the selected one) and the end that Shift+arrows move. The
-  // selected row does not change while picking, so what it opened stays open.
+  // Several rows. While `picking`, `picks` is what is highlighted (it can be nothing); otherwise the selected row is.
+  // A range runs from `anchor` to `lead`. The selected row does not change while picking, so what it opened stays open.
   const picks = new Set();
+  let picking = false;
+  let anchor = -1;
   let lead = -1;
-  const isOn = (i) => (picks.size ? picks.has(i) : i === selected);
+  const isOn = (i) => (picking ? picks.has(i) : i === selected);
   const rows = new Map(); // index -> row element
   const typeAhead = createTypeAhead(getLabel);
   let gridOn = false; // rows are laid out as cards in columns (see setGrid)
@@ -74,6 +77,8 @@ export function createListbox({
     items = next;
     rows.clear();
     picks.clear();
+    picking = false;
+    anchor = -1;
     inner.replaceChildren();
     if (!keepSelection) selected = -1;
     selected = Math.min(selected, items.length - 1);
@@ -110,7 +115,9 @@ export function createListbox({
   }
 
   function clearPicks() {
-    if (!picks.size) return;
+    anchor = -1;
+    if (!picking) return;
+    picking = false;
     picks.clear();
     markSelected();
     if (selected >= 0) el.setAttribute('aria-activedescendant', `${id}-${selected}`);
@@ -120,7 +127,9 @@ export function createListbox({
   function extendTo(to) {
     if (!items.length) return;
     to = Math.max(0, Math.min(items.length - 1, to));
-    const from = selected < 0 ? to : selected;
+    if (anchor < 0) anchor = selected < 0 ? to : selected;
+    const from = anchor;
+    picking = true;
     picks.clear();
     for (let i = Math.min(from, to); i <= Math.max(from, to); i++) if (!isHidden?.(items[i], i)) picks.add(i);
     lead = to;
@@ -130,14 +139,16 @@ export function createListbox({
   }
 
   function toggle(i) {
-    if (!picks.size && selected >= 0) picks.add(selected);
+    if (!picking && selected >= 0) picks.add(selected);
+    picking = true;
     if (picks.has(i)) picks.delete(i);
     else picks.add(i);
-    lead = i;
+    anchor = lead = i;
     markSelected();
   }
 
   function selectAll() {
+    picking = true;
     items.forEach((item, i) => { if (!isHidden?.(item, i)) picks.add(i); });
     lead = selected < 0 ? 0 : selected;
     markSelected();
@@ -155,8 +166,12 @@ export function createListbox({
   function select(i, { notify = true } = {}) {
     if (!items.length) return;
     i = Math.max(0, Math.min(items.length - 1, i));
+    const wasPicking = picking;
     clearPicks();
-    if (i === selected && notify) return;
+    if (i === selected && notify) {
+      if (wasPicking) ensureVisible(i); // the range may have scrolled away from it
+      return;
+    }
     selected = i;
     syncSelection(notify);
   }
@@ -207,14 +222,17 @@ export function createListbox({
   el.addEventListener('keydown', (e) => {
     if (e.target !== el && e.target.closest('button, input, select, textarea')) return; // a control inside a row keeps its own keys
     // The physical key is read too, so Select all works with an Indic keyboard layout, where the key is not an "a".
-    if (multi && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (e.code === 'KeyA' || e.key.toLowerCase() === 'a')) {
+    // Only when it types no Latin letter: on a French keyboard that physical key is Q.
+    const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    const isA = e.key.toLowerCase() === 'a' || (e.code === 'KeyA' && !/^[a-z]$/i.test(e.key));
+    if (multi && mod && isA && !e.shiftKey && !e.altKey) {
       e.preventDefault();
       selectAll();
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    const at = picks.size ? lead : selected; // where the arrows move from
-    if (multi && e.key === 'Escape' && picks.size) {
+    const at = picking ? lead : selected; // where the arrows move from
+    if (multi && e.key === 'Escape' && picking) {
       e.preventDefault();
       e.stopPropagation(); // only drops the picks, not also the search text
       clearPicks();
@@ -351,7 +369,12 @@ export function createListbox({
     el,
     setItems,
     select,
-    picked: () => (picks.size ? [...picks].sort((a, b) => a - b).map((i) => items[i]) : selected >= 0 ? [items[selected]] : []),
+    picked: () => (picking ? [...picks].sort((a, b) => a - b).map((i) => items[i]) : selected >= 0 ? [items[selected]] : []),
+    // The row the Menu key acts on: a highlighted one (-1 when there is none).
+    get menuIndex() {
+      if (!picking || picks.has(selected)) return selected;
+      return picks.has(lead) ? lead : [...picks][0] ?? -1;
+    },
     focus: () => el.focus(),
     get selectedIndex() { return selected; },
     get selectedItem() { return items[selected]; },

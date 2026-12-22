@@ -210,8 +210,13 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
       latin = slides.map((s) => s.text).join('\n').split('\n').filter(Boolean).map((l) => autoTransliterate(l, lang)).join('\n');
     }
     if (run !== c.tlRun || c.manual) return; // typed in, or asked again, while waiting
-    c.tlText.value = latin;
-    fitRows(c.tlText);
+    const box = c.tlText;
+    if (box.value === latin) return;
+    const { selectionStart, selectionEnd } = box;
+    box.value = latin;
+    // Clicked into while this was being made: the cursor stays where it was put.
+    if (document.activeElement === box) box.setSelectionRange(selectionStart, selectionEnd);
+    fitRows(box);
   }
 
   function makeCard(init = {}) {
