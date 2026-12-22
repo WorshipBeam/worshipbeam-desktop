@@ -108,7 +108,7 @@ export function announceUpdates(store) {
 // told once for each: never while presenting or over another dialog, and then the message waits for the next start.
 const UPGRADE_NOTES = {
   themes: [
-    'The built-in themes have a new design, and there are new themes to choose from. Changes you made to the built-in themes are gone. Themes you made yourself are untouched.',
+    'The built-in themes have a new design, and there are new themes to choose from. A built-in theme you had changed is kept as a copy named “(before update)”. Your other themes are untouched.',
     'Each lyrics layer in a theme shows one Bible version: the first layer in the list the first version, the next layer the second. To show more versions, add more lyrics layers.',
   ],
 };

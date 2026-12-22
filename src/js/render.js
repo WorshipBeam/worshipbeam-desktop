@@ -284,6 +284,7 @@ function playStaggered(el, name, ms, delay = 0) {
 function playTransition(el, name, ms = 250, delay = 0) {
   if (STAGGER[name]) { playStaggered(el, name, ms, delay); return; }
   if (el.dataset.barsApart === '1') { el.querySelectorAll('.bar-text').forEach((t) => playTransition(t, name, ms, delay)); return; } // the bars have their own animation
+  if (el.dataset.boxed === '1') el = el.firstElementChild; // the box behind the words stays put
   const wait = delay;
   const frames = name === 'blur' ? FRAMES.fade : FRAMES[name];
   if (!frames) {
@@ -652,7 +653,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     if (shadow && shadow !== 'none') {
       // "x y blur color" for each comma-separated shadow (commas inside rgba() do not count)
       const parts = shadow.split(/,(?![^(]*\))/).map((p) => p.trim()).filter(Boolean);
-      node.style.filter = parts.map((p) => `drop-shadow(${p})`).join(' ');
+      text.style.filter = parts.map((p) => `drop-shadow(${p})`).join(' ');
     }
   }
 
@@ -804,10 +805,13 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     const label = current?.labels?.[l.id];
     if (label !== undefined && LABELLED.includes(l.kind)) {
       const line = document.createElement('div');
+      line.className = 'line'; // so a line-by-line animation has a line to bring in
       line.textContent = label;
       text.append(line);
       return true;
     }
+    // The versions on screen: one for each lyrics layer. A theme with no lyrics layer can still name them.
+    const onScreen = cols.slice(0, versionOf.size || 3);
     if (l.kind === 'lyrics') {
       // One version for each lyrics layer: the first layer in the list shows the first version, the next layer the
       // next one, and so on. A song has one version, so the other lyrics layers stay empty.
@@ -821,16 +825,15 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       return true;
     }
     if (l.kind === 'translit') {
-      for (const c of cols.slice(0, 3)) renderLines(text, c.lines.filter((x) => x.tl && x.text !== '').map((x) => ({ text: x.text, lang: x.lang })));
+      for (const c of onScreen) renderLines(text, c.lines.filter((x) => x.tl && x.text !== '').map((x) => ({ text: x.text, lang: x.lang })));
       return text.childElementCount > 0;
     }
     if (l.kind === 'reference') {
       // One reference, from the first version, with every version shown named after it: John 3:16 (KJV, ASV).
       // The Bible version setting in the right pane turns the names off.
-      const shown = cols.slice(0, 3);
-      const ref = shown.find((c) => c.ref)?.ref;
+      const ref = onScreen.find((c) => c.ref)?.ref;
       if (ref) {
-        const names = current?.display?.showVersion === 'hide' ? [] : [...new Set(shown.map((c) => c.version).filter(Boolean))];
+        const names = current?.display?.showVersion === 'hide' ? [] : [...new Set(onScreen.map((c) => c.version).filter(Boolean))];
         const line = document.createElement('div');
         line.textContent = names.length ? `${ref} (${names.join(', ')})` : ref;
         text.append(line);
@@ -843,9 +846,11 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     }
     if (l.kind === 'marquee') {
       const upDown = l.marquee_dir === 'up' || l.marquee_dir === 'down';
-      const words = l.marquee_from === 'lyrics'
-        ? cols.slice(0, 3).flatMap((c) => c.lines.filter((x) => !x.tl).map((x) => x.text)).join(upDown ? '\n' : '   •   ')
+      let words = l.marquee_from === 'lyrics'
+        ? onScreen.flatMap((c) => c.lines.filter((x) => !x.tl).map((x) => x.text)).join(upDown ? '\n' : '   •   ')
         : fillPlaceholders(l.text);
+      // The theme editor has no sample lyrics, so scrolling lyrics show the layer's name there.
+      if (l.marquee_from === 'lyrics' && !words.trim()) words = current?.labels?.[l.id] ?? '';
       if (!words) return false;
       // One copy of the words; drawLayers repeats it to fill the layer once the size is known.
       const track = document.createElement('div');
@@ -918,6 +923,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     node.style.opacity = String(l.opacity / 100);
     textStyle(node, l);
     boxStyle(node, l, k, H); // an optional background, corners, border and padding behind the text
+    if (l.fill_mode !== 'none' || (l.border_color && l.border_width)) node.dataset.boxed = '1'; // see playTransition
     if (l.text_fill === 'gradient' && !barred) gradientText(node, text, l); // a bar would cover the gradient
     text.style.margin = VALIGN[l.valign ?? 'middle'];
     node.append(text);

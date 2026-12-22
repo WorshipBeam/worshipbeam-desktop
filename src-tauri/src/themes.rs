@@ -794,13 +794,30 @@ pub const VERSION: i64 = 1;
 /// The themes that were already there before the redesign: one the user deleted is not brought back.
 const OLD_NAMES: [&str; 8] = ["Default", "Boxed", "Lower third", "Lower third on green screen", "Side panel", BIBLE_TWO, "Songs with transliteration", "Stage display"];
 
+/// The built-in themes as they were before the redesign, to tell a changed theme from an untouched one.
+const BEFORE_REDESIGN: &str = include_str!("themes_before_redesign.json");
+
+/// Saves a copy of every theme of this name that is not the old built-in one: the user changed it, or made their own.
+fn keep_changed(conn: &Connection, name: &str, old: &[(String, Theme)]) -> rusqlite::Result<()> {
+    let rows: Vec<String> = conn.prepare("SELECT json FROM themes WHERE name=?1")?.query_map([name], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    let builtin = old.iter().find(|(n, _)| n == name).map(|(_, theme)| theme);
+    for json in rows {
+        if serde_json::from_str::<Theme>(&json).ok().as_ref() != builtin {
+            conn.execute("INSERT INTO themes (name, json) VALUES (?1, ?2)", params![format!("{name} (before update)"), json])?;
+        }
+    }
+    Ok(())
+}
+
 /// The starting themes were redesigned. A computer that has the old ones gets the new ones once (the `upgrades` table
-/// says it was done, see `events::upgrade_content`), even when the user had changed the old ones. Themes the user made are not
-/// touched, and the new themes are added. A new computer already has the new themes and is not asked to replace them.
+/// says it was done, see `events::upgrade_content`), even when the user had changed the old ones, but a copy of a changed one is kept.
+/// Other themes the user made are not touched, and the new themes are added. A new computer already has the new themes and is not asked to replace them.
 pub fn replace_starting_themes(conn: &Connection) -> rusqlite::Result<()> {
+    let old: Vec<(String, Theme)> = serde_json::from_str(BEFORE_REDESIGN).expect("the old themes are valid");
     for (name, theme) in presets() {
         let json = serde_json::to_string(&theme).expect("themes serialize");
         if OLD_NAMES.contains(&name) {
+            keep_changed(conn, name, &old)?;
             conn.execute("UPDATE themes SET json=?1 WHERE name=?2", params![json, name])?;
         } else {
             // A new theme is only added: one the user made with the same name is left as it is.
@@ -1176,6 +1193,20 @@ mod tests {
         assert_eq!(counts, (1, 2));
         reset(&c).unwrap(); // doing it again is harmless
         assert_eq!(list(&c).unwrap().len(), NAMES.len());
+    }
+
+    #[test]
+    fn the_upgrade_keeps_a_copy_of_a_changed_theme_only() {
+        let c = db();
+        c.execute("DELETE FROM themes", []).unwrap();
+        let old: Vec<(String, Theme)> = serde_json::from_str(BEFORE_REDESIGN).unwrap();
+        create(&c, "Default", old[0].1.clone()).unwrap();
+        let mine = Theme { weight: 700, ..Theme::default() };
+        create(&c, "Boxed", mine.clone()).unwrap();
+        replace_starting_themes(&c).unwrap();
+        let rows = list(&c).unwrap();
+        assert!(!rows.iter().any(|t| t.name == "Default (before update)"));
+        assert_eq!(rows.iter().find(|t| t.name == "Boxed (before update)").unwrap().theme, mine);
     }
 
     #[test]

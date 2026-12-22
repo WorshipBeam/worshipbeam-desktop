@@ -1163,12 +1163,13 @@ export function createThemeView({ store, mode = 'theme' }) {
   // from one color to a second. A gradient is not offered with line bars, which would cover it.
   function textColorRows(L) {
     const bars = L().line_bg && ['lyrics', 'translit'].includes(L().kind);
-    const gradient = !bars && L().text_fill === 'gradient';
-    return feature('Text color', () => L().color != null || (!bars && L().text_fill === 'gradient'), (on) => {
+    const solidOnly = bars || L().kind === 'group'; // a group's layers do not take a gradient from it
+    const gradient = !solidOnly && L().text_fill === 'gradient';
+    return feature('Text color', () => L().color != null || gradient, (on) => {
       L().color = on ? followed(L, 'color') : null;
       if (!on) L().text_fill = 'solid';
     }, () => [
-      ...(bars ? [] : [row('Type', choice('Text fill', L, 'text_fill', [['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true }))]),
+      ...(solidOnly ? [] : [row('Type', choice('Text fill', L, 'text_fill', [['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true }))]),
       row(gradient ? 'Color 1' : 'Color', color('Text color', L, 'color', FG_PRESETS, null, { fallback: followed(L, 'color') })),
       ...(gradient
         ? [
@@ -1267,8 +1268,12 @@ export function createThemeView({ store, mode = 'theme' }) {
     return rows;
   }
 
-  function borderRows(L, extra = null) {
-    return feature('Border', () => L().border_width > 0, (on) => { L().border_width = on ? 2 : 0; }, () => [
+  function borderRows(L, extra = null, after = () => {}) {
+    return feature('Border', () => L().border_width > 0, (on) => {
+      L().border_width = on ? 2 : 0;
+      if (on) L().border_color ??= '#ffffff';
+      else after();
+    }, () => [
       row('Width', num(L, 'border_width', { min: 1, max: 20, unit: 'px', rebuild: true }).el),
       row('Color', color('Border color', L, 'border_color', FG_PRESETS, 'None')),
       row('Style', choice('Border style', L, 'border_style', [['solid', 'Solid'], ['dashed', 'Dashed']])),
@@ -1290,8 +1295,10 @@ export function createThemeView({ store, mode = 'theme' }) {
       ...(!shape || L().shape === 'rectangle' ? [row('Corner radius', num(L, 'radius', { min: 0, max: 200, step: 2, unit: 'px' }).el)] : []),
       ...(padding ? [row('Padding', num(L, 'pad', { min: 0, max: 20, step: 0.5, unit: '% of height' }).el)] : []),
     ];
+    // Without a box there is no Padding field, so none is left behind.
+    const dropPadding = () => { if (padding && L().fill_mode === 'none' && !L().border_width) L().pad = 0; };
     return [
-      ...feature('Fill', () => L().fill_mode !== 'none', (on) => { L().fill_mode = on ? 'solid' : 'none'; }, () => [
+      ...feature('Fill', () => L().fill_mode !== 'none', (on) => { L().fill_mode = on ? 'solid' : 'none'; dropPadding(); }, () => [
         row('Type', choice('Fill type', L, 'fill_mode', [['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true })),
         row(gradient ? 'Color 1' : 'Color', color('Fill color', L, 'fill', BG_PRESETS, null, { alpha: true })),
         ...(gradient
@@ -1304,7 +1311,7 @@ export function createThemeView({ store, mode = 'theme' }) {
         row('Opacity', num(L, 'fill_opacity', { min: 0, max: 100, step: 5, unit: '%' }).el),
         ...corners(),
       ]),
-      ...borderRows(L, L().fill_mode === 'none' ? corners : null),
+      ...borderRows(L, L().fill_mode === 'none' ? corners : null, dropPadding),
       ...(shadow ? boxShadowRows(L) : []),
     ];
   }
