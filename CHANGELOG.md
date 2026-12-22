@@ -33,6 +33,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - In the theme editor's Style tab, optional features have a checkbox, and their settings show only while it is on: Shadow, Outline, Letter spacing, Text color (solid or gradient), Line bars and Animation for text, and Fill, Border and Shadow for boxes, shapes and pictures.
 - The theme editor's preview shows each text layer's name instead of sample text, with no preview content dropdown, and sits on a checkerboard instead of the background chosen in Songs or Settings.
 
+### Fixed
+
+- Editing a live song, or changing lines per slide, no longer changes what is on the screen. A banner asks you to select a slide when the one on screen has changed.
+
 ## [1.0.1] - 2026-12-09
 
 ### Added

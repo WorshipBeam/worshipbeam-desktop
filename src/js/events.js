@@ -21,6 +21,7 @@ import { resolveTheme, designRef } from './theme.js';
 import { openDesignPicker } from './design-picker.js';
 import { remoteDisplay, remoteText, remoteChords, clip } from './columns.js';
 import { fromSongSlide, renderSlideRow, slidesHaveChords, stanzaMarks } from './slide-view.js';
+import { followLive, createChangedBanner } from './live-slide.js';
 import { renderSlideCard, cardable, slidesAsGrid, onSlideView } from './slide-cards.js';
 import { renameInList } from './components/inline-rename.js';
 import { attachContextMenu } from './components/context-menu.js';
@@ -324,7 +325,8 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     if (i >= 0) {
       runList.select(i, { notify: false });
       await showItem(i);
-      if (slide > 0 && token === loadToken && slides[slide]) slidesList.select(slide, { notify: false });
+      const isLive = store.get().live?.key?.toString().startsWith(`${items[i].id}:`); // the live slide is already highlighted
+      if (slide > 0 && !isLive && token === loadToken && slides[slide]) slidesList.select(slide, { notify: false });
     } else {
       shown = -1;
       slides = [];
@@ -428,6 +430,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     slidesList.el.hidden = isSection;
     sectionPanel.el.hidden = !isSection;
     if (isSection) sectionPanel.show(items[i]);
+    followLiveSong();
     refreshMarks();
     syncButtons();
     syncTimerButtons();
@@ -532,12 +535,6 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   async function refreshSlides() {
     cache.clear();
     if (shown >= 0) await showItem(shown);
-    // A new key while this song is live: the band screen follows at once, with the same words.
-    const { live } = store.get();
-    const item = items[shown];
-    if (live?.kind === 'event' && item?.kind === 'song' && live.key.startsWith(`${item.id}:`) && slides[live.index]?.song) {
-      store.set({ live: { ...live, chords: slides[live.index].song.lines.map((l) => l.segments), songKey: songMeta.get(item.id)?.key ?? null } });
-    }
   }
 
   // ----- going live -----
@@ -561,9 +558,24 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     }
     if (slide.item?.kind === 'video') setPlaybackOrigin('video', { eventId: event.id, itemId: slide.item.id, mediaId: slide.media?.id ?? slide.item.media_id }); // the top bar leads back here
     if (slide.audio) { (auto?.driving ? startAudio : toggleAudio)(slide.audio, !!slide.item?.repeat, { eventId: event.id, itemId: slide.item.id }); return; } // audio plays here only, the output screens are not touched
+    setLive(slideLive(slideIndex));
+  }
+
+  // The shown song was loaded again: if it is live, the screen is left as it is.
+  function followLiveSong() {
+    const { live } = store.get();
+    const it = items[shown];
+    if (it?.kind !== 'song' || live?.kind !== 'event' || !live.key.startsWith(`${it.id}:`)) return;
+    const next = followLive(live, slides.length, slideLive);
+    if (JSON.stringify(next) !== JSON.stringify(live)) store.set({ live: next }); // not setLive: a blank stays
+    if (slides.length) slidesList.select(Math.min(next.index, slides.length - 1), { notify: false });
+  }
+
+  function slideLive(slideIndex) {
+    const slide = slides[slideIndex];
     const key = liveKey(shown, slideIndex);
     const upNext = nextAfter(slideIndex);
-    setLive({
+    return {
       kind: 'event',
       key,
       index: slideIndex,
@@ -580,7 +592,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       theme: themeOf(items[shown], slideIndex),
       songKey: items[shown].kind === 'song' ? songMeta.get(items[shown].id)?.key ?? null : null,
       ...(slide.item && (slide.item.kind === 'clock' || slide.item.kind === 'timer') ? { widget: widgetOf(slide.item) } : {}),
-    });
+    };
   }
 
   // ----- Bible versions for the shown item (Slides pane header, max 2) -----
@@ -670,13 +682,18 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
 
   // Next / previous slide; at the end of an item, carries on into the neighboring item.
   async function step(delta) {
-    const { live } = store.get();
+    let { live } = store.get();
     let itemIndex = shown;
     let slideIndex;
     const liveItem = live?.kind === 'event' ? items.findIndex((it) => live.key.startsWith(`${it.id}:`)) : -1;
     if (liveItem >= 0) {
+      if (items[liveItem].kind === 'song' && liveItem !== shown) {
+        await showItem(liveItem);
+        live = store.get().live;
+      }
       itemIndex = liveItem;
-      slideIndex = live.index + delta;
+      // After the song changed, the highlighted slide is sent.
+      slideIndex = live.changed ? Math.max(slidesList.selectedIndex, 0) : live.index + delta;
     } else {
       slideIndex = Math.max(slidesList.selectedIndex, 0); // nothing live yet: show the selected slide
     }
@@ -701,7 +718,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     const matches = slides.flatMap((s, i) => (s.key === key ? [i] : []));
     if (!matches.length) return false;
     const { live } = store.get();
-    const current = live?.kind === 'event' && shown >= 0 && live.key.startsWith(`${items[shown].id}:`) ? live.index : slidesList.selectedIndex;
+    const current = live?.kind === 'event' && !live.changed && shown >= 0 && live.key.startsWith(`${items[shown].id}:`) ? live.index : slidesList.selectedIndex;
     goLive(matches.find((i) => i > current) ?? matches[0]);
   }
 
@@ -712,12 +729,16 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   }
   onPlayback(refreshPlaying);
 
+  const changedBanner = createChangedBanner();
+  slidesList.el.parentElement.before(changedBanner);
+
   function refreshMarks() {
     refreshPlaying();
     const { live } = store.get();
     const isEvent = live?.kind === 'event';
     items.forEach((it, i) => runList.markRow(i, 'is-live', isEvent && live.key.startsWith(`${it.id}:`)));
-    slides.forEach((_, i) => slidesList.markRow(i, 'is-live', isEvent && shown >= 0 && live.key === liveKey(shown, i)));
+    slides.forEach((_, i) => slidesList.markRow(i, 'is-live', isEvent && !live.changed && shown >= 0 && live.key === liveKey(shown, i)));
+    changedBanner.hidden = !(isEvent && live.changed && shown >= 0 && live.key.startsWith(`${items[shown]?.id}:`));
   }
   let shownBg = store.get().display.bgMode;
   let shownBgColor = store.get().display.bg;
@@ -1136,14 +1157,10 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       await loadItems(stay, stay === it.id ? 0 : slidesList.selectedIndex);
     };
     if (it.kind === 'song') {
-      // Edit the lyrics themselves; keep what is on screen in step if this song is live.
-      const { live } = store.get();
-      const wasLive = live?.kind === 'event' && live.key.startsWith(`${it.id}:`);
-      const at = live?.index ?? 0;
+      // Edit the lyrics themselves. What is on screen stays until a slide is sent again.
       editSong(it.song_id, async () => {
         await loadEvents(event.id);
         await loadItems(stay);
-        if (wasLive && stay === it.id) (slides.length ? goLive(Math.min(at, slides.length - 1)) : setLive(null));
       });
     } else if (it.kind === 'bible') openBibleDialog({ versions, defaultTranslations, item: it, onSave: save });
     else if (it.kind === 'slide') openTextDialog({ item: it, onSave: save });
@@ -1409,7 +1426,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
           // The key of the song that is open, for the remote's chord bar.
           songInfo: meta ? { id: meta.id, keys: keyChoices(meta.original_key), shift: getTranspose(meta.id) } : null,
           liveItem,
-          liveSlide: liveItem >= 0 ? live.index : -1,
+          liveSlide: liveItem >= 0 && !live.changed ? live.index : -1,
         };
       },
       open: (i) => showItem(i),

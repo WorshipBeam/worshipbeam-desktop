@@ -45,7 +45,7 @@ export function initRemote({ store, eventsView, bible, bibleVersions, songs, tog
             lang: song.lang,
             slides: song.slides.map((s) => ({ ...remoteText({ text: s.text ?? '', lang: song.lang, translit: s.translit }, remoteDisplay(display), s), tag: s.label ?? '', kind: s.label ? tagKind(s.label) : '', cont: !!s.continued, chords: remoteChords(s.lines) })),
             info: { id: song.id, keys: keyChoices(song.original_key), shift: getTranspose(song.id) },
-            liveSlide: live?.kind === 'song' && live.key === song.id ? live.index : -1,
+            liveSlide: live?.kind === 'song' && live.key === song.id && !live.changed ? live.index : -1,
           }
         : null;
       const state = { ...remote.snapshot(), song: songState, bible: bible.remote.snapshot(), black: !!black, blank: !!blank, translit: { song: display.translit, bible: display.translitBible }, chordStyle: { size: display.chordSize, color: display.chordColor, weight: display.chordWeight } };
