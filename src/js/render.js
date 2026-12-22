@@ -36,7 +36,7 @@ export const languageStylesKey = () => JSON.stringify(languageStyles);
 
 // Used when no theme is given (matches the "Default" theme).
 // A complete layer with the same defaults as the backend's.
-export const blankLayer = (id, kind, extra = {}) => ({ id, name: '', kind, visible: true, locked: false, x: 10, y: 10, w: 20, h: 20, opacity: 100, rotation: 0, font: null, weight: null, color: null, align: null, valign: null, shadow: null, line_height: null, animation: null, animation_delay: 0, animation_ms: null, bar_animation: null, bar_animation_ms: null, bar_animation_delay: 0, text_case: 'none', letter_spacing: 0, space_all_scripts: false, outline_color: null, text_fill: 'solid', text_color2: '#ffe066', text_angle: 180, outline_width: 2, line_bg: null, line_pad: 1, line_gap: 0.8, line_radius: 0, line_fit: 'full', line_fill: 'solid', line_bg2: '#000000', line_angle: 90, size_mode: 'fixed', size: 6, shrink: true, scale: 100, fill_mode: 'solid', fill: '#1c6dd0', fill2: '#0b1d3a', angle: 180, fill_opacity: 100, radius: 0, border_color: null, border_width: 0, border_style: 'solid', box_shadow: 'none', pad: 0, text: '', layout: 'row', hide_when_empty: true, shape: 'rectangle', media_id: null, fit: 'contain', clock_format: '24h', show_seconds: false, source: 'item', next_lines: 'full', direction: 'column', gap: 1, grow: 1, marquee_dir: 'left', marquee_speed: 8, marquee_from: 'text', qr: '', children: [], ...extra });
+export const blankLayer = (id, kind, extra = {}) => ({ id, name: '', kind, visible: true, locked: false, x: 10, y: 10, w: 20, h: 20, opacity: 100, rotation: 0, font: null, weight: null, color: null, align: null, valign: null, shadow: null, line_height: null, animation: null, animation_delay: 0, animation_ms: null, bar_animation: null, bar_animation_ms: null, bar_animation_delay: 0, text_case: 'none', letter_spacing: 0, space_all_scripts: false, outline_color: null, text_fill: 'solid', text_color2: '#ffe066', text_angle: 180, outline_width: 2, line_bg: null, line_pad: 1, line_gap: 0.8, line_radius: 0, line_fit: 'full', line_fill: 'solid', line_bg2: '#000000', line_angle: 90, size_mode: 'fixed', size: 6, shrink: true, scale: 100, fill_mode: 'solid', fill: '#1c6dd0', fill2: '#0b1d3a', angle: 180, fill_opacity: 100, radius: 0, border_color: null, border_width: 0, border_style: 'solid', box_shadow: 'none', pad: 0, text: '', layout: 'row', hide_when_empty: true, shape: 'rectangle', media_id: null, fit: 'contain', clock_format: '24h', show_seconds: false, source: 'item', next_lines: 'full', direction: 'column', gap: 1, grow: 1, marquee_dir: 'left', marquee_speed: 8, marquee_from: 'text', versions: 'all', qr: '', children: [], ...extra });
 const plain = (id, kind, extra) => blankLayer(id, kind, { fill_mode: 'none', size_mode: 'auto', ...extra });
 export const FALLBACK_THEME = {
   font: 'sans', weight: 500, color: '#ffffff', align: 'center', shadow: 'soft', line_height: 1.5, max_lines: 0,
@@ -284,6 +284,7 @@ function playStaggered(el, name, ms, delay = 0) {
 function playTransition(el, name, ms = 250, delay = 0) {
   if (STAGGER[name]) { playStaggered(el, name, ms, delay); return; }
   if (el.dataset.barsApart === '1') { el.querySelectorAll('.bar-text').forEach((t) => playTransition(t, name, ms, delay)); return; } // the bars have their own animation
+  if (el.dataset.boxed === '1') el = el.firstElementChild; // the box behind the words stays put
   const wait = delay;
   const frames = name === 'blur' ? FRAMES.fade : FRAMES[name];
   if (!frames) {
@@ -652,7 +653,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     if (shadow && shadow !== 'none') {
       // "x y blur color" for each comma-separated shadow (commas inside rgba() do not count)
       const parts = shadow.split(/,(?![^(]*\))/).map((p) => p.trim()).filter(Boolean);
-      node.style.filter = parts.map((p) => `drop-shadow(${p})`).join(' ');
+      text.style.filter = parts.map((p) => `drop-shadow(${p})`).join(' ');
     }
   }
 
@@ -804,9 +805,28 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     const label = current?.labels?.[l.id];
     if (label !== undefined && LABELLED.includes(l.kind)) {
       const line = document.createElement('div');
+      line.className = 'line'; // so a line-by-line animation has a line to bring in
       line.textContent = label;
       text.append(line);
       return true;
+    }
+    // The versions on screen: up to three when a lyrics layer shows them all, else one for each lyrics layer. A theme
+    // with no lyrics layer can still name them.
+    const onScreen = cols.slice(0, Math.max(versionOf.size, allVersions ? 3 : 0) || 3);
+    if (l.kind === 'lyrics' && l.versions !== 'one') {
+      const row = l.layout === 'row';
+      text.style.display = 'flex';
+      text.style.flexDirection = row ? 'row' : 'column';
+      text.style.gap = row ? px(stage.offsetWidth * 0.04) : '0.4em';
+      for (const c of cols.slice(0, 3)) {
+        const lines = c.lines.filter((x) => !x.tl);
+        if (!lines.length) continue;
+        const col = document.createElement('div');
+        col.className = 'layer-col';
+        renderLines(col, lines.map((x) => ({ ...x, first: false })));
+        text.append(col);
+      }
+      return text.childElementCount > 0;
     }
     if (l.kind === 'lyrics') {
       // One version for each lyrics layer: the first layer in the list shows the first version, the next layer the
@@ -821,16 +841,15 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       return true;
     }
     if (l.kind === 'translit') {
-      for (const c of cols.slice(0, 3)) renderLines(text, c.lines.filter((x) => x.tl && x.text !== '').map((x) => ({ text: x.text, lang: x.lang })));
+      for (const c of onScreen) renderLines(text, c.lines.filter((x) => x.tl && x.text !== '').map((x) => ({ text: x.text, lang: x.lang })));
       return text.childElementCount > 0;
     }
     if (l.kind === 'reference') {
       // One reference, from the first version, with every version shown named after it: John 3:16 (KJV, ASV).
       // The Bible version setting in the right pane turns the names off.
-      const shown = cols.slice(0, 3);
-      const ref = shown.find((c) => c.ref)?.ref;
+      const ref = onScreen.find((c) => c.ref)?.ref;
       if (ref) {
-        const names = current?.display?.showVersion === 'hide' ? [] : [...new Set(shown.map((c) => c.version).filter(Boolean))];
+        const names = current?.display?.showVersion === 'hide' ? [] : [...new Set(onScreen.map((c) => c.version).filter(Boolean))];
         const line = document.createElement('div');
         line.textContent = names.length ? `${ref} (${names.join(', ')})` : ref;
         text.append(line);
@@ -843,9 +862,11 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     }
     if (l.kind === 'marquee') {
       const upDown = l.marquee_dir === 'up' || l.marquee_dir === 'down';
-      const words = l.marquee_from === 'lyrics'
-        ? cols.slice(0, 3).flatMap((c) => c.lines.filter((x) => !x.tl).map((x) => x.text)).join(upDown ? '\n' : '   •   ')
+      let words = l.marquee_from === 'lyrics'
+        ? onScreen.flatMap((c) => c.lines.filter((x) => !x.tl).map((x) => x.text)).join(upDown ? '\n' : '   •   ')
         : fillPlaceholders(l.text);
+      // The theme editor has no sample lyrics, so scrolling lyrics show the layer's name there.
+      if (l.marquee_from === 'lyrics' && !words.trim()) words = current?.labels?.[l.id] ?? '';
       if (!words) return false;
       // One copy of the words; drawLayers repeats it to fill the layer once the size is known.
       const track = document.createElement('div');
@@ -918,6 +939,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     node.style.opacity = String(l.opacity / 100);
     textStyle(node, l);
     boxStyle(node, l, k, H); // an optional background, corners, border and padding behind the text
+    if (l.fill_mode !== 'none' || (l.border_color && l.border_width)) node.dataset.boxed = '1'; // see playTransition
     if (l.text_fill === 'gradient' && !barred) gradientText(node, text, l); // a bar would cover the gradient
     text.style.margin = VALIGN[l.valign ?? 'middle'];
     node.append(text);
@@ -1148,6 +1170,8 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     outHost.append(...[...layerHost.children].map((n) => n.cloneNode(true)));
     const words = outHost.querySelectorAll('.layer-lyrics, .layer-translit, .layer-reference');
     if (!words.length) { outHost.replaceChildren(); return false; }
+    // A layer's own box is drawn at once by the new layers, so the old words fade over it, not hidden beneath it.
+    outHost.classList.toggle('over', [...words].some((w) => w.dataset.boxed === '1'));
     const was = new Map(animated.map(({ l }) => [l.id, l])); // the layers that were drawn, before they are drawn again
     const runs = [];
     for (const w of words) {
@@ -1170,15 +1194,19 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
   // Draws every layer of the theme for the current content. Pictures are reused, and so is a text layer or group that
   // is exactly as it was drawn last time (editing one layer in the theme designer leaves the others untouched: no
   // rebuild, no new fitting, no flicker). Anything that moves or ticks by itself is always drawn again.
-  // Which version each lyrics layer shows: counted down the layers list.
+  // Which version each one-version lyrics layer shows: counted down the layers list. `allVersions` is true when a
+  // lyrics layer shows every version in its own box.
   const versionOf = new Map();
+  let allVersions = false;
   // The list shows the top-level layers last first, and the layers of a group in their own order.
   // A hidden layer, or a layer in a hidden group, is not drawn and does not take a version.
   function numberLyrics(layers) {
     for (const x of [...layers].reverse()) {
       if (!x.visible) continue;
       for (const l of [x, ...(x.children ?? [])]) {
-        if (l.visible && l.kind === 'lyrics') versionOf.set(l.id, versionOf.size);
+        if (!l.visible || l.kind !== 'lyrics') continue;
+        if (l.versions === 'one') versionOf.set(l.id, versionOf.size);
+        else allVersions = true;
       }
     }
   }
@@ -1194,13 +1222,14 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     liveTicks = [];
     animated = [];
     versionOf.clear();
+    allVersions = false;
     numberLyrics(t.layers ?? []);
     const fits = [];
     const nodes = [];
     const seen = new Set();
     const kept = [];
     const nextCache = new Map();
-    const context = JSON.stringify([{ ...t, layers: 0, background: 0 }, cols, current?.labels ?? null, [...versionOf], info, languageStylesKey(), W, H]);
+    const context = JSON.stringify([{ ...t, layers: 0, background: 0 }, cols, current?.labels ?? null, [...versionOf], allVersions, info, languageStylesKey(), W, H]);
     for (const l of t.layers ?? []) {
       if (l.kind === 'image') seen.add(l.id);
       for (const c of l.children ?? []) if (c.kind === 'image') seen.add(c.id);

@@ -4,7 +4,7 @@
 
 use crate::bible_import::{attr, decode_entities, language_code};
 use crate::db::nfc;
-use crate::song_file::{self, FileSong, ImportResult};
+use crate::song_file::{self, FileSong, ImportResult, Verdict};
 use crate::{chord_sheet, err, lyrics, Dbs};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -34,8 +34,10 @@ pub struct PreviewSong {
     author: Option<String>,
     /// Lyrics without tags and chords, for the preview and the Latin spelling.
     text: String,
-    /// "new", "duplicate" or "invalid"
+    /// "new", "library" (already there), "repeated" (in these files) or "invalid"
     status: &'static str,
+    /// For a repeated song, the index of the copy that is kept.
+    repeat_of: Option<usize>,
     problem: Option<String>,
     /// The song brings its own transliteration, so no automatic one is needed for search.
     has_translit: bool,
@@ -976,28 +978,28 @@ pub async fn preview_song_import(app: tauri::AppHandle, source: Source, paths: V
         let total = found.len();
         let fingerprint = fingerprint(&found, &errors);
         report(&app, "checking", 0, total);
-        let mut seen = {
+        let checking = |done: usize| {
+            if done.is_multiple_of(REPORT_EVERY) {
+                report(&app, "checking", done, total);
+            }
+        };
+        let verdicts = {
             let s = app.state::<Dbs>();
             let c = s.songs.lock().map_err(err)?;
-            song_file::Seen::new(&c, &found)?
+            song_file::plan(&c, &found, &checking)?
         };
         let songs = found
             .into_iter()
-            .enumerate()
-            .map(|(i, s)| {
-                if i.is_multiple_of(REPORT_EVERY) {
-                    report(&app, "checking", i, total);
-                }
-                let problem = s.why_not();
-                let status = if problem.is_some() {
-                    "invalid"
-                } else if seen.insert(&s) {
-                    "new"
-                } else {
-                    "duplicate"
+            .zip(verdicts)
+            .map(|(s, verdict)| {
+                let has_translit = s.has_translit();
+                let (status, repeat_of, problem) = match verdict {
+                    Verdict::New => ("new", None, None),
+                    Verdict::InLibrary => ("library", None, None),
+                    Verdict::Repeated(i) => ("repeated", Some(i), None),
+                    Verdict::Invalid(why) => ("invalid", None, Some(why)),
                 };
-                let has_translit = s.body.lines().any(|l| l.starts_with('~'));
-                PreviewSong { text: lyrics::plain_text(&s.body), title: s.title, lang: s.lang, author: s.author, status, problem, has_translit }
+                PreviewSong { text: lyrics::plain_text(&s.body), title: s.title, lang: s.lang, author: s.author, status, repeat_of, problem, has_translit }
             })
             .collect();
         Ok(Preview { songs, errors, fingerprint })
@@ -1023,9 +1025,9 @@ pub async fn import_song_files(app: tauri::AppHandle, source: Source, paths: Vec
         let total = found.len();
         let s = app.state::<Dbs>();
         let c = s.songs.lock().map_err(err)?;
-        song_file::add(&c, found, &search_extra, duplicates, &|done| {
+        song_file::add(&c, found, &search_extra, duplicates, &|stage, done| {
             if done.is_multiple_of(REPORT_EVERY) {
-                report(&app, "adding", done, total);
+                report(&app, stage, done, total);
             }
         })
     })
@@ -1163,7 +1165,7 @@ More [x2]]]></verse></lyrics></song>"#;
         assert_eq!(found[0].body, "#Verse 1\nദൈവം\nസ്നേഹം.");
         let library = Connection::open_in_memory().unwrap();
         library.execute_batch("CREATE TABLE songs (title TEXT, lang TEXT, body TEXT); INSERT INTO songs VALUES ('Old title', 'ml', '1 ദൈവം  സ്നേഹം');").unwrap();
-        assert!(!song_file::Seen::new(&library, &found).unwrap().insert(&found[0]));
+        assert_eq!(song_file::plan(&library, &found, &|_| {}).unwrap()[0], Verdict::InLibrary);
     }
 
     #[test]
@@ -1241,13 +1243,12 @@ More [x2]]]></verse></lyrics></song>"#;
         let path = std::env::var("OLP_FILE").unwrap();
         let found = read_file(Source::OpenLp, Path::new(&path), None).unwrap();
         let library = Connection::open_with_flags(concat!(env!("CARGO_MANIFEST_DIR"), "/../data/songs.db"), OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-        let mut seen = song_file::Seen::new(&library, &found).unwrap();
+        let verdicts = song_file::plan(&library, &found, &|_| {}).unwrap();
         let mut counts = std::collections::BTreeMap::new();
-        for s in &found {
-            let status = match s.why_not() {
-                Some(why) => why,
-                None if seen.insert(s) => "new".into(),
-                None => "duplicate".into(),
+        for (s, verdict) in found.iter().zip(verdicts) {
+            let status = match verdict {
+                Verdict::Repeated(_) => "repeated".to_string(),
+                other => format!("{other:?}"),
             };
             *counts.entry((s.lang.clone(), status)).or_insert(0) += 1;
         }
@@ -1264,10 +1265,13 @@ More [x2]]]></verse></lyrics></song>"#;
         let path = std::env::var("VV_FILE").unwrap();
         let found = read_file(Source::VerseView, Path::new(&path), None).unwrap();
         let library = Connection::open_with_flags(concat!(env!("CARGO_MANIFEST_DIR"), "/../data/songs.db"), OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-        let mut seen = song_file::Seen::new(&library, &found).unwrap();
+        let verdicts = song_file::plan(&library, &found, &|_| {}).unwrap();
         let mut counts = std::collections::BTreeMap::new();
-        for s in &found {
-            let status = if s.why_not().is_some() { "invalid" } else if seen.insert(s) { "new" } else { "duplicate" };
+        for (s, verdict) in found.iter().zip(verdicts) {
+            let status = match verdict {
+                Verdict::Repeated(_) => "repeated".to_string(),
+                other => format!("{other:?}"),
+            };
             *counts.entry((s.lang.clone(), status)).or_insert(0) += 1;
         }
         println!("{} songs: {counts:?}", found.len());

@@ -12,8 +12,9 @@
 use crate::themes::Theme;
 use serde::{Deserialize, Serialize};
 
-/// The newest version this app reads. Version 2 is a design of several slides.
-const VERSION: u32 = 2;
+/// The newest version this app reads. Version 2 is a design of several slides. Version 3 uses something 1.0.1 cannot
+/// show (theme format 2 or later), so that it refuses the file instead of showing it wrongly.
+const VERSION: u32 = 3;
 
 /// Which of the two kinds of file.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -86,7 +87,7 @@ pub fn pack(kind: Kind, name: &str, slides: &[Theme], pictures: &[(String, Vec<u
     }
     let header = Header {
         format: kind.extension().into(),
-        version: if more.is_empty() { 1 } else { VERSION },
+        version: if slides.iter().any(|s| s.format > 1) { VERSION } else if more.is_empty() { 1 } else { 2 },
         name: name.into(),
         theme: first.clone(),
         more_slides: more.to_vec(),

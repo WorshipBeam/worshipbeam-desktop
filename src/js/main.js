@@ -36,10 +36,11 @@ import { createEventSettings } from './event-settings.js';
 import { loadMedia, refreshLinked, initFileDrop, pushDropHandler } from './media.js';
 import { resolveBackground } from './background.js';
 import { renderSlideRow, fromSongSlide, slidesHaveChords, stanzaMarks } from './slide-view.js';
+import { followLive, createChangedBanner } from './live-slide.js';
 import { renderSlideCard, cardable, slidesAsGrid, onSlideView, watchSlideView, redrawCards } from './slide-cards.js';
 import { setLanguageStyles } from './render.js';
 import { createHistoryPanel } from './bible-history.js';
-import { startUpdates, announceUpdates, announceLibraryUpdate, announceUpgrades } from './updates.js';
+import { startUpdates, announceUpdates, announceLibraryUpdate } from './updates.js';
 import { loadDisplay, createDisplayPanel, applyChordStyle, applyCardSize } from './display.js';
 import { getPref, setPref, getJson, setJson, livePreviewOn } from './prefs.js';
 import { attachContextMenu, openContextMenu } from './components/context-menu.js';
@@ -140,11 +141,7 @@ async function loadSong(id) {
   songKey.show(song, slidesHaveChords(song.slides));
   if (song.slides.length) slides.select(0, { notify: false });
   refreshLiveMarks();
-  // A new key while this song is live: the band screen follows at once, with the same words.
-  const { live } = store.get();
-  if (live?.kind === 'song' && live.key === id && song.slides[live.index]) {
-    store.set({ live: { ...live, chords: song.slides[live.index].lines.map((l) => l.segments), songKey: song.key ?? null } });
-  }
+  followLiveSong(song);
 }
 
 function focusSlides() {
@@ -349,8 +346,21 @@ function goLive(index) {
   const song = store.get().song;
   if (!song || index < 0 || index >= song.slides.length) return;
   slides.select(index, { notify: false });
+  setLive(songLive(song, index));
+}
+
+// The song was loaded again (edited, another key, another lines-per-slide limit): the screen is left as it is.
+function followLiveSong(song) {
+  const { live } = store.get();
+  if (live?.kind !== 'song' || live.key !== song.id) return;
+  const next = followLive(live, song.slides.length, (i) => songLive(song, i));
+  if (JSON.stringify(next) !== JSON.stringify(live)) store.set({ live: next }); // not setLive: a blank stays
+  if (song.slides.length) slides.select(Math.min(next.index, song.slides.length - 1), { notify: false });
+}
+
+function songLive(song, index) {
   const following = song.slides[index + 1];
-  setLive({
+  return {
     kind: 'song',
     key: song.id,
     index,
@@ -360,7 +370,7 @@ function goLive(index) {
     eventName: '',
     songKey: song.key ?? null,
     next: following ? { lines: following.text.split('\n').map((text) => ({ text, lang: song.lang })) } : null,
-  });
+  };
 }
 
 function setLive(live) {
@@ -370,15 +380,19 @@ function setLive(live) {
 function step(delta) {
   const { song, live } = store.get();
   if (!song) return false;
-  const base = live?.kind === 'song' && live.key === song.id ? live.index + delta : Math.max(slides.selectedIndex, 0);
+  const base = live?.kind === 'song' && live.key === song.id && !live.changed ? live.index + delta : Math.max(slides.selectedIndex, 0);
   goLive(Math.max(0, Math.min(song.slides.length - 1, base)));
 }
+
+const changedBanner = createChangedBanner();
+slides.el.parentElement.before(changedBanner);
 
 function refreshLiveMarks() {
   const { song, live } = store.get();
   for (let i = 0; i < slides.length; i++) {
-    slides.markRow(i, 'is-live', live?.kind === 'song' && live.key === song?.id && live.index === i);
+    slides.markRow(i, 'is-live', live?.kind === 'song' && live.key === song?.id && !live.changed && live.index === i);
   }
+  changedBanner.hidden = !(live?.kind === 'song' && live.key === song?.id && live.changed);
 }
 
 // What decides how songs are split into slides: the setting, and each theme's own lines per slide.
@@ -495,7 +509,7 @@ function renderLiveMonitor(s) {
   for (const st of document.querySelectorAll('.live-status')) {
     st.replaceChildren();
     const ref = s.live?.columns[0]?.ref;
-    const text = s.black ? 'Black screen' : s.blank && s.live ? 'Blank (background only)' : s.live ? `Live · ${ref || `slide ${s.live.index + 1}`}` : '';
+    const text = s.black ? 'Black screen' : s.blank && s.live ? 'Blank (background only)' : s.live ? `Live · ${s.live.changed ? 'earlier version' : ref || `slide ${s.live.index + 1}`}` : '';
     st.hidden = !text;
     if (!text) continue;
     const dot = document.createElement('span');
@@ -560,8 +574,6 @@ async function revealSong(id) {
   const i = songs.items.findIndex((s) => s.id === id);
   if (i >= 0) songs.select(i, { notify: false });
   await loadSong(id);
-  const { live, song } = store.get();
-  if (live?.kind === 'song' && live.key === id) goLive(Math.min(live.index, song.slides.length - 1));
 }
 
 function newSong() {
@@ -642,7 +654,7 @@ function jumpToStanza(e) {
   const key = e.key.toLowerCase();
   const matches = song.slides.flatMap((sl, i) => (sl.key === key ? [i] : []));
   if (!matches.length) return false;
-  const current = live?.kind === 'song' && live.key === song.id ? live.index : slides.selectedIndex;
+  const current = live?.kind === 'song' && live.key === song.id && !live.changed ? live.index : slides.selectedIndex;
   goLive(matches.find((i) => i > current) ?? matches[0]);
 }
 
@@ -687,7 +699,6 @@ store.subscribe((s, changed) => {
 });
 announceUpdates(store);
 startUpdates(store);
-announceUpgrades(store);
 announceLibraryUpdate(store, () => {
   const { song, tab } = store.get();
   if (song) removeDeleted(song.id); else runSearch();

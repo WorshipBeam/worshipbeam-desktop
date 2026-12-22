@@ -104,31 +104,6 @@ export function announceUpdates(store) {
   store.subscribe((_, changed) => { if (changed.includes('update')) maybe(); });
 }
 
-// Built-in content the app brought up to date when it started (the app names the area, such as "themes"). The user is
-// told once for each: never while presenting or over another dialog, and then the message waits for the next start.
-const UPGRADE_NOTES = {
-  themes: [
-    'The built-in themes have a new design, and there are new themes to choose from. Changes you made to the built-in themes are gone. Themes you made yourself are untouched.',
-    'Each lyrics layer in a theme shows one Bible version: the first layer in the list the first version, the next layer the second. To show more versions, add more lyrics layers.',
-  ],
-};
-
-export async function announceUpgrades(store) {
-  const pending = new Set(JSON.parse(getPref('pendingUpgrades', '[]')));
-  try { for (const area of await api.takeUpgrades()) pending.add(area); } catch { /* nothing to tell */ }
-  const areas = [...pending].filter((a) => UPGRADE_NOTES[a]);
-  const save = (list) => setPref('pendingUpgrades', JSON.stringify(list));
-  if (!areas.length) { save([]); return; }
-  if (store.get().outputOpen || document.querySelector('.modal-backdrop')) { save(areas); return; }
-  save(areas); // forgotten only once the user has closed the message
-  openModal({
-    title: 'Updated',
-    onClose: () => save([]),
-    build(body) { for (const a of areas) body.append(...UPGRADE_NOTES[a].map((t) => el('div', 'confirm-text', t))); },
-    actions: [{ label: 'OK', primary: true, onClick: (close) => close() }],
-  });
-}
-
 // A newer song library came with this version of the app. Updating replaces the user's songs, so it is only ever done
 // when the user agrees, and a copy of the old library is kept. Asked at every start until the user updates; never
 // while presenting or over another dialog. `onUpdated` runs once the new library is in place.

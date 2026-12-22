@@ -124,6 +124,7 @@ export function createThemeView({ store, mode = 'theme' }) {
   const noun = design ? 'slide' : 'theme';     // as the .wbslide and .wbtheme files call them
   const listNoun = design ? 'design' : 'theme'; // what the list on the left holds
   let currentId = null;
+  let locked = false;         // the theme comes from a newer version of the app: it is shown, not changed
   let draft = null;           // the theme being edited: the slide `slideAt` of `deck`
   let deck = [];              // every slide of the design being edited (a theme has just one)
   let slideAt = 0;
@@ -157,6 +158,14 @@ export function createThemeView({ store, mode = 'theme' }) {
     renderRow(r, t) {
       r.classList.toggle('multi', themePicks.size > 1 && themePicks.has(t.id));
       r.append(themeSwatch(t, store, { design }), el('span', 'grow', t.name));
+      if (t.newer) {
+        const mark = el('span', 'compat-mark');
+        mark.setAttribute('role', 'img');
+        mark.setAttribute('aria-label', 'Made with a newer version');
+        mark.title = 'Made with a newer version of WorshipBeam';
+        mark.append(icon('triangle-alert', 14));
+        r.append(mark);
+      }
       if (!design && t.id === defaultId()) r.append(el('span', 'dim', 'default'));
     },
     onSelect: async (t) => {
@@ -298,6 +307,7 @@ export function createThemeView({ store, mode = 'theme' }) {
 
   // Nothing to edit (the last slide was deleted): the canvas and the panels are emptied.
   function showNone() {
+    lock(false);
     deck = [];
     slideAt = 0;
     draft = null;
@@ -371,6 +381,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     $('theme-unsaved').hidden = !dirty;
   }
   function save() {
+    if (locked) return;
     dirty = true;
     syncSave();
   }
@@ -1163,12 +1174,13 @@ export function createThemeView({ store, mode = 'theme' }) {
   // from one color to a second. A gradient is not offered with line bars, which would cover it.
   function textColorRows(L) {
     const bars = L().line_bg && ['lyrics', 'translit'].includes(L().kind);
-    const gradient = !bars && L().text_fill === 'gradient';
-    return feature('Text color', () => L().color != null || (!bars && L().text_fill === 'gradient'), (on) => {
+    const solidOnly = bars || L().kind === 'group'; // a group's layers do not take a gradient from it
+    const gradient = !solidOnly && L().text_fill === 'gradient';
+    return feature('Text color', () => L().color != null || gradient, (on) => {
       L().color = on ? followed(L, 'color') : null;
       if (!on) L().text_fill = 'solid';
     }, () => [
-      ...(bars ? [] : [row('Type', choice('Text fill', L, 'text_fill', [['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true }))]),
+      ...(solidOnly ? [] : [row('Type', choice('Text fill', L, 'text_fill', [['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true }))]),
       row(gradient ? 'Color 1' : 'Color', color('Text color', L, 'color', FG_PRESETS, null, { fallback: followed(L, 'color') })),
       ...(gradient
         ? [
@@ -1267,8 +1279,12 @@ export function createThemeView({ store, mode = 'theme' }) {
     return rows;
   }
 
-  function borderRows(L, extra = null) {
-    return feature('Border', () => L().border_width > 0, (on) => { L().border_width = on ? 2 : 0; }, () => [
+  function borderRows(L, extra = null, after = () => {}) {
+    return feature('Border', () => L().border_width > 0, (on) => {
+      L().border_width = on ? 2 : 0;
+      if (on) L().border_color ??= '#ffffff';
+      else after();
+    }, () => [
       row('Width', num(L, 'border_width', { min: 1, max: 20, unit: 'px', rebuild: true }).el),
       row('Color', color('Border color', L, 'border_color', FG_PRESETS, 'None')),
       row('Style', choice('Border style', L, 'border_style', [['solid', 'Solid'], ['dashed', 'Dashed']])),
@@ -1290,8 +1306,10 @@ export function createThemeView({ store, mode = 'theme' }) {
       ...(!shape || L().shape === 'rectangle' ? [row('Corner radius', num(L, 'radius', { min: 0, max: 200, step: 2, unit: 'px' }).el)] : []),
       ...(padding ? [row('Padding', num(L, 'pad', { min: 0, max: 20, step: 0.5, unit: '% of height' }).el)] : []),
     ];
+    // Without a box there is no Padding field, so none is left behind.
+    const dropPadding = () => { if (padding && L().fill_mode === 'none' && !L().border_width) L().pad = 0; };
     return [
-      ...feature('Fill', () => L().fill_mode !== 'none', (on) => { L().fill_mode = on ? 'solid' : 'none'; }, () => [
+      ...feature('Fill', () => L().fill_mode !== 'none', (on) => { L().fill_mode = on ? 'solid' : 'none'; dropPadding(); }, () => [
         row('Type', choice('Fill type', L, 'fill_mode', [['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true })),
         row(gradient ? 'Color 1' : 'Color', color('Fill color', L, 'fill', BG_PRESETS, null, { alpha: true })),
         ...(gradient
@@ -1304,7 +1322,7 @@ export function createThemeView({ store, mode = 'theme' }) {
         row('Opacity', num(L, 'fill_opacity', { min: 0, max: 100, step: 5, unit: '%' }).el),
         ...corners(),
       ]),
-      ...borderRows(L, L().fill_mode === 'none' ? corners : null),
+      ...borderRows(L, L().fill_mode === 'none' ? corners : null, dropPadding),
       ...(shadow ? boxShadowRows(L) : []),
     ];
   }
@@ -1373,7 +1391,9 @@ export function createThemeView({ store, mode = 'theme' }) {
     }
     const rows = [];
     if (kind === 'lyrics') {
-      rows.push(section(KINDS.lyrics[0], 'Each lyrics layer shows one Bible version: the first layer in the list shows the first version, the next layer the second, and so on. To show more versions, add more lyrics layers. A song has one version.'), emptyRow());
+      rows.push(row('Bible versions', choice('Bible versions', L, 'versions', [['all', 'All in this box'], ['one', 'One per box']], { rebuild: true }), 'All in this box shows up to three versions here. With One per box, the first such layer in the list shows the first version, the next the second, and so on. A song has one version.'));
+      if (L().versions !== 'one') rows.push(row('Arrange', choice('Several Bible versions', L, 'layout', [['row', 'Side by side'], ['column', 'One above the other']])));
+      rows.push(emptyRow());
     } else if (kind === 'translit') {
       rows.push(section(KINDS.translit[0], 'The Latin transliteration of the song, when it is switched on.'), emptyRow());
     } else if (kind === 'reference') {
@@ -1808,7 +1828,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     syncSlideTools();
     $('btn-undo').disabled = hIndex <= 0;
     $('btn-redo').disabled = hIndex >= history.length - 1;
-    $('btn-theme-duplicate').disabled = !currentId || themePicks.size > 1;
+    $('btn-theme-duplicate').disabled = !currentId || locked || themePicks.size > 1;
   }
 
   const add = createSelect({ label: 'Add a layer', placeholder: 'Add layer', onChange: (value) => { add.setValue(''); addLayer(value); } });
@@ -1816,6 +1836,18 @@ export function createThemeView({ store, mode = 'theme' }) {
   $('layer-add-slot').append(add.el);
   $('btn-undo').addEventListener('click', undo);
   $('btn-redo').addEventListener('click', redo);
+
+  // ----- themes from a newer version -----
+  const banner = el('div', 'compat-banner', `This ${listNoun} was made with a newer version of WorshipBeam and may not look right. Update the app to edit it.`);
+  banner.setAttribute('role', 'status');
+  banner.hidden = true;
+  $('theme-canvas-wrap').closest('.canvas-stage').before(banner);
+  // Everything that edits goes quiet, so what this version does not know cannot be lost.
+  function lock(on) {
+    locked = on;
+    banner.hidden = !on;
+    for (const id of ['theme-form', 'layers-host', 'theme-canvas-wrap', 'layer-add-slot', ...(design ? ['slides-host'] : [])]) $(id).inert = on;
+  }
 
   // ----- choosing and managing themes -----
   function choose(id) {
@@ -1825,6 +1857,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     syncSave();
     if (themePicks.size) { themePicks.clear(); markThemes(); }
     currentId = id;
+    lock(!!t.newer);
     name = t.name;
     deck = design ? clone(t.slides) : [clone(t.theme)];
     slideAt = 0;
@@ -1864,7 +1897,7 @@ export function createThemeView({ store, mode = 'theme' }) {
   }
 
   async function duplicateTheme() {
-    if (!draft) return;
+    if (!draft || locked) return;
     // The copy takes the draft as it is on screen, unsaved changes included; the original keeps its saved version.
     try {
       const id = await (design ? api.createDesign : api.createTheme)(`${name} copy`, design ? deck : draft);
@@ -1881,7 +1914,7 @@ export function createThemeView({ store, mode = 'theme' }) {
   // A rename is saved at once, apart from the unsaved edits on the canvas, which stay unsaved.
   function renameCurrent() {
     const id = currentId;
-    if (!id) return;
+    if (!id || locked) return;
     renameInList({
       list: themeList,
       index: themeList.items.findIndex((t) => t.id === id),
@@ -1931,11 +1964,11 @@ export function createThemeView({ store, mode = 'theme' }) {
       const several = themePicks.size > 1;
       const act = (fn) => () => { if (several || t.id === currentId) fn(); };
       return [
-        { label: 'Rename', keys: 'F2', disabled: several, onClick: act(renameCurrent) },
-        { label: 'Duplicate', disabled: several, onClick: act(duplicateTheme) },
+        { label: 'Rename', keys: 'F2', disabled: several || !!t.newer, onClick: act(renameCurrent) },
+        { label: 'Duplicate', disabled: several || !!t.newer, onClick: act(duplicateTheme) },
         ...(design ? [] : [{ label: 'Use as default', disabled: several || t.id === defaultId(), onClick: act(setDefaultTheme) }]),
         'separator',
-        { label: 'Export…', disabled: several, onClick: act(exportTheme) },
+        { label: 'Export…', disabled: several || !!t.newer, onClick: act(exportTheme) },
         'separator',
         { label: several ? `Delete ${themePicks.size} ${listNoun}s` : 'Delete', onClick: act(removeTheme) },
       ];

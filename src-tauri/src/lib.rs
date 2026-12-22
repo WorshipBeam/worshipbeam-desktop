@@ -655,12 +655,6 @@ async fn list_themes(s: State<'_, Dbs>) -> Result<Vec<themes::ThemeRow>, String>
     themes::list(&c).map_err(err)
 }
 
-/// The areas of built-in content (such as "themes") that were upgraded when the app started, so the user can be told. Returned once.
-#[tauri::command]
-async fn take_upgrades() -> Vec<String> {
-    events::take_upgraded()
-}
-
 #[tauri::command]
 async fn create_theme(s: State<'_, Dbs>, name: String, theme: themes::Theme) -> Result<i64, String> {
     let c = s.events.lock().map_err(err)?;
@@ -775,6 +769,9 @@ fn export_theme_file(app: &tauri::AppHandle, kind: theme_file::Kind, id: i64, pa
             theme_file::Kind::Slide => designs::list(&c).map_err(err)?.into_iter().find(|t| t.id == id).map(|t| (t.name, t.slides)),
         }
         .ok_or_else(|| format!("{} not found", kind.noun()))?;
+        if slides.iter().any(themes::Theme::is_newer) {
+            return Err(themes::NEWER.into());
+        }
         // A picture that was deleted from the library is simply left out. A picture used on several slides goes in once.
         let mut used: Vec<i64> = Vec::new();
         for m in slides.iter().flat_map(themes::Theme::media_ids) {
@@ -1177,7 +1174,6 @@ pub fn run() {
             set_item_background,
             set_item_transition,
             list_themes,
-            take_upgrades,
             get_app_version,
             get_app_build,
             take_opened_files,

@@ -40,11 +40,11 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
   frontend:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
       - name: Every script parses
         run: for f in src/js/*.js src/js/components/*.js; do node --check "$f"; done
