@@ -39,7 +39,7 @@ import { renderSlideRow, fromSongSlide, slidesHaveChords, stanzaMarks } from './
 import { renderSlideCard, cardable, slidesAsGrid, onSlideView, watchSlideView, redrawCards } from './slide-cards.js';
 import { setLanguageStyles } from './render.js';
 import { createHistoryPanel } from './bible-history.js';
-import { startUpdates, announceUpdates, announceLibraryUpdate, announceUpgrades } from './updates.js';
+import { startUpdates, announceUpdates, announceLibraryUpdate } from './updates.js';
 import { loadDisplay, createDisplayPanel, applyChordStyle, applyCardSize } from './display.js';
 import { getPref, setPref, getJson, setJson, livePreviewOn } from './prefs.js';
 import { attachContextMenu, openContextMenu } from './components/context-menu.js';
@@ -687,7 +687,6 @@ store.subscribe((s, changed) => {
 });
 announceUpdates(store);
 startUpdates(store);
-announceUpgrades(store);
 announceLibraryUpdate(store, () => {
   const { song, tab } = store.get();
   if (song) removeDeleted(song.id); else runSearch();

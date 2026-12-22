@@ -1380,7 +1380,9 @@ export function createThemeView({ store, mode = 'theme' }) {
     }
     const rows = [];
     if (kind === 'lyrics') {
-      rows.push(section(KINDS.lyrics[0], 'Each lyrics layer shows one Bible version: the first layer in the list shows the first version, the next layer the second, and so on. To show more versions, add more lyrics layers. A song has one version.'), emptyRow());
+      rows.push(row('Bible versions', choice('Bible versions', L, 'versions', [['all', 'All in this box'], ['one', 'One per box']], { rebuild: true }), 'All in this box shows up to three versions here. With One per box, the first such layer in the list shows the first version, the next the second, and so on. A song has one version.'));
+      if (L().versions !== 'one') rows.push(row('Arrange', choice('Several Bible versions', L, 'layout', [['row', 'Side by side'], ['column', 'One above the other']])));
+      rows.push(emptyRow());
     } else if (kind === 'translit') {
       rows.push(section(KINDS.translit[0], 'The Latin transliteration of the song, when it is switched on.'), emptyRow());
     } else if (kind === 'reference') {

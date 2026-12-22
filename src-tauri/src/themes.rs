@@ -149,6 +149,8 @@ pub struct Layer {
     pub qr: String,
     /// Lyrics: several Bible versions side by side ("row") or one above the other ("column").
     pub layout: String,
+    /// A lyrics layer shows "all" the Bible versions in its box, or "one": the next version for each such layer.
+    pub versions: String,
     /// Take no space (and show no box) while there is nothing to show.
     pub hide_when_empty: bool,
     /// "rectangle", "ellipse", "triangle", "line" or "arrow".
@@ -240,6 +242,7 @@ impl Default for Layer {
             pad: 0.0,
             text: String::new(),
             layout: "row".into(),
+            versions: "all".into(),
             hide_when_empty: true,
             shape: "rectangle".into(),
             media_id: None,
@@ -335,12 +338,12 @@ impl Default for Theme {
             color: "#ffffff".into(),
             align: "center".into(),
             shadow: "soft".into(),
-            line_height: 1.55,
+            line_height: 1.5,
             max_lines: 0,
             transition: "fade".into(),
             transition_ms: 250,
             background: Background::default(),
-            layers: vec![text_group(Area { x: 5.0, y: 4.0, w: 90.0, h: 92.0 }, 0.0, None, false, ACCENT)],
+            layers: vec![main_group(Area { x: 5.0, y: 4.0, w: 90.0, h: 92.0 }, Look::Plain)],
         }
     }
 }
@@ -485,6 +488,7 @@ impl Layer {
         self.text = nfc(&self.text);
         self.qr = if self.kind == "qr" { qr_squares(&self.text)? } else { String::new() };
         one_of(&self.layout, &["row", "column"], "layout")?;
+        one_of(&self.versions, &["all", "one"], "Bible versions")?;
         one_of(&self.shape, &["rectangle", "ellipse", "triangle", "line", "arrow"], "shape")?;
         one_of(&self.fit, &["cover", "contain", "stretch"], "fit option")?;
         one_of(&self.clock_format, &["24h", "12h"], "clock format")?;
@@ -612,6 +616,14 @@ fn group(id: &str, name: &str, a: Area, children: Vec<Layer>) -> Layer {
     Layer { id: id.into(), name: name.into(), kind: "group".into(), x: a.x, y: a.y, w: a.w, h: a.h, fill_mode: "none".into(), size_mode: "auto".into(), children, ..Layer::default() }
 }
 
+/// How the box behind the usual text group looks. The box is a rectangle layer inside the group.
+enum Look {
+    Plain,
+    Boxed,
+    Panel,
+    Bar,
+}
+
 fn backdrop(fill: &str, fill2: Option<&str>, angle: i64, opacity: i64, radius: i64) -> Layer {
     Layer {
         id: "b1".into(),
@@ -628,71 +640,34 @@ fn backdrop(fill: &str, fill2: Option<&str>, angle: i64, opacity: i64, radius: i
     }
 }
 
-fn stage_item(id: &str, kind: &str, a: Area, size: f64, weight: i64, align: &str) -> Layer {
-    Layer { id: id.into(), kind: kind.into(), x: a.x, y: a.y, w: a.w, h: a.h, size, weight: Some(weight), align: Some(align.into()), fill_mode: "none".into(), ..Layer::default() }
-}
-
-const BIBLE_TWO: &str = "Bible, two versions";
-
-// The look of the starting themes: a few bold colors on dark, flat color blocks and gradients, white type.
-const ACCENT: &str = "#f5c451";
-const INK: &str = "#0b1220";
-const NAVY: &str = "#16243d";
-const MUTED: &str = "#9aa7bd";
-const CORAL: &str = "#f26b5b";
-const PURPLE: &str = "#9a4fd0";
-const NEON: &str = "#d6ff3d";
-const VIOLET: &str = "#7a58a8";
-
-/// A rounded card with a fine edge, to sit behind text.
-fn card(fill: &str, fill2: Option<&str>, opacity: i64, radius: i64) -> Layer {
-    Layer { border_color: Some("#33425e".into()), border_width: 1, ..backdrop(fill, fill2, 160, opacity, radius) }
-}
-
-/// A flat rectangle of one color.
-fn block(id: &str, name: &str, a: Area, fill: &str) -> Layer {
-    Layer { id: id.into(), name: name.into(), kind: "shape".into(), x: a.x, y: a.y, w: a.w, h: a.h, fill: fill.into(), fill_mode: "solid".into(), ..Layer::default() }
-}
-
-/// A rectangle with a gradient, on the screen (not inside a group).
-fn gradient_block(id: &str, name: &str, a: Area, (from, to): (&str, &str), angle: i64, radius: i64) -> Layer {
-    Layer { fill_mode: "gradient".into(), fill2: to.into(), angle, radius, ..block(id, name, a, from) }
-}
-
-fn reference_in(color: &str, scale: i64) -> Layer {
-    Layer { color: Some(color.into()), opacity: 100, scale, ..content("t3", "reference") }
-}
-
-/// The usual group: lyrics, the transliteration and the reference (first or last), and a card behind them if given.
-/// `accent` is the color of the reference.
-fn text_group(area: Area, pad: f64, back: Option<Layer>, reference_first: bool, accent: &str) -> Layer {
-    let translit = Layer { scale: 60, opacity: 78, ..content("t2", "translit") };
-    let mut kids = if reference_first {
-        vec![reference_in(accent, 46), content("t1", "lyrics"), translit]
-    } else {
-        vec![content("t1", "lyrics"), translit, reference_in(accent, 46)]
-    };
-    kids.extend(back);
-    let mut g = group("g1", "Text", area, kids);
-    g.pad = pad;
-    g.gap = 2.0;
+/// The usual group: lyrics, then the transliteration, then the reference.
+fn main_group(area: Area, look: Look) -> Layer {
+    let mut g = group("g1", "Text", area, vec![content("t1", "lyrics"), content("t2", "translit"), content("t3", "reference")]);
+    match look {
+        Look::Plain => {}
+        Look::Boxed => {
+            g.pad = 4.0;
+            g.children.push(backdrop("#000000", None, 180, 55, 30));
+        }
+        Look::Panel => {
+            g.pad = 3.0;
+            g.children.push(backdrop("#000000", Some("#1b2a49"), 160, 78, 20));
+        }
+        Look::Bar => {
+            g.pad = 2.5;
+            // The reference goes above the text, in yellow.
+            let mut reference = content("t3", "reference");
+            reference.color = Some("#ffe066".into());
+            reference.opacity = 100;
+            reference.scale = 45;
+            g.children = vec![reference, content("t1", "lyrics"), content("t2", "translit"), backdrop("#0b1d3a", Some("#16427a"), 90, 92, 14)];
+        }
+    }
     g
 }
 
-/// Each lyrics layer shows one Bible version, the first layer in the list the first version. So the two versions are
-/// two lyrics layers side by side in a group, with a thin divider between them, the reference below, all over one card.
-fn bible_two_versions() -> Theme {
-    let mut back = card(INK, Some(NAVY), 88, 24);
-    (back.x, back.y, back.w, back.h) = (4.0, 8.0, 92.0, 84.0);
-    let mut verses = group("g1", "Verses", Area { x: 7.0, y: 12.0, w: 86.0, h: 64.0 }, vec![
-        Layer { name: "Version 1".into(), ..content("t1", "lyrics") },
-        Layer { name: "Version 2".into(), ..content("t2", "lyrics") },
-    ]);
-    verses.direction = "row".into();
-    verses.gap = 6.0;
-    let divider = Layer { opacity: 35, ..block("s1", "Divider", Area { x: 49.75, y: 16.0, w: 0.5, h: 56.0 }, "#ffffff") };
-    let reference = Layer { text_fill: "gradient".into(), text_color2: "#4cc9f0".into(), text_angle: 90, color: Some(ACCENT.into()), weight: Some(700), ..stage_item("t3", "reference", Area { x: 6.0, y: 79.0, w: 88.0, h: 11.0 }, 4.2, 700, "center") };
-    Theme { line_height: 1.55, layers: vec![back, divider, verses, reference], ..Theme::default() }
+fn stage_item(id: &str, kind: &str, a: Area, size: f64, weight: i64, align: &str) -> Layer {
+    Layer { id: id.into(), kind: kind.into(), x: a.x, y: a.y, w: a.w, h: a.h, size, weight: Some(weight), align: Some(align.into()), fill_mode: "none".into(), ..Layer::default() }
 }
 
 fn presets() -> Vec<(&'static str, Theme)> {
@@ -700,131 +675,43 @@ fn presets() -> Vec<(&'static str, Theme)> {
         align: "left".into(),
         shadow: "none".into(),
         background: if green { Background::color("#00b140") } else { Background::default() },
-        layers: vec![
-            block("s1", "Color block", Area { x: 4.0, y: 66.0, w: 1.6, h: 28.0 }, CORAL),
-            text_group(Area { x: 5.6, y: 66.0, w: 90.4, h: 28.0 }, 2.5, Some(card(INK, None, 94, 0)), true, CORAL),
-        ],
+        layers: vec![main_group(Area { x: 4.0, y: 66.0, w: 92.0, h: 28.0 }, Look::Bar)],
         ..Theme::default()
+    };
+    let bible = {
+        let mut g = main_group(Area { x: 4.0, y: 8.0, w: 92.0, h: 84.0 }, Look::Plain);
+        g.pad = 3.0;
+        // The versions side by side, then the reference, with no transliteration, over a box.
+        g.children = vec![content("t1", "lyrics"), content("t3", "reference"), backdrop("#000000", Some("#101c36"), 180, 70, 24)];
+        Theme { layers: vec![g], ..Theme::default() }
     };
     let songs = {
-        let mut g = text_group(Area { x: 5.0, y: 6.0, w: 90.0, h: 88.0 }, 0.0, None, false, "#ffffff");
-        g.children[1].color = Some(NEON.into());
-        g.children[1].scale = 58;
+        let mut g = main_group(Area { x: 5.0, y: 6.0, w: 90.0, h: 88.0 }, Look::Plain);
+        g.children[1].color = Some("#ffe066".into());
+        g.children[1].scale = 60;
         g.children[1].opacity = 100;
-        g.children[2] = Layer { opacity: 70, scale: 42, ..reference_in("#ffffff", 42) };
-        Theme { line_height: 1.6, weight: 700, layers: vec![g], ..Theme::default() }
+        Theme { layers: vec![g], ..Theme::default() }
     };
     let stage = Theme {
-        background: Background::color("#0a0e16"),
-        shadow: "none".into(),
         layers: vec![
-            group("g1", "Lyrics", Area { x: 4.0, y: 14.0, w: 92.0, h: 58.0 }, vec![content("t1", "lyrics"), Layer { color: Some(NEON.into()), opacity: 100, ..content("t2", "translit") }]),
-            Layer { text: "Next".into(), valign: Some("top".into()), color: Some(MUTED.into()), ..stage_item("n1", "next", Area { x: 4.0, y: 74.0, w: 92.0, h: 22.0 }, 4.0, 400, "left") },
-            Layer { color: Some(MUTED.into()), ..stage_item("l1", "title", Area { x: 28.0, y: 3.0, w: 44.0, h: 8.0 }, 3.5, 500, "center") },
+            group("g1", "Lyrics", Area { x: 4.0, y: 14.0, w: 92.0, h: 58.0 }, vec![content("t1", "lyrics"), content("t2", "translit")]),
+            Layer { text: "Next".into(), valign: Some("top".into()), ..stage_item("n1", "next", Area { x: 4.0, y: 74.0, w: 92.0, h: 22.0 }, 4.0, 400, "left") },
+            stage_item("l1", "title", Area { x: 28.0, y: 3.0, w: 44.0, h: 8.0 }, 3.5, 500, "center"),
             stage_item("l2", "clock", Area { x: 78.0, y: 3.0, w: 19.0, h: 8.0 }, 5.0, 700, "right"),
-            Layer { color: Some(ACCENT.into()), ..stage_item("l3", "timer", Area { x: 3.0, y: 3.0, w: 20.0, h: 8.0 }, 5.0, 700, "left") },
-        ],
-        ..Theme::default()
-    };
-    // Themes with a look of their own: they bring their own background.
-    let bright_side = Theme {
-        align: "left".into(),
-        weight: 700,
-        shadow: "none".into(),
-        background: Background { mode: "gradient".into(), color: CORAL.into(), color2: PURPLE.into(), angle: 120, ..Background::default() },
-        layers: vec![text_group(Area { x: 8.0, y: 10.0, w: 84.0, h: 80.0 }, 0.0, None, false, "#ffffff")],
-        ..Theme::default()
-    };
-    let neon = Theme {
-        weight: 700,
-        color: NEON.into(),
-        shadow: "none".into(),
-        background: Background::color(VIOLET),
-        layers: vec![text_group(Area { x: 6.0, y: 10.0, w: 88.0, h: 80.0 }, 0.0, None, false, "#ffffff")],
-        ..Theme::default()
-    };
-    let line_gradient = {
-        let mut g = text_group(Area { x: 9.0, y: 18.0, w: 84.0, h: 64.0 }, 0.0, None, false, MUTED);
-        g.children[0] = Layer { text_fill: "gradient".into(), color: Some(ACCENT.into()), text_color2: "#4cc9f0".into(), text_angle: 90, weight: Some(700), ..content("t1", "lyrics") };
-        Theme { align: "left".into(), shadow: "none".into(), background: Background::color("#0a0a0c"), layers: vec![block("s1", "Line", Area { x: 6.0, y: 18.0, w: 0.5, h: 64.0 }, "#4cc9f0"), g], ..Theme::default() }
-    };
-    let color_pop = Theme {
-        align: "left".into(),
-        weight: 700,
-        shadow: "none".into(),
-        background: Background::color("#151a33"),
-        layers: vec![
-            Layer { rotation: 20, ..gradient_block("s1", "Shape", Area { x: 76.0, y: 50.0, w: 16.0, h: 28.4 }, (CORAL, "#ffb347"), 135, 6) },
-            text_group(Area { x: 6.0, y: 10.0, w: 62.0, h: 80.0 }, 0.0, None, false, CORAL),
+            stage_item("l3", "timer", Area { x: 3.0, y: 3.0, w: 20.0, h: 8.0 }, 5.0, 700, "left"),
         ],
         ..Theme::default()
     };
     vec![
         ("Default", Theme::default()),
-        ("Boxed", Theme { align: "center".into(), layers: vec![text_group(Area { x: 8.0, y: 12.0, w: 84.0, h: 76.0 }, 4.0, Some(gradient_card()), false, "#ffffff")], ..Theme::default() }),
+        ("Boxed", Theme { layers: vec![main_group(Area { x: 8.0, y: 12.0, w: 84.0, h: 76.0 }, Look::Boxed)], ..Theme::default() }),
         ("Lower third", lower(false)),
         ("Lower third on green screen", lower(true)),
-        ("Side panel", Theme {
-            align: "left".into(),
-            weight: 700,
-            layers: vec![
-                gradient_block("s1", "Panel", Area { x: 0.0, y: 0.0, w: 46.0, h: 100.0 }, (CORAL, PURPLE), 160, 0),
-                text_group(Area { x: 4.0, y: 8.0, w: 38.0, h: 84.0 }, 0.0, None, false, "#ffffff"),
-            ],
-            ..Theme::default()
-        }),
-        (BIBLE_TWO, bible_two_versions()),
+        ("Side panel", Theme { align: "left".into(), layers: vec![main_group(Area { x: 3.0, y: 6.0, w: 42.0, h: 88.0 }, Look::Panel)], ..Theme::default() }),
+        ("Bible, two versions", bible),
         ("Songs with transliteration", songs),
         ("Stage display", stage),
-        ("Bright Side", bright_side),
-        ("Neon", neon),
-        ("Line Gradient", line_gradient),
-        ("Color Pop", color_pop),
     ]
-}
-
-/// The coral to purple card behind the Boxed theme's text, as a layer of the group.
-fn gradient_card() -> Layer {
-    Layer { fill2: PURPLE.into(), ..backdrop(CORAL, Some(PURPLE), 135, 94, 30) }
-}
-
-/// The version of the starting themes. Raise it to replace them again on every computer (see `events::upgrade_content`).
-pub const VERSION: i64 = 1;
-
-/// The themes that were already there before the redesign: one the user deleted is not brought back.
-const OLD_NAMES: [&str; 8] = ["Default", "Boxed", "Lower third", "Lower third on green screen", "Side panel", BIBLE_TWO, "Songs with transliteration", "Stage display"];
-
-/// The built-in themes as they were before the redesign, to tell a changed theme from an untouched one.
-const BEFORE_REDESIGN: &str = include_str!("themes_before_redesign.json");
-
-/// Saves a copy of every theme of this name that is not the old built-in one: the user changed it, or made their own.
-fn keep_changed(conn: &Connection, name: &str, old: &[(String, Theme)]) -> rusqlite::Result<()> {
-    let rows: Vec<String> = conn.prepare("SELECT json FROM themes WHERE name=?1")?.query_map([name], |r| r.get(0))?.collect::<Result<_, _>>()?;
-    let builtin = old.iter().find(|(n, _)| n == name).map(|(_, theme)| theme);
-    for json in rows {
-        if serde_json::from_str::<Theme>(&json).ok().as_ref() != builtin {
-            conn.execute("INSERT INTO themes (name, json) VALUES (?1, ?2)", params![format!("{name} (before update)"), json])?;
-        }
-    }
-    Ok(())
-}
-
-/// The starting themes were redesigned. A computer that has the old ones gets the new ones once (the `upgrades` table
-/// says it was done, see `events::upgrade_content`), even when the user had changed the old ones, but a copy of a changed one is kept.
-/// Other themes the user made are not touched, and the new themes are added. A new computer already has the new themes and is not asked to replace them.
-pub fn replace_starting_themes(conn: &Connection) -> rusqlite::Result<()> {
-    let old: Vec<(String, Theme)> = serde_json::from_str(BEFORE_REDESIGN).expect("the old themes are valid");
-    for (name, theme) in presets() {
-        let json = serde_json::to_string(&theme).expect("themes serialize");
-        if OLD_NAMES.contains(&name) {
-            keep_changed(conn, name, &old)?;
-            conn.execute("UPDATE themes SET json=?1 WHERE name=?2", params![json, name])?;
-        } else {
-            // A new theme is only added: one the user made with the same name is left as it is.
-            conn.execute("INSERT INTO themes (name, json) SELECT ?1, ?2 WHERE NOT EXISTS (SELECT 1 FROM themes WHERE name=?1)", params![name, json])?;
-        }
-    }
-    Ok(())
 }
 
 /// Creates the table and, the first time, the starting themes.
@@ -940,7 +827,7 @@ mod tests {
         c
     }
 
-    const NAMES: [&str; 12] = ["Default", "Boxed", "Lower third", "Lower third on green screen", "Side panel", "Bible, two versions", "Songs with transliteration", "Stage display", "Bright Side", "Neon", "Line Gradient", "Color Pop"];
+    const NAMES: [&str; 8] = ["Default", "Boxed", "Lower third", "Lower third on green screen", "Side panel", "Bible, two versions", "Songs with transliteration", "Stage display"];
 
     fn layer(id: &str, kind: &str) -> Layer {
         Layer { id: id.into(), kind: kind.into(), ..Layer::default() }
@@ -966,38 +853,10 @@ mod tests {
         }
         let lower = &list(&c).unwrap()[3];
         assert_eq!((lower.theme.background.mode.as_str(), lower.theme.background.color.as_str()), ("color", "#00b140"));
-        let g = lower.theme.layers.last().unwrap();
+        let g = &lower.theme.layers[0];
         // The box is a layer of its own, last in the group's list, so it is behind the text.
         let b = g.children.last().unwrap();
-        assert!(g.y > 60.0 && b.kind == "shape" && b.fill_mode == "solid" && g.children[0].kind == "reference");
-    }
-
-    #[test]
-    fn the_starting_themes_are_replaced_even_when_they_were_changed() {
-        let c = db();
-        let json = |c: &Connection, name: &str| c.query_row("SELECT json FROM themes WHERE name=?1", params![name], |r| r.get::<_, String>(0)).unwrap();
-        let fresh = json(&c, "Boxed");
-        // A computer from before: the user changed a theme, made one, deleted one, and has none of the new themes.
-        c.execute("UPDATE themes SET json='{}' WHERE name='Boxed'", []).unwrap();
-        c.execute("INSERT INTO themes (name, json) VALUES ('Mine', '{}')", []).unwrap();
-        c.execute("DELETE FROM themes WHERE name IN ('Neon', 'Stage display')", []).unwrap();
-        replace_starting_themes(&c).unwrap();
-        assert_eq!(json(&c, "Boxed"), fresh, "the changed theme is replaced");
-        assert_eq!(json(&c, "Mine"), "{}", "a theme the user made is left alone");
-        let names: Vec<String> = list(&c).unwrap().into_iter().map(|t| t.name).collect();
-        assert!(names.contains(&"Neon".to_string()), "a new theme is added");
-        // A theme the user made with the name of a new theme is not overwritten.
-        c.execute("UPDATE themes SET json='{}' WHERE name='Color Pop'", []).unwrap();
-        replace_starting_themes(&c).unwrap();
-        assert_eq!(json(&c, "Color Pop"), "{}");
-        assert!(!names.contains(&"Stage display".to_string()), "a deleted old theme is not brought back");
-    }
-
-    #[test]
-    fn the_bible_theme_has_a_lyrics_layer_for_each_version() {
-        let t = bible_two_versions().validate().unwrap();
-        let lyrics = t.layers.iter().flat_map(|l| l.children.iter()).filter(|l| l.kind == "lyrics").count();
-        assert_eq!(lyrics, 2);
+        assert!(g.y > 60.0 && b.kind == "shape" && b.fill_mode == "gradient" && g.children[0].kind == "reference");
     }
 
     #[test]
@@ -1193,20 +1052,6 @@ mod tests {
         assert_eq!(counts, (1, 2));
         reset(&c).unwrap(); // doing it again is harmless
         assert_eq!(list(&c).unwrap().len(), NAMES.len());
-    }
-
-    #[test]
-    fn the_upgrade_keeps_a_copy_of_a_changed_theme_only() {
-        let c = db();
-        c.execute("DELETE FROM themes", []).unwrap();
-        let old: Vec<(String, Theme)> = serde_json::from_str(BEFORE_REDESIGN).unwrap();
-        create(&c, "Default", old[0].1.clone()).unwrap();
-        let mine = Theme { weight: 700, ..Theme::default() };
-        create(&c, "Boxed", mine.clone()).unwrap();
-        replace_starting_themes(&c).unwrap();
-        let rows = list(&c).unwrap();
-        assert!(!rows.iter().any(|t| t.name == "Default (before update)"));
-        assert_eq!(rows.iter().find(|t| t.name == "Boxed (before update)").unwrap().theme, mine);
     }
 
     #[test]

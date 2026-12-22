@@ -9,13 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Bible book names: the book list, history and search results show English names, and Settings can switch them to the Bible's language. A new display setting shows the book on the screen in English or in English with the Bible's own name, such as John (യോഹന്നാൻ) 3:16.
+- A lyrics layer in a theme can show all the Bible versions in its box, as before, or one version per box, so each version can be placed and styled on its own.
 - A QR code layer for themes and designed slides: type a web address, payment link or phone number, and choose the code color, background and margin. Useful for a giving page or a welcome form.
 - Live video as a background: choose a camera or capture card in the background picker, for the default background and for events and items.
 - Import a picture from a web address into the Media library, with a preview before it is added. The Import button now has a menu: files or a web address.
 - Several streams, each sent as a window or as its own web address (its own port), with its own theme, background and content.
-- Four new themes: Bright Side, Neon, Line Gradient and Color Pop. Each brings its own background.
 - In the theme editor, selecting a layer inside a group outlines where it is on the preview, and pointing at a layer in the Layers list outlines it too.
-- A short "Updated" message the first time the app starts after built-in content (the starting themes) was brought up to date.
 
 ### Changed
 
@@ -23,8 +22,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The video and audio players in the grid view of an event have the Repeat button again.
 - The background picker chooses the kind of background (color, picture or video, live video) from a dropdown, and its rows line up.
 - The Screens tab has a list of screens and a list of streams beside the settings of the chosen one, with a right-click menu and a resizable divider.
-- The built-in themes have a new design, with flat color blocks, gradients and bolder type. They are replaced once on every computer. A built-in theme you had changed is kept as a copy named “(before update)”, and your other themes are not touched.
-- Each lyrics layer in a theme shows one Bible version: the first layer in the Layers list shows the first version, the next layer the second, and so on, with no limit of three. The Versions setting (side by side or one above the other) is gone. A theme with one lyrics layer shows only the first version, so "Bible, two versions" now has a layer for each version.
 - The theme editor's properties panel follows the selection: a layer's properties when one is selected, and the settings of the whole theme (lines per slide and background) when nothing is. The "Selected layer" and "Whole theme" tabs, and the font, text style, animation and "Start from" settings of the whole theme, are gone. Each layer has its own.
 - Themes open with nothing selected.
 - Text alignment in the theme editor uses icon buttons (left, center, right, justify, and top, middle, bottom). The optional features sit together below the basic style settings.
