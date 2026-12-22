@@ -22,6 +22,34 @@ fn items_ddl(table: &str) -> String {
     )
 }
 
+/// Content that comes with the app (the starting themes, for now) is updated once for each version of it. `upgrades`
+/// remembers, for each area, the version this computer has: a lower one means the area is brought up to date, and the
+/// number is raised. Unlike `user_version`, an older app does not touch it, so going back and forth between versions
+/// of the app never repeats an upgrade. A new computer (`fresh`) already has the latest and is only marked.
+fn upgrade_content(conn: &Connection, fresh: bool) -> rusqlite::Result<()> {
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS upgrades (area TEXT PRIMARY KEY, version INTEGER NOT NULL);")?;
+    upgrade_area(conn, fresh, "themes", crate::themes::VERSION, crate::themes::replace_starting_themes)
+}
+
+fn upgrade_area(conn: &Connection, fresh: bool, area: &str, latest: i64, bring_up_to_date: impl FnOnce(&Connection) -> rusqlite::Result<()>) -> rusqlite::Result<()> {
+    let done: i64 = conn.query_row("SELECT version FROM upgrades WHERE area=?1", [area], |r| r.get(0)).unwrap_or(0);
+    if done < latest {
+        if !fresh {
+            bring_up_to_date(conn)?;
+            UPGRADED.lock().unwrap_or_else(|e| e.into_inner()).push(area.to_string());
+        }
+        conn.execute("INSERT OR REPLACE INTO upgrades (area, version) VALUES (?1, ?2)", rusqlite::params![area, latest])?;
+    }
+    Ok(())
+}
+
+/// The areas that were upgraded since the app started and that the user has not been told about. The window asks once.
+static UPGRADED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+pub fn take_upgraded() -> Vec<String> {
+    std::mem::take(&mut *UPGRADED.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
 /// v1: events + items (song, bible, slide). v2: clock and timer items (needs a rebuilt items table,
 /// because SQLite cannot change a CHECK constraint in place). v3: backgrounds (events and items) and the media library. v4: a text color that travels with a background. v5: a per-item transition. v6: how a background image or video fits the screen. v7: themes (an event and its items can pick one).
 pub fn open(conn: &Connection) -> rusqlite::Result<()> {
@@ -214,6 +242,7 @@ pub fn open(conn: &Connection) -> rusqlite::Result<()> {
             conn.execute_batch("ALTER TABLE events ADD COLUMN display TEXT;")?;
         }
     }
+    upgrade_content(conn, version == 0)?;
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
 }
@@ -1123,6 +1152,27 @@ mod tests {
         let c = Connection::open_in_memory().unwrap();
         open(&c).unwrap();
         c
+    }
+
+    #[test]
+    fn the_starting_themes_are_updated_once_for_each_version() {
+        let boxed = |c: &Connection| c.query_row("SELECT json FROM themes WHERE name='Boxed'", [], |r| r.get::<_, String>(0)).unwrap();
+        let c = db(); // a new computer: it has the latest themes and is only marked
+        let latest = boxed(&c);
+        let version: i64 = c.query_row("SELECT version FROM upgrades WHERE area='themes'", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, crate::themes::VERSION);
+        // A change the user makes is kept when the app starts again.
+        c.execute("UPDATE themes SET json='{}' WHERE name='Boxed'", []).unwrap();
+        open(&c).unwrap();
+        assert_eq!(boxed(&c), "{}");
+        // A computer from before the upgrades table has the old themes: they are replaced once.
+        c.execute("DROP TABLE upgrades", []).unwrap();
+        open(&c).unwrap();
+        assert_eq!(boxed(&c), latest);
+        assert!(take_upgraded().iter().any(|a| a == "themes"), "the window can tell the user");
+        c.execute("UPDATE themes SET json='{}' WHERE name='Boxed'", []).unwrap();
+        open(&c).unwrap();
+        assert_eq!(boxed(&c), "{}", "and not again");
     }
 
     fn songs_db() -> Connection {

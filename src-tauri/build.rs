@@ -100,6 +100,7 @@ const COMMANDS: &[&str] = &[
     "set_item_transition",
     "song_languages",
     "take_opened_files",
+    "take_upgrades",
     "touch_media",
     "update_event",
     "update_event_item",

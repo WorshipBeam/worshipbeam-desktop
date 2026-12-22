@@ -13,12 +13,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Live video as a background: choose a camera or capture card in the background picker, for the default background and for events and items.
 - Import a picture from a web address into the Media library, with a preview before it is added. The Import button now has a menu: files or a web address.
 - Several streams, each sent as a window or as its own web address (its own port), with its own theme, background and content.
+- Four new themes: Bright Side, Neon, Line Gradient and Color Pop. Each brings its own background.
+- In the theme editor, selecting a layer inside a group outlines where it is on the preview, and pointing at a layer in the Layers list outlines it too.
+- A short "Updated" message the first time the app starts after built-in content (the starting themes) was brought up to date.
 
 ### Changed
 
 - The video and audio players in the grid view of an event have the Repeat button again.
 - The background picker chooses the kind of background (color, picture or video, live video) from a dropdown, and its rows line up.
 - The Screens tab has a list of screens and a list of streams beside the settings of the chosen one, with a right-click menu and a resizable divider.
+- The built-in themes have a new design, with flat color blocks, gradients and bolder type. They are replaced once on every computer, so changes made to the built-in themes are lost. Themes you made yourself are not touched.
+- Each lyrics layer in a theme shows one Bible version: the first layer in the Layers list shows the first version, the next layer the second, and so on, with no limit of three. The Versions setting (side by side or one above the other) is gone. A theme with one lyrics layer shows only the first version, so "Bible, two versions" now has a layer for each version.
+- The theme editor's properties panel follows the selection: a layer's properties when one is selected, and the settings of the whole theme (lines per slide and background) when nothing is. The "Selected layer" and "Whole theme" tabs, and the font, text style, animation and "Start from" settings of the whole theme, are gone. Each layer has its own.
+- Themes open with nothing selected.
+- Text alignment in the theme editor uses icon buttons (left, center, right, justify, and top, middle, bottom). The optional features sit together below the basic style settings.
+- Choosing an alignment for a group applies it to everything in the group, and a layer in a group shows its group's alignment.
+- The theme editor no longer offers "Same as theme" choices: a layer shows the value it follows, and changing it sets the layer's own.
+- Scrolling text can also scroll up or down, repeating its lines.
+- Text layers can have a background fill, rounded corners and a border, set under Background in the Style tab.
+- In the theme editor's Style tab, optional features have a checkbox, and their settings show only while it is on: Shadow, Outline, Letter spacing, Gradient text, Line bars and Animation for text, and Fill, Border and Shadow for boxes, shapes and pictures.
+- The theme editor's preview shows each text layer's name instead of sample text, with no preview content dropdown, and sits on a checkerboard instead of the background chosen in Songs or Settings.
 
 ## [1.0.1] - 2026-12-09
 

@@ -65,6 +65,7 @@ export const deleteMedia = (id) => invoke('delete_media', { id });
 export const touchMedia = (id) => invoke('touch_media', { id });
 export const setEventBackground = (id, background) => invoke('set_event_background', { id, background });
 export const listThemes = () => invoke('list_themes');
+export const takeUpgrades = () => invoke('take_upgrades');
 export const listSystemFonts = () => invoke('list_system_fonts');
 export const getAppVersion = () => invoke('get_app_version');
 export const getAppBuild = () => invoke('get_app_build');

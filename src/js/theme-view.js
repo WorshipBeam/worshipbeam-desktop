@@ -5,11 +5,10 @@ import { createSelect } from './components/select.js';
 import { colorControl, BG_PRESETS, FG_PRESETS } from './components/color-control.js';
 import { createCanvasEditor } from './components/canvas-editor.js';
 import { openModal } from './components/modal.js';
-import { el, input, textarea, confirmDialog } from './components/form.js';
+import { el, input, textarea, confirmDialog, checkbox } from './components/form.js';
 import { icon, grip } from './icons.js';
 import { createFontSelect } from './components/font-select.js';
 import { createMonitor } from './monitor.js';
-import { resolveBackground } from './background.js';
 import { loadThemes, loadDesigns, enrichTheme } from './theme.js';
 import { loadMedia } from './media.js';
 import { themeSwatch } from './theme-swatch.js';
@@ -21,36 +20,6 @@ import { blankLayer, fontStack, canSpace } from './render.js';
 import { showError } from './components/error-dialog.js';
 import { renameInList } from './components/inline-rename.js';
 import { attachContextMenu } from './components/context-menu.js';
-
-const SAMPLES = {
-  song: {
-    label: 'Song lyrics',
-    columns: [{ ref: '', lines: [{ text: 'Amazing grace, how sweet the sound', lang: 'en' }, { text: 'That saved a wretch like me', lang: 'en' }, { text: 'I once was lost, but now am found', lang: 'en' }, { text: 'Was blind, but now I see', lang: 'en' }, { text: "'Twas grace that taught my heart to fear", lang: 'en' }, { text: 'And grace my fears relieved', lang: 'en' }] }],
-  },
-  verse: {
-    label: 'Bible verse',
-    columns: [{ ref: 'John 3:16', lines: [{ text: 'For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life.', lang: 'en' }] }],
-  },
-  dual: {
-    label: 'Bible, two versions',
-    columns: [
-      { ref: 'യോഹന്നാൻ 3:16', lines: [{ text: 'ദൈവം ലോകത്തെ അത്രോളം സ്നേഹിച്ചു, തന്റെ ഏകജാതനായ പുത്രനെ നൽകി.', lang: 'ml' }] },
-      { ref: 'John 3:16', lines: [{ text: 'For God so loved the world, that he gave his only begotten Son.', lang: 'en' }] },
-    ],
-  },
-  triple: {
-    label: 'Bible, three versions',
-    columns: [
-      { ref: 'യോഹന്നാൻ 3:16', lines: [{ text: 'ദൈവം ലോകത്തെ അത്രോളം സ്നേഹിച്ചു.', lang: 'ml' }] },
-      { ref: 'யோவான் 3:16', lines: [{ text: 'தேவன் உலகத்தின்மீது அன்புகூர்ந்தார்.', lang: 'ta' }] },
-      { ref: 'John 3:16', lines: [{ text: 'For God so loved the world.', lang: 'en' }] },
-    ],
-  },
-  translit: {
-    label: 'Song with transliteration',
-    columns: [{ ref: '', lines: [{ text: 'ദൈവം സ്നേഹം ആകുന്നു', lang: 'ml' }, { text: 'daivam sneham aakunnu', lang: 'en', tl: true, first: true }] }],
-  },
-};
 
 const SAMPLE_INFO = {
   title: 'Amazing Grace',
@@ -166,7 +135,6 @@ export function createThemeView({ store, mode = 'theme' }) {
   let history = [];
   let hIndex = -1;
   let saving = Promise.resolve();
-  let sample = 'song';
   let posInputs = {};
   const collapsed = new Set(); // groups folded shut in the layers list
   const monitor = createMonitor($('theme-preview'), { scroll: true, video: true }); // the editor's preview shows scrolling text moving and plays a background video
@@ -352,21 +320,25 @@ export function createThemeView({ store, mode = 'theme' }) {
       monitor.render({ columns: [], widget: null, background: { kind: 'color', color: '#000000' }, theme: { font: 'sans', weight: 500, color: '#ffffff', align: 'center', shadow: 'none', line_height: 1.5, transition: 'none', transition_ms: 0, background: { mode: 'inherit' }, layers: [] }, transition: null, info: SAMPLE_INFO, black: false, display: store.get().display }, { animate: false });
       return;
     }
-    monitor.render(previewState(sampleColumns()), animate ? { animate: true } : undefined);
+    monitor.render(previewState(design ? [] : [{ ref: '', lines: [{ text: ' ', lang: 'en' }] }], design ? null : layerNames()), animate ? { animate: true } : undefined);
+    syncMarks(); // the layers may have moved: an outlined layer inside a group follows
   }
 
-  function sampleColumns() {
-    // A song is shown a slide at a time: with a line limit, the preview shows the first slide.
-    const limit = draft.max_lines || store.get().display.maxLines;
-    return design ? [] : clone(SAMPLES[sample].columns).map((c) => (sample === 'song' && limit ? { ...c, lines: c.lines.slice(0, limit) } : c));
+  // The preview shows each text layer's name instead of sample text, so every layer can be seen and found.
+  function layerNames() {
+    const names = {};
+    const walk = (list) => { for (const l of list) { names[l.id] = nameOf(l); if (l.children?.length) walk(l.children); } };
+    walk(draft.layers);
+    return names;
   }
 
-  function previewState(columns) {
-    const { display, media } = store.get();
+  function previewState(columns, labels = null) {
+    const { display } = store.get();
     return {
       columns,
+      labels,
       widget: null,
-      background: resolveBackground(null, display, media),
+      background: { kind: 'color', color: 'transparent' }, // not the background chosen in Songs or Settings: the editor shows the theme alone, on a checkerboard
       theme: withoutEditedText(enrichTheme(draft, store)),
       transition: null,
       info: SAMPLE_INFO,
@@ -520,9 +492,9 @@ export function createThemeView({ store, mode = 'theme' }) {
   // ----- form controls (each edits `getObj()[key]`; getObj is re-read each time so undo cannot leave a stale object) -----
   // `inherit` (a function giving the value to show when the field is empty) makes the field optional: empty means
   // "same as the theme" and is stored as null; a "Same as theme" button empties it.
-  function num(getObj, key, { min, max, step = 1, unit = '', range = null, inherit = null, rebuild = false, play = false, resetTitle = 'Use the value of the theme' }) {
+  function num(getObj, key, { min, max, step = 1, unit = '', range = null, inherit = null, fallback = null, rebuild = false, play = false, resetTitle = 'Use the value of the theme', resetLabel = 'Same as theme' }) {
     const box = el('div', 'number-field');
-    const shown = () => (getObj()[key] == null ? '' : String(getObj()[key]));
+    const shown = () => { const v = getObj()[key] ?? (fallback ? fallback() : null); return v == null ? '' : String(v); }; // a layer with no value of its own shows the one it follows
     const field = input('', shown(), inherit ? String(inherit()) : '');
     field.inputMode = 'decimal';
     field.setAttribute('aria-label', key);
@@ -547,7 +519,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     });
     box.append(field, el('span', 'hint', unit));
     if (inherit) {
-      const reset = button('Same as theme', () => { field.value = ''; getObj()[key] = null; done(); }, { title: resetTitle });
+      const reset = button(resetLabel, () => { field.value = ''; getObj()[key] = null; done(); }, { title: resetTitle });
       box.append(reset);
     }
     return { el: box, field };
@@ -568,7 +540,7 @@ export function createThemeView({ store, mode = 'theme' }) {
   }
 
   // nullable: adds a "Same as theme" choice that stores null.
-  function choice(label, getObj, key, options, { numeric = false, rebuild = false, nullable = false, play = false, inheritLabel = 'Same as theme' } = {}) {
+  function choice(label, getObj, key, options, { numeric = false, rebuild = false, nullable = false, fallback = undefined, play = false, inheritLabel = 'Same as theme' } = {}) {
     const sel = createSelect({
       label,
       onChange: (v) => {
@@ -578,14 +550,14 @@ export function createThemeView({ store, mode = 'theme' }) {
       },
     });
     sel.setOptions([...(nullable ? [['', inheritLabel]] : []), ...options].map(([value, text]) => ({ value, label: text })));
-    sel.setValue(getObj()[key] ?? (nullable ? '' : undefined));
+    sel.setValue(getObj()[key] ?? fallback ?? (nullable ? '' : undefined));
     return sel.el;
   }
 
   const yesNo = (label, getObj, key, rebuild = false) => choice(label, getObj, key, [[false, 'No'], [true, 'Yes']], { rebuild });
 
-  function color(label, getObj, key, presets, optional = null, { alpha = false, rebuild = false } = {}) {
-    const cc = colorControl(presets, label, () => getObj()[key], (hex) => { getObj()[key] = hex; cc.sync(); changed(); if (rebuild) renderPanel(); }, { alpha });
+  function color(label, getObj, key, presets, optional = null, { alpha = false, rebuild = false, fallback = null } = {}) {
+    const cc = colorControl(presets, label, () => getObj()[key] ?? fallback, (hex) => { getObj()[key] = hex; cc.sync(); changed(); if (rebuild) renderPanel(); }, { alpha });
     const wrap = el('div', 'color-optional');
     if (optional) {
       const none = el('button', 'btn small', optional);
@@ -682,8 +654,8 @@ export function createThemeView({ store, mode = 'theme' }) {
     slideAt = i;
     draft = deck[i];
     editingId = null;
-    selected = firstId();
-    picks = new Set(selected ? [selected] : []);
+    selected = null;
+    picks = new Set();
     cursor = null;
     renderSlides();
     renderLayers();
@@ -732,8 +704,8 @@ export function createThemeView({ store, mode = 'theme' }) {
   // After slides were added, removed or moved: the new current slide is shown, and the change can be undone.
   function afterSlideChange() {
     editingId = null;
-    selected = firstId();
-    picks = new Set(selected ? [selected] : []);
+    selected = null;
+    picks = new Set();
     cursor = null;
     renderLayers();
     renderPanel();
@@ -804,6 +776,20 @@ export function createThemeView({ store, mode = 'theme' }) {
   const targetsOf = (id) => (picks.has(id) ? pickedIds() : [id]);
 
   // The canvas shows top-level layers; a picked layer inside a group is shown as its group.
+  // A layer inside a group has no box on the canvas (its group does), so its place on the screen is outlined.
+  function syncMarks() {
+    const rects = [];
+    for (const id of picks) if (find(id)?.parent) rects.push(monitor.rectOf(id));
+    canvas.setMarks(rects.filter(Boolean));
+  }
+
+  // The pointer is over a row of the layers list: that layer is outlined on the preview.
+  function hoverLayer(id) {
+    const f = id ? find(id) : null;
+    const l = f?.layer;
+    canvas.setHover(!l || !l.visible ? null : f.parent ? monitor.rectOf(id) : { x: l.x, y: l.y, w: l.w, h: l.h });
+  }
+
   function syncCanvas() {
     const tops = [...new Set(pickedIds().map((id) => topOf(id)?.id).filter(Boolean))];
     canvas.setSelection(tops, topOf(selected)?.id ?? tops[0] ?? null, false);
@@ -811,6 +797,8 @@ export function createThemeView({ store, mode = 'theme' }) {
 
   function renderLayers() {
     syncCanvas();
+    syncMarks();
+    hoverLayer(null); // the rows were drawn again: the pointer is over another one now
     const entries = layerEntries();
     layerList.setItems(entries);
     const i = entries.findIndex((e) => e.id === selected);
@@ -832,7 +820,6 @@ export function createThemeView({ store, mode = 'theme' }) {
       picks.add(id);
       selected = id;
     }
-    panelMode = 'layer';
     cursor = id;
     renderLayers();
     renderPanel();
@@ -840,6 +827,11 @@ export function createThemeView({ store, mode = 'theme' }) {
   }
 
   // The eye, lock and fold buttons inside rows act without selecting the row; the others select.
+  layerList.el.addEventListener('mouseover', (ev) => {
+    const row = ev.target.closest('.row');
+    hoverLayer(row ? layerList.items[Number(row.dataset.index)]?.id ?? null : null);
+  });
+  layerList.el.addEventListener('mouseleave', () => hoverLayer(null));
   layerList.el.addEventListener('click', (ev) => {
     if (justDragged) { ev.stopPropagation(); return; }
     const rowEl = ev.target.closest('.row');
@@ -1049,7 +1041,6 @@ export function createThemeView({ store, mode = 'theme' }) {
   function selectFromCanvas(ids, primary) {
     picks = new Set(ids);
     selected = primary;
-    if (primary) panelMode = 'layer'; // choosing a layer shows its properties
     cursor = primary;
     renderLayers();
     renderPanel();
@@ -1058,7 +1049,6 @@ export function createThemeView({ store, mode = 'theme' }) {
 
   function setSelected(id) {
     selected = id;
-    if (id) panelMode = 'layer';
     picks = new Set(id ? [id] : []);
     cursor = id;
     renderLayers();
@@ -1069,22 +1059,12 @@ export function createThemeView({ store, mode = 'theme' }) {
   // ----- the properties panel -----
   // The layout never changes: layer or theme, who is selected, then tabs. Only the content under the tabs changes,
   // and the chosen tab stays put while you click through different layers.
-  let panelMode = 'layer';  // 'layer' | 'theme'
   let activeTab = 'content';
   const form = $('theme-form');
 
-  const modeBar = el('div', 'props-mode tabs');
-  const modeButtons = {};
-  for (const [key, label] of [['layer', 'Selected layer'], ['theme', design ? 'This slide' : 'Whole theme']]) {
-    const b = el('button', 'tab', label);
-    b.type = 'button';
-    b.addEventListener('click', () => { panelMode = key; renderPanel(); });
-    modeButtons[key] = b;
-    modeBar.append(b);
-  }
   const header = el('div', 'prop-header');
   const tabBar = el('div', 'props-tabs tabs');
-  form.before(modeBar, header, tabBar);
+  form.before(header, tabBar);
 
   // Which tabs a layer has.
   function tabsFor(l, parent) {
@@ -1097,22 +1077,73 @@ export function createThemeView({ store, mode = 'theme' }) {
   }
 
   // A font choice for `getObj()[key]`: the bundled fonts and the ones installed on this computer.
-  function fontControl(label, getObj, key, { inherit = false } = {}) {
+  function fontControl(label, getObj, key, { inherit = false, fallback = '' } = {}) {
     const fs = createFontSelect({ label, inherit, onChange: (v) => { getObj()[key] = v === '' ? null : v; changed(); } });
-    fs.setValue(getObj()[key] ?? '');
+    fs.setValue(getObj()[key] ?? fallback);
     return fs.el;
   }
 
-  // A bar behind each line of lyrics or transliteration. The other fields show once a bar color is chosen.
+  const spacingOpen = new Set(); // layers whose Letter spacing section is open, even at an amount of 0
+
+  // The value a text layer follows when it sets none: its group's, else the theme's (groups do not nest, so one level).
+  const followed = (L, key) => L()[key] ?? find(L().id)?.parent?.[key] ?? draft[key];
+
+  // Rebuild the panel and put keyboard focus back on the control that was used, so Tab carries on from there.
+  function rebuildKeepingFocus(fk) {
+    renderPanel();
+    for (const c of form.querySelectorAll('[data-fk]')) if (c.dataset.fk === fk) { c.focus(); break; }
+  }
+
+  // What a layer in a group gets from the group when it sets nothing itself.
+  function inheritedOf(L, key) {
+    const f = find(L().id);
+    return f?.parent?.[key] ?? null;
+  }
+
+  // Icon buttons for one choice, like the alignment buttons of a text editor. A layer with no value of its own shows
+  // `fallback` as pressed.
+  function iconChoice(label, getObj, key, options, fallback) {
+    const seg = el('div', 'seg');
+    seg.setAttribute('role', 'group');
+    seg.setAttribute('aria-label', label);
+    const current = getObj()[key] ?? fallback;
+    for (const [value, name, text] of options) {
+      const b = el('button', 'seg-btn');
+      b.type = 'button';
+      b.title = text;
+      b.setAttribute('aria-label', text);
+      b.setAttribute('aria-pressed', String(current === value));
+      b.dataset.fk = `${label}:${value}`;
+      b.append(icon(name, 15));
+      b.addEventListener('click', () => {
+        const o = getObj();
+        if (o[key] !== value) for (const c of o.children ?? []) c[key] = null; // a new choice for a group applies to everything in it
+        o[key] = value;
+        changed();
+        rebuildKeepingFocus(b.dataset.fk);
+      });
+      seg.append(b);
+    }
+    return seg;
+  }
+
+  // An optional feature with a checkbox, like Stroke or Shadow in a presentation app: the settings of the feature show
+  // only while it is on, so the panel lists what can be turned on and nothing that does not apply.
+  // `setOn(true)` gives it a starting value, `setOn(false)` switches it off. `help` is explained at the checkbox.
+  function feature(label, isOn, setOn, rows, help = null) {
+    const head = el('div', 'feature-head');
+    const box = checkbox(label, isOn(), (v) => { setOn(v); changed(); rebuildKeepingFocus(`feature:${label}`); });
+    box.querySelector('input').dataset.fk = `feature:${label}`;
+    head.append(box);
+    if (help) head.append(createHelp(help));
+    return [head, ...(isOn() ? rows() : [])];
+  }
+
+  // A bar behind each line of lyrics or transliteration. The other fields show once the checkbox is on.
   function lineBarRows(L) {
     const gradient = L().line_fill === 'gradient';
-    const rows = [
-      section('Line bars'),
-      row(gradient ? 'Color 1' : 'Bar color', color('Line bar color', L, 'line_bg', BG_PRESETS, 'None', { alpha: true, rebuild: true })),
-    ];
-    if (!L().line_bg) return rows;
-    return [
-      ...rows,
+    return feature('Line bars', () => !!L().line_bg, (on) => { L().line_bg = on ? '#000000b3' : null; }, () => [
+      row(gradient ? 'Color 1' : 'Bar color', color('Line bar color', L, 'line_bg', BG_PRESETS, null, { alpha: true })),
       row('Bar fill', choice('Bar fill', L, 'line_fill', [['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true })),
       ...(gradient
         ? [
@@ -1125,45 +1156,52 @@ export function createThemeView({ store, mode = 'theme' }) {
       row('Padding', num(L, 'line_pad', { min: 0, max: 10, step: 0.25, unit: '%' }).el),
       row('Gap', num(L, 'line_gap', { min: 0, max: 10, step: 0.25, unit: '%' }).el),
       row('Corners', num(L, 'line_radius', { min: 0, max: 200, step: 2, unit: 'px' }).el),
-    ];
+    ]);
   }
 
-  // The text color: one color, or a gradient from the first color to a second. Same order as every other fill: the kind
-  // first, then its colors, then the direction. A gradient is not offered with line bars, which would cover it.
+  // The text color. Off, the text follows its group or the theme; on, it has a color of its own: solid, or a gradient
+  // from one color to a second. A gradient is not offered with line bars, which would cover it.
   function textColorRows(L) {
-    const first = (label) => row(label, color('Text color', L, 'color', FG_PRESETS, 'Same as theme'));
-    if (L().line_bg && ['lyrics', 'translit'].includes(L().kind)) return [first('Color')];
-    const gradient = L().text_fill === 'gradient';
-    const rows = [row('Fill', choice('Text fill', L, 'text_fill', [['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true })), first(gradient ? 'Color 1' : 'Color')];
-    if (gradient) {
-      rows.push(
-        row('Color 2', color('Second text color', L, 'text_color2', FG_PRESETS)),
-        row('Direction', num(L, 'text_angle', { min: 0, max: 360, step: 5, unit: '°' }).el),
-        row('', angleButtons(L, 'text_angle')),
-      );
-    }
-    return rows;
+    const bars = L().line_bg && ['lyrics', 'translit'].includes(L().kind);
+    const gradient = !bars && L().text_fill === 'gradient';
+    return feature('Text color', () => L().color != null || (!bars && L().text_fill === 'gradient'), (on) => {
+      L().color = on ? followed(L, 'color') : null;
+      if (!on) L().text_fill = 'solid';
+    }, () => [
+      ...(bars ? [] : [row('Type', choice('Text fill', L, 'text_fill', [['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true }))]),
+      row(gradient ? 'Color 1' : 'Color', color('Text color', L, 'color', FG_PRESETS, null, { fallback: followed(L, 'color') })),
+      ...(gradient
+        ? [
+            row('Color 2', color('Second text color', L, 'text_color2', FG_PRESETS)),
+            row('Direction', num(L, 'text_angle', { min: 0, max: 360, step: 5, unit: '°' }).el),
+            row('', angleButtons(L, 'text_angle')),
+          ]
+        : []),
+    ]);
   }
 
   // The style fields a layer can override (empty means "same as the theme").
   function styleRows(L) {
+    const shadowOn = () => followed(L, 'shadow') !== 'none';
     return [
-      row('Font', fontControl('Font', L, 'font', { inherit: true }), 'Text in a language that has its own font under Settings → Fonts uses that font instead.'),
-      row('Weight', choice('Weight', L, 'weight', [[400, 'Regular'], [500, 'Medium'], [700, 'Bold']], { numeric: true, nullable: true })),
-      ...textColorRows(L),
-      row('Align', choice('Alignment', L, 'align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right'], ['justify', 'Justify']], { nullable: true })),
-      row('Vertical', choice('Vertical position', L, 'valign', [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']], { nullable: true })),
-      row('Shadow', choice('Text shadow', L, 'shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']], { nullable: true })),
+      row('Font', fontControl('Font', L, 'font', { fallback: followed(L, 'font') }), 'Text in a language that has its own font under Settings → Fonts uses that font instead.'),
+      row('Weight', choice('Weight', L, 'weight', [[400, 'Regular'], [500, 'Medium'], [700, 'Bold']], { numeric: true, fallback: followed(L, 'weight') })),
+      row('Align', iconChoice('Alignment', L, 'align', [['left', 'align-left', 'Left'], ['center', 'align-center', 'Center'], ['right', 'align-right', 'Right'], ['justify', 'align-justify', 'Justify']], inheritedOf(L, 'align') ?? draft.align)),
+      row('Vertical', iconChoice('Vertical position', L, 'valign', [['top', 'align-vertical-start', 'Top'], ['middle', 'align-vertical-center', 'Middle'], ['bottom', 'align-vertical-end', 'Bottom']], 'middle')), // a layer with no value is drawn in the middle; a group's value places the group's own content
       ...(['clock', 'timer'].includes(L().kind) ? [] : [row('Letter case', choice('Letter case', L, 'text_case', [['none', 'As written'], ['upper', 'UPPERCASE'], ['lower', 'lowercase']]))]), // a clock or timer redraws its own text
-      row('Line spacing', num(L, 'line_height', { min: 0.5, max: 4, step: 0.05, unit: '× size', inherit: () => draft.line_height, resetTitle: 'Use the line spacing of the theme' }).el),
-      row('Letter spacing', num(L, 'letter_spacing', { min: -0.5, max: 2, step: 0.05, unit: 'em', rebuild: true }).el),
-      ...(L().letter_spacing
-        ? [
-            row('Other scripts', choice('Space out every script', L, 'space_all_scripts', [[false, 'Not spaced'], [true, 'Spaced too']]), 'Letter spacing applies to scripts written as separate letters, such as Latin, Cyrillic and Greek. Spacing scripts whose letters join (Malayalam, Tamil, Hindi, Arabic, Thai and others) can pull words apart, so they are left alone unless you choose Spaced too.'),
-          ]
-        : []),
-      row('Outline', color('Text outline color', L, 'outline_color', FG_PRESETS, 'None', { rebuild: true })),
-      ...(L().outline_color ? [row('Outline size', num(L, 'outline_width', { min: 0.5, max: 20, step: 0.5, unit: 'px' }).el)] : []),
+      row('Line spacing', num(L, 'line_height', { min: 0.5, max: 4, step: 0.05, unit: '× size', fallback: () => followed(L, 'line_height') }).el),
+      ...textColorRows(L),
+      ...feature('Shadow', shadowOn, (on) => { L().shadow = on ? 'soft' : 'none'; }, () => [
+        row('Strength', choice('Text shadow', L, 'shadow', [['soft', 'Soft'], ['strong', 'Strong']], { fallback: followed(L, 'shadow') })),
+      ]),
+      ...feature('Outline', () => !!L().outline_color, (on) => { L().outline_color = on ? '#000000' : null; }, () => [
+        row('Color', color('Text outline color', L, 'outline_color', FG_PRESETS, null)),
+        row('Size', num(L, 'outline_width', { min: 0.5, max: 20, step: 0.5, unit: 'px' }).el),
+      ]),
+      ...feature('Letter spacing', () => !!L().letter_spacing || spacingOpen.has(L().id), (on) => { spacingOpen[on ? 'add' : 'delete'](L().id); L().letter_spacing = on ? 0.05 : 0; if (!on) L().space_all_scripts = false; }, () => [ // stays open while the amount is typed as 0
+        row('Amount', num(L, 'letter_spacing', { min: -0.5, max: 2, step: 0.05, unit: 'em' }).el),
+        row('Other scripts', choice('Space out every script', L, 'space_all_scripts', [[false, 'Not spaced'], [true, 'Spaced too']]), 'Letter spacing applies to scripts written as separate letters, such as Latin, Cyrillic and Greek. Spacing scripts whose letters join (Malayalam, Tamil, Hindi, Arabic, Thai and others) can pull words apart, so they are left alone unless you choose Spaced too.'),
+      ]),
       ...(['lyrics', 'translit'].includes(L().kind) ? lineBarRows(L) : []),
     ];
   }
@@ -1171,20 +1209,20 @@ export function createThemeView({ store, mode = 'theme' }) {
   // How this text appears on a new slide. Only lyrics, transliteration and reference animate.
   function animationRows(L) {
     if (!['lyrics', 'translit', 'reference'].includes(L().kind)) return [];
-    return [
-      section('Animation'),
-      row('Effect', choice('Animation', L, 'animation', TEXT_ANIMATIONS, { nullable: true, play: true })),
-      row('Speed', num(L, 'animation_ms', { min: 50, max: 3000, step: 50, unit: 'ms', inherit: () => draft.transition_ms, play: true, resetTitle: 'Use the speed of the theme' }).el),
+    const on = () => (L().animation ?? draft.transition) !== 'none';
+    return feature('Animation', on, (v) => { L().animation = v ? (draft.transition !== 'none' ? null : 'fade') : 'none'; }, () => [
+      row('Effect', choice('Animation', L, 'animation', TEXT_ANIMATIONS.filter(([value]) => value !== 'none'), { fallback: draft.transition, play: true })),
+      row('Speed', num(L, 'animation_ms', { min: 50, max: 3000, step: 50, unit: 'ms', fallback: () => draft.transition_ms, play: true }).el),
       row('Start', choice('Animation start', L, 'animation_delay', [[0, 'With the others'], [300, 'Short delay'], [600, 'Medium delay'], [1000, 'Long delay']], { numeric: true, play: true })),
       // The bars behind the lines come in with the text, or on their own.
       ...(L().line_bg && ['lyrics', 'translit'].includes(L().kind) ? [
         row('Bar effect', choice('Bar animation', L, 'bar_animation', BAR_ANIMATIONS, { nullable: true, play: true, rebuild: true, inheritLabel: 'With the text' })),
         ...(L().bar_animation ? [
-          row('Bar speed', num(L, 'bar_animation_ms', { min: 50, max: 3000, step: 50, unit: 'ms', inherit: () => L().animation_ms ?? draft.transition_ms, play: true, resetTitle: 'Use the speed of the text' }).el),
+          row('Bar speed', num(L, 'bar_animation_ms', { min: 50, max: 3000, step: 50, unit: 'ms', inherit: () => L().animation_ms ?? draft.transition_ms, play: true, resetTitle: 'Use the speed of the text', resetLabel: 'Same as text' }).el),
           row('Bar start', choice('Bar animation start', L, 'bar_animation_delay', [[0, 'With the text'], [300, 'Short delay'], [600, 'Medium delay'], [1000, 'Long delay']], { numeric: true, play: true })),
         ] : []),
       ] : []),
-    ];
+    ]);
   }
 
   // The size of a group or a layer on the screen, or of a layer inside a group.
@@ -1212,12 +1250,11 @@ export function createThemeView({ store, mode = 'theme' }) {
     return quick;
   }
 
-  // Fill, border, corners and shadow of a shape.
-  function boxRows(L, { shape = false } = {}) {
+  // The fill of a box or shape: none, one color or a gradient. A line or an arrow is drawn in its fill color, so it
+  // always has one (its rows are these, without the checkbox).
+  function fillRows(L) {
     const mode = L().fill_mode;
-    const rows = [
-      row('Fill', choice('Fill', L, 'fill_mode', [['none', 'None'], ['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true })),
-    ];
+    const rows = [row('Fill', choice('Fill', L, 'fill_mode', [['none', 'None'], ['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true }))];
     if (mode !== 'none') {
       rows.push(row(mode === 'gradient' ? 'Color 1' : 'Color', color('Fill color', L, 'fill', BG_PRESETS, null, { alpha: true })));
       if (mode === 'gradient') {
@@ -1227,16 +1264,49 @@ export function createThemeView({ store, mode = 'theme' }) {
       }
       rows.push(row('Fill opacity', num(L, 'fill_opacity', { min: 0, max: 100, step: 5, unit: '%' }).el));
     }
-    if (!shape || L().shape === 'rectangle') rows.push(row('Corner radius', num(L, 'radius', { min: 0, max: 200, step: 2, unit: 'px' }).el));
-    rows.push(row('Border', num(L, 'border_width', { min: 0, max: 20, unit: 'px', rebuild: true }).el));
-    if (L().border_width) {
-      rows.push(
-        row('Border color', color('Border color', L, 'border_color', FG_PRESETS, 'None')),
-        row('Border style', choice('Border style', L, 'border_style', [['solid', 'Solid'], ['dashed', 'Dashed']])),
-      );
-    }
-    rows.push(row('Shadow', choice('Box shadow', L, 'box_shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']])));
     return rows;
+  }
+
+  function borderRows(L, extra = null) {
+    return feature('Border', () => L().border_width > 0, (on) => { L().border_width = on ? 2 : 0; }, () => [
+      row('Width', num(L, 'border_width', { min: 1, max: 20, unit: 'px', rebuild: true }).el),
+      row('Color', color('Border color', L, 'border_color', FG_PRESETS, 'None')),
+      row('Style', choice('Border style', L, 'border_style', [['solid', 'Solid'], ['dashed', 'Dashed']])),
+      ...(extra ? extra() : []),
+    ]);
+  }
+
+  function boxShadowRows(L, label = 'Box shadow') {
+    return feature('Shadow', () => L().box_shadow !== 'none', (on) => { L().box_shadow = on ? 'soft' : 'none'; }, () => [
+      row('Strength', choice(label, L, 'box_shadow', [['soft', 'Soft'], ['strong', 'Strong']])),
+    ]);
+  }
+
+  // The look of a box or shape: a fill, corners, a border and a shadow, each switched on when it is wanted.
+  function boxRows(L, { shape = false, shadow = true, padding = false } = {}) {
+    const gradient = L().fill_mode === 'gradient';
+    // Rounded corners (and the space around text) show with the Fill, or with the Border when there is only a border.
+    const corners = () => [
+      ...(!shape || L().shape === 'rectangle' ? [row('Corner radius', num(L, 'radius', { min: 0, max: 200, step: 2, unit: 'px' }).el)] : []),
+      ...(padding ? [row('Padding', num(L, 'pad', { min: 0, max: 20, step: 0.5, unit: '% of height' }).el)] : []),
+    ];
+    return [
+      ...feature('Fill', () => L().fill_mode !== 'none', (on) => { L().fill_mode = on ? 'solid' : 'none'; }, () => [
+        row('Type', choice('Fill type', L, 'fill_mode', [['solid', 'Solid color'], ['gradient', 'Gradient']], { rebuild: true })),
+        row(gradient ? 'Color 1' : 'Color', color('Fill color', L, 'fill', BG_PRESETS, null, { alpha: true })),
+        ...(gradient
+          ? [
+              row('Color 2', color('Second fill color', L, 'fill2', BG_PRESETS, null, { alpha: true })),
+              row('Direction', num(L, 'angle', { min: 0, max: 360, step: 5, unit: '°' }).el),
+              row('', angleButtons(L, 'angle')),
+            ]
+          : []),
+        row('Opacity', num(L, 'fill_opacity', { min: 0, max: 100, step: 5, unit: '%' }).el),
+        ...corners(),
+      ]),
+      ...borderRows(L, L().fill_mode === 'none' ? corners : null),
+      ...(shadow ? boxShadowRows(L) : []),
+    ];
   }
 
   // The angle in degrees; the field follows the rotate handle on the canvas.
@@ -1303,7 +1373,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     }
     const rows = [];
     if (kind === 'lyrics') {
-      rows.push(row('Versions', choice('Several Bible versions', L, 'layout', [['row', 'Side by side'], ['column', 'One above the other']]), 'Songs show one text. With two or three Bible versions, this decides how they are arranged.'), emptyRow());
+      rows.push(section(KINDS.lyrics[0], 'Each lyrics layer shows one Bible version: the first layer in the list shows the first version, the next layer the second, and so on. To show more versions, add more lyrics layers. A song has one version.'), emptyRow());
     } else if (kind === 'translit') {
       rows.push(section(KINDS.translit[0], 'The Latin transliteration of the song, when it is switched on.'), emptyRow());
     } else if (kind === 'reference') {
@@ -1340,8 +1410,8 @@ export function createThemeView({ store, mode = 'theme' }) {
         rows.push(row('Text', box), emptyRow());
       }
       rows.push(
-        row('Direction', choice('Scroll direction', L, 'marquee_dir', [['left', 'Right to left'], ['right', 'Left to right']])),
-        row('Speed', num(L, 'marquee_speed', { min: 1, max: 60, step: 1, unit: '% of width per second' }).el),
+        row('Direction', choice('Scroll direction', L, 'marquee_dir', [['left', 'Right to left'], ['right', 'Left to right'], ['up', 'Bottom to top'], ['down', 'Top to bottom']])),
+        row('Speed', num(L, 'marquee_speed', { min: 1, max: 60, step: 1, unit: '% of the screen per second' }).el),
       );
     } else if (kind === 'text') {
       const box = textarea('item-text', L().text);
@@ -1362,7 +1432,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     if (tab === 'position') return positionRows(L, !f.parent); // a layer inside a group is placed by the group
     if (isText) {
       if (tab === 'content') return contentRows(id);
-      return [...sizeRows(L, f.parent), row('Opacity', num(L, 'opacity', { min: 0, max: 100, step: 5, unit: '%' }).el), section('Text style'), ...styleRows(L), ...animationRows(L)];
+      return [...sizeRows(L, f.parent), row('Opacity', num(L, 'opacity', { min: 0, max: 100, step: 5, unit: '%' }).el), ...styleRows(L), ...animationRows(L), ...(kind === 'group' ? [] : boxRows(L, { shadow: false, padding: true }))];
     }
     const opacity = row('Opacity', num(L, 'opacity', { min: 0, max: 100, step: 5, unit: '%' }).el);
     if (kind === 'image') {
@@ -1374,14 +1444,8 @@ export function createThemeView({ store, mode = 'theme' }) {
       }
       return [
         row('Corner radius', num(L, 'radius', { min: 0, max: 200, step: 2, unit: 'px' }).el),
-        row('Border', num(L, 'border_width', { min: 0, max: 20, unit: 'px', rebuild: true }).el),
-        ...(L().border_width
-          ? [
-              row('Border color', color('Border color', L, 'border_color', FG_PRESETS, 'None')),
-              row('Border style', choice('Border style', L, 'border_style', [['solid', 'Solid'], ['dashed', 'Dashed']])),
-            ]
-          : []),
-        row('Shadow', choice('Box shadow', L, 'box_shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']])),
+        ...borderRows(L),
+        ...boxShadowRows(L),
       ];
     }
     if (kind === 'qr') {
@@ -1411,8 +1475,7 @@ export function createThemeView({ store, mode = 'theme' }) {
       // Lines and arrows are drawn in the fill color; the border width is how thick they are.
       const mode = L().fill_mode === 'none' ? 'solid' : L().fill_mode;
       if (L().fill_mode === 'none') L().fill_mode = mode;
-      const rows = boxRows(L, { shape: true }).slice(0, mode === 'gradient' ? 6 : 3);
-      return [row('Shape', type.el), ...groupRow(id), ...rows, row('Thickness', num(L, 'border_width', { min: 1, max: 20, unit: 'px' }).el), row('Style', choice('Line style', L, 'border_style', [['solid', 'Solid'], ['dashed', 'Dashed']])), row('Shadow', choice('Shadow', L, 'box_shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']])), opacity];
+      return [row('Shape', type.el), ...groupRow(id), ...fillRows(L), row('Thickness', num(L, 'border_width', { min: 1, max: 20, unit: 'px' }).el), row('Style', choice('Line style', L, 'border_style', [['solid', 'Solid'], ['dashed', 'Dashed']])), ...boxShadowRows(L, 'Shadow'), opacity];
     }
     return [row('Shape', type.el), ...groupRow(id), ...boxRows(L, { shape: true }), opacity];
   }
@@ -1447,50 +1510,11 @@ export function createThemeView({ store, mode = 'theme' }) {
   // Settings that belong to the theme as a whole (for a design: to the slide on the canvas). The name is changed in the list.
   function themeRows() {
     const T = () => draft;
-    const others = rows().filter((t) => t.id !== currentId);
-    const copy = createSelect({ label: 'Copy layers from', placeholder: 'Choose a theme' });
-    copy.setOptions(others.map((t) => ({ value: String(t.id), label: t.name, icon: () => themeSwatch(t, store, { design }) })));
-    const copyBtn = button('Copy layers', async () => {
-      const t = byId()[Number(copy.value)];
-      if (!t) return;
-      const ok = await confirmDialog({
-        openModal,
-        title: 'Copy layers',
-        confirmLabel: 'Replace layers',
-        build(body) {
-          const p = el('div', 'confirm-text');
-          p.append('Replace this theme\'s layers with the layers of ', el('strong', '', t.name), '? You can undo this.');
-          body.append(p);
-        },
-      });
-      if (!ok) return;
-      draft.layers = clone(t.theme.layers);
-      selected = firstId();
-      drawPreview();
-      renderLayers();
-      canvas.refresh();
-      syncCanvas();
-      renderPanel();
-      commit();
-    });
-    const copyWrap = el('div', 'theme-row');
-    copyWrap.append(copy.el, copyBtn);
     return [
-      ...(design ? [] : [row('Start from', copyWrap, 'Starting points: copy the layers of another theme, then change them.')]),
-      section('Text style', 'Every layer starts from this style. A single layer can override it.'),
-      row('Font', fontControl('Font', T, 'font')),
-      row('Weight', choice('Weight', T, 'weight', [[400, 'Regular'], [500, 'Medium'], [700, 'Bold']], { numeric: true })),
-      row('Color', color('Text color', T, 'color', FG_PRESETS)),
-      row('Align', choice('Alignment', T, 'align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right'], ['justify', 'Justify']])),
-      row('Shadow', choice('Shadow', T, 'shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong']])),
-      row('Line spacing', num(T, 'line_height', { min: 0.5, max: 4, step: 0.05, unit: '× text size' }).el),
       ...(design ? [] : [
         section('Songs'),
-        row('Lines per slide', choice('Lines per slide', T, 'max_lines', [[0, 'Follow the setting'], [1, '1 line'], [2, '2 lines'], [3, '3 lines'], [4, '4 lines'], [6, '6 lines']], { numeric: true }), 'Longer song stanzas are split into slides of at most this many lines. "Follow the setting" uses Settings → Display. The preview shows the first slide of the song lyrics sample.'),
+        row('Lines per slide', choice('Lines per slide', T, 'max_lines', [[0, 'Follow the setting'], [1, '1 line'], [2, '2 lines'], [3, '3 lines'], [4, '4 lines'], [6, '6 lines']], { numeric: true }), 'Longer song stanzas are split into slides of at most this many lines. "Follow the setting" uses Settings → Display.'),
       ]),
-      section('Animation'),
-      row('Animation', choice('Animation', T, 'transition', TEXT_ANIMATIONS, { play: true })),
-      row('Speed', num(T, 'transition_ms', { min: 50, max: 3000, step: 50, unit: 'ms', play: true }).el),
       section('Background'),
       ...backgroundRows(),
     ];
@@ -1535,22 +1559,16 @@ export function createThemeView({ store, mode = 'theme' }) {
     header.replaceChildren();
     $('theme-props-title').textContent = 'Properties';
     if (!draft) { tabBar.hidden = true; return; }
-    modeButtons.layer.setAttribute('aria-selected', String(panelMode === 'layer'));
-    modeButtons.theme.setAttribute('aria-selected', String(panelMode === 'theme'));
-    const layerMode = panelMode === 'layer';
-    if (layerMode && picks.size > 1) {
+    // With nothing selected (a click outside every layer) the panel shows the whole theme.
+    if (picks.size > 1) {
       tabBar.hidden = true;
       header.append(el('div', 'selected-banner', `${picks.size} layers selected`));
       form.append(...multiRows());
       return;
     }
-    const f = layerMode ? find(selected) : null;
+    const f = find(selected);
     tabBar.hidden = !f;
-    if (!layerMode) { form.append(...themeRows()); return; }
-    if (!f) {
-      form.append(hint(`Click a layer on the canvas, or choose it in the Layers list. To change ${design ? 'the background or text style of this slide' : 'the whole theme'}, use "${design ? 'This slide' : 'Whole theme'}".`));
-      return;
-    }
+    if (!f) { form.append(...themeRows()); return; }
     const L = () => layerOf(selected);
     const nameField = input('layer-name', L().name, nameOf(L()));
     nameField.setAttribute('aria-label', 'Layer name');
@@ -1811,7 +1829,8 @@ export function createThemeView({ store, mode = 'theme' }) {
     deck = design ? clone(t.slides) : [clone(t.theme)];
     slideAt = 0;
     draft = deck[0];
-    selected = firstId();
+    selected = null; // nothing is selected when a theme opens, so the panel shows the whole theme
+    picks = new Set();
     history = [];
     hIndex = -1;
     pushHistory();
@@ -2040,11 +2059,6 @@ export function createThemeView({ store, mode = 'theme' }) {
         showError(e, 'Could not create design');
       }
     });
-  } else {
-    const sampleSel = createSelect({ label: 'Preview content', onChange: (v) => { sample = v; drawPreview(); } });
-    sampleSel.setOptions(Object.entries(SAMPLES).map(([value, s]) => ({ value, label: s.label })));
-    sampleSel.setValue(sample);
-    $('theme-sample-slot').append(sampleSel.el);
   }
 
   // ----- the screen shape of the preview -----

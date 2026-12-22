@@ -655,6 +655,12 @@ async fn list_themes(s: State<'_, Dbs>) -> Result<Vec<themes::ThemeRow>, String>
     themes::list(&c).map_err(err)
 }
 
+/// The areas of built-in content (such as "themes") that were upgraded when the app started, so the user can be told. Returned once.
+#[tauri::command]
+async fn take_upgrades() -> Vec<String> {
+    events::take_upgraded()
+}
+
 #[tauri::command]
 async fn create_theme(s: State<'_, Dbs>, name: String, theme: themes::Theme) -> Result<i64, String> {
     let c = s.events.lock().map_err(err)?;
@@ -1171,6 +1177,7 @@ pub fn run() {
             set_item_background,
             set_item_transition,
             list_themes,
+            take_upgrades,
             get_app_version,
             get_app_build,
             take_opened_files,

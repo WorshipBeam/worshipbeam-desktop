@@ -2,6 +2,13 @@
 // the app needs no icon package and no network. Add an icon by copying its shapes from lucide.dev.
 // icon(name) returns an <svg> that takes its color from the surrounding text (currentColor).
 const SHAPES = {
+  'align-left': [['path', { d: 'M21 5H3' }], ['path', { d: 'M15 12H3' }], ['path', { d: 'M17 19H3' }]],
+  'align-center': [['path', { d: 'M21 5H3' }], ['path', { d: 'M17 12H7' }], ['path', { d: 'M19 19H5' }]],
+  'align-right': [['path', { d: 'M21 5H3' }], ['path', { d: 'M21 12H9' }], ['path', { d: 'M21 19H7' }]],
+  'align-justify': [['path', { d: 'M3 5h18' }], ['path', { d: 'M3 12h18' }], ['path', { d: 'M3 19h18' }]],
+  'align-vertical-start': [['rect', { width: 14, height: 6, x: 5, y: 16, rx: 2 }], ['rect', { width: 10, height: 6, x: 7, y: 6, rx: 2 }], ['path', { d: 'M2 2h20' }]],
+  'align-vertical-center': [['rect', { width: 14, height: 6, x: 5, y: 16, rx: 2 }], ['rect', { width: 10, height: 6, x: 7, y: 2, rx: 2 }], ['path', { d: 'M2 12h20' }]],
+  'align-vertical-end': [['rect', { width: 14, height: 6, x: 5, y: 2, rx: 2 }], ['rect', { width: 10, height: 6, x: 7, y: 12, rx: 2 }], ['path', { d: 'M2 22h20' }]],
   play: [['path', { d: 'M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z' }]],
   pause: [['rect', { x: 14, y: 3, width: 5, height: 18, rx: 1 }], ['rect', { x: 5, y: 3, width: 5, height: 18, rx: 1 }]],
   'volume-2': [
