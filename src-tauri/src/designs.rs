@@ -21,6 +21,8 @@ pub struct DesignRow {
     pub name: String,
     /// At least one.
     pub slides: Vec<Theme>,
+    /// Made by a newer version of the app: it can be shown and deleted, not changed.
+    pub newer: bool,
 }
 
 pub fn init(conn: &Connection) -> rusqlite::Result<()> {
@@ -76,7 +78,17 @@ fn from_json(json: &str) -> Vec<Theme> {
         Some(_) => Vec::new(),
         None => vec![value],
     };
-    let mut slides: Vec<Theme> = items.into_iter().filter_map(|v| serde_json::from_value(v).ok()).filter_map(|t| check(t).ok()).collect();
+    let mut slides: Vec<Theme> = items
+        .into_iter()
+        .filter_map(Theme::read)
+        .filter_map(|mut t| {
+            if !t.is_newer() {
+                return check(t).ok();
+            }
+            t.layers.retain(|l| only_design_layers(std::slice::from_ref(l)));
+            Some(t)
+        })
+        .collect();
     slides.truncate(MAX_SLIDES);
     if slides.is_empty() { vec![Theme::default()] } else { slides }
 }
@@ -102,7 +114,8 @@ pub fn list(conn: &Connection) -> rusqlite::Result<Vec<DesignRow>> {
     let mut out = Vec::new();
     for row in rows {
         let (id, name, json) = row?;
-        out.push(DesignRow { id, name, slides: from_json(&json) });
+        let slides = from_json(&json);
+        out.push(DesignRow { id, name, newer: slides.iter().any(Theme::is_newer), slides });
     }
     Ok(out)
 }

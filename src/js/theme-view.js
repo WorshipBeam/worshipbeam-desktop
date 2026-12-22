@@ -124,6 +124,7 @@ export function createThemeView({ store, mode = 'theme' }) {
   const noun = design ? 'slide' : 'theme';     // as the .wbslide and .wbtheme files call them
   const listNoun = design ? 'design' : 'theme'; // what the list on the left holds
   let currentId = null;
+  let locked = false;         // the theme comes from a newer version of the app: it is shown, not changed
   let draft = null;           // the theme being edited: the slide `slideAt` of `deck`
   let deck = [];              // every slide of the design being edited (a theme has just one)
   let slideAt = 0;
@@ -157,6 +158,14 @@ export function createThemeView({ store, mode = 'theme' }) {
     renderRow(r, t) {
       r.classList.toggle('multi', themePicks.size > 1 && themePicks.has(t.id));
       r.append(themeSwatch(t, store, { design }), el('span', 'grow', t.name));
+      if (t.newer) {
+        const mark = el('span', 'compat-mark');
+        mark.setAttribute('role', 'img');
+        mark.setAttribute('aria-label', 'Made with a newer version');
+        mark.title = 'Made with a newer version of WorshipBeam';
+        mark.append(icon('triangle-alert', 14));
+        r.append(mark);
+      }
       if (!design && t.id === defaultId()) r.append(el('span', 'dim', 'default'));
     },
     onSelect: async (t) => {
@@ -298,6 +307,7 @@ export function createThemeView({ store, mode = 'theme' }) {
 
   // Nothing to edit (the last slide was deleted): the canvas and the panels are emptied.
   function showNone() {
+    lock(false);
     deck = [];
     slideAt = 0;
     draft = null;
@@ -371,6 +381,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     $('theme-unsaved').hidden = !dirty;
   }
   function save() {
+    if (locked) return;
     dirty = true;
     syncSave();
   }
@@ -1817,7 +1828,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     syncSlideTools();
     $('btn-undo').disabled = hIndex <= 0;
     $('btn-redo').disabled = hIndex >= history.length - 1;
-    $('btn-theme-duplicate').disabled = !currentId || themePicks.size > 1;
+    $('btn-theme-duplicate').disabled = !currentId || locked || themePicks.size > 1;
   }
 
   const add = createSelect({ label: 'Add a layer', placeholder: 'Add layer', onChange: (value) => { add.setValue(''); addLayer(value); } });
@@ -1825,6 +1836,18 @@ export function createThemeView({ store, mode = 'theme' }) {
   $('layer-add-slot').append(add.el);
   $('btn-undo').addEventListener('click', undo);
   $('btn-redo').addEventListener('click', redo);
+
+  // ----- themes from a newer version -----
+  const banner = el('div', 'compat-banner', `This ${listNoun} was made with a newer version of WorshipBeam and may not look right. Update the app to edit it.`);
+  banner.setAttribute('role', 'status');
+  banner.hidden = true;
+  $('theme-canvas-wrap').closest('.canvas-stage').before(banner);
+  // Everything that edits goes quiet, so what this version does not know cannot be lost.
+  function lock(on) {
+    locked = on;
+    banner.hidden = !on;
+    for (const id of ['theme-form', 'layers-host', 'theme-canvas-wrap', 'layer-add-slot', ...(design ? ['slides-host'] : [])]) $(id).inert = on;
+  }
 
   // ----- choosing and managing themes -----
   function choose(id) {
@@ -1834,6 +1857,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     syncSave();
     if (themePicks.size) { themePicks.clear(); markThemes(); }
     currentId = id;
+    lock(!!t.newer);
     name = t.name;
     deck = design ? clone(t.slides) : [clone(t.theme)];
     slideAt = 0;
@@ -1873,7 +1897,7 @@ export function createThemeView({ store, mode = 'theme' }) {
   }
 
   async function duplicateTheme() {
-    if (!draft) return;
+    if (!draft || locked) return;
     // The copy takes the draft as it is on screen, unsaved changes included; the original keeps its saved version.
     try {
       const id = await (design ? api.createDesign : api.createTheme)(`${name} copy`, design ? deck : draft);
@@ -1890,7 +1914,7 @@ export function createThemeView({ store, mode = 'theme' }) {
   // A rename is saved at once, apart from the unsaved edits on the canvas, which stay unsaved.
   function renameCurrent() {
     const id = currentId;
-    if (!id) return;
+    if (!id || locked) return;
     renameInList({
       list: themeList,
       index: themeList.items.findIndex((t) => t.id === id),
@@ -1940,11 +1964,11 @@ export function createThemeView({ store, mode = 'theme' }) {
       const several = themePicks.size > 1;
       const act = (fn) => () => { if (several || t.id === currentId) fn(); };
       return [
-        { label: 'Rename', keys: 'F2', disabled: several, onClick: act(renameCurrent) },
-        { label: 'Duplicate', disabled: several, onClick: act(duplicateTheme) },
+        { label: 'Rename', keys: 'F2', disabled: several || !!t.newer, onClick: act(renameCurrent) },
+        { label: 'Duplicate', disabled: several || !!t.newer, onClick: act(duplicateTheme) },
         ...(design ? [] : [{ label: 'Use as default', disabled: several || t.id === defaultId(), onClick: act(setDefaultTheme) }]),
         'separator',
-        { label: 'Export…', disabled: several, onClick: act(exportTheme) },
+        { label: 'Export…', disabled: several || !!t.newer, onClick: act(exportTheme) },
         'separator',
         { label: several ? `Delete ${themePicks.size} ${listNoun}s` : 'Delete', onClick: act(removeTheme) },
       ];

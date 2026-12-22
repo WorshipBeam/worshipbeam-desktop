@@ -305,6 +305,8 @@ impl Background {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Theme {
+    /// The newest theme feature used here (see `FORMAT`). Worked out on every save.
+    pub format: u32,
     // The text style every layer starts from.
     /// "sans" (the bundled default) or the name of an installed font.
     pub font: String,
@@ -333,6 +335,7 @@ pub struct Theme {
 impl Default for Theme {
     fn default() -> Self {
         Theme {
+            format: 1,
             font: "sans".into(),
             weight: 500,
             color: "#ffffff".into(),
@@ -526,9 +529,84 @@ impl Layer {
     }
 }
 
+/// The newest theme format this version draws and edits. Raise it, and `Layer::format`, whenever a theme can hold
+/// something that the versions before cannot show: they then warn and leave the theme as it is. 1 is what 1.0.1 reads.
+pub const FORMAT: u32 = 2;
+
+/// Why a theme from a newer version is not saved, copied or exported: what this version does not know would be lost.
+pub const NEWER: &str = "This was made with a newer version of WorshipBeam. Update the app to change it.";
+
+impl Layer {
+    /// The oldest theme format that shows this layer (and its members) as it is.
+    fn format(&self) -> u32 {
+        let text = !["group", "shape", "image", "qr"].contains(&self.kind.as_str());
+        let boxed = text && (self.fill_mode != "none" || (self.border_width > 0 && self.border_color.is_some()));
+        let up_down = self.kind == "marquee" && ["up", "down"].contains(&self.marquee_dir.as_str());
+        let one_version = self.kind == "lyrics" && self.versions == "one";
+        let own = if self.kind == "qr" || boxed || up_down || one_version { 2 } else { 1 };
+        self.children.iter().map(Layer::format).fold(own, u32::max)
+    }
+}
+
+/// `value` laid over `base` one field at a time, keeping only the fields that still pass `ok`.
+fn keep_known<T: serde::de::DeserializeOwned>(mut base: serde_json::Value, value: &serde_json::Value, ok: impl Fn(T) -> bool) -> serde_json::Value {
+    for (key, v) in value.as_object().into_iter().flatten() {
+        if ["format", "layers", "children", "id", "kind"].contains(&key.as_str()) {
+            continue;
+        }
+        let mut trial = base.clone();
+        trial[key.as_str()] = v.clone();
+        if serde_json::from_value::<T>(trial.clone()).is_ok_and(&ok) {
+            base = trial;
+        }
+    }
+    base
+}
+
+/// As much of a layer from a newer version as this one understands. None for a kind of layer it does not know.
+fn salvage_layer(value: &serde_json::Value, in_group: bool, ids: &mut std::collections::HashSet<String>) -> Option<Layer> {
+    let valid = |mut l: Layer| l.validate(in_group).is_ok();
+    let base = serde_json::to_value(Layer { id: value["id"].as_str()?.into(), kind: value["kind"].as_str()?.into(), ..Layer::default() }).ok()?;
+    let mut layer: Layer = serde_json::from_value(keep_known(base, value, valid)).ok()?;
+    layer.validate(in_group).ok()?;
+    if !ids.insert(layer.id.clone()) {
+        return None;
+    }
+    if layer.kind == "group" {
+        layer.children = value["children"].as_array().into_iter().flatten().filter_map(|c| salvage_layer(c, true, ids)).collect();
+    }
+    Some(layer)
+}
+
+/// A theme made by a newer version, drawn as well as this one can. It keeps its format number, so it is never saved
+/// over the original.
+fn salvage(value: &serde_json::Value, format: u32) -> Theme {
+    let base = serde_json::to_value(Theme { layers: Vec::new(), ..Theme::default() }).expect("themes serialize");
+    let mut theme: Theme = serde_json::from_value(keep_known(base, value, |t: Theme| t.validate().is_ok())).unwrap_or_default();
+    let mut ids = std::collections::HashSet::new();
+    theme.layers = value["layers"].as_array().into_iter().flatten().filter_map(|l| salvage_layer(l, false, &mut ids)).take(MAX_LAYERS).collect();
+    theme.format = format;
+    theme
+}
+
 impl Theme {
+    pub fn is_newer(&self) -> bool {
+        self.format > FORMAT
+    }
+
+    /// A stored theme. One that is damaged gives None.
+    pub fn read(value: serde_json::Value) -> Option<Theme> {
+        match value["format"].as_u64() {
+            Some(f) if f > u64::from(FORMAT) => Some(salvage(&value, u32::try_from(f).unwrap_or(u32::MAX))),
+            _ => serde_json::from_value::<Theme>(value).ok().and_then(|t| t.validate().ok()),
+        }
+    }
+
     /// Checks every value and returns the theme with colors normalized.
     pub fn validate(mut self) -> Result<Theme, String> {
+        if self.is_newer() {
+            return Err(NEWER.into());
+        }
         check_style(Some(&self.font), Some(self.weight), Some(&self.align), None, Some(&self.shadow))?;
         self.color = hex(&self.color).ok_or("Choose a valid text color.")?;
         within(self.line_height, 0.5, 4.0, "Line spacing")?;
@@ -550,6 +628,7 @@ impl Theme {
         if !ids.into_iter().all(|id| seen.insert(id)) {
             return Err("Two layers have the same id.".into());
         }
+        self.format = self.layers.iter().map(Layer::format).max().unwrap_or(1);
         Ok(self)
     }
 
@@ -588,6 +667,8 @@ pub struct ThemeRow {
     pub id: i64,
     pub name: String,
     pub theme: Theme,
+    /// Made by a newer version of the app: it can be shown and deleted, not changed.
+    pub newer: bool,
 }
 
 // ---------- the starting themes ----------
@@ -739,8 +820,8 @@ pub fn list(conn: &Connection) -> rusqlite::Result<Vec<ThemeRow>> {
     for row in rows {
         let (id, name, json) = row?;
         // A damaged row falls back to the default look instead of breaking the list.
-        let theme = serde_json::from_str(&json).ok().and_then(|t: Theme| t.validate().ok()).unwrap_or_default();
-        out.push(ThemeRow { id, name, theme });
+        let theme = serde_json::from_str(&json).ok().and_then(Theme::read).unwrap_or_default();
+        out.push(ThemeRow { id, name, newer: theme.is_newer(), theme });
     }
     Ok(out)
 }
@@ -1052,6 +1133,35 @@ mod tests {
         assert_eq!(counts, (1, 2));
         reset(&c).unwrap(); // doing it again is harmless
         assert_eq!(list(&c).unwrap().len(), NAMES.len());
+    }
+
+    #[test]
+    fn the_format_says_when_a_theme_needs_this_version() {
+        assert!(presets().into_iter().all(|(_, t)| t.validate().unwrap().format == 1));
+        let format = |l: Layer| theme_with(vec![l]).validate().unwrap().format;
+        assert_eq!(format(Layer { versions: "one".into(), ..layer("a", "lyrics") }), 2);
+        assert_eq!(format(Layer { fill_mode: "solid".into(), ..layer("a", "text") }), 2);
+        assert_eq!(format(Layer { fill_mode: "solid".into(), ..layer("a", "shape") }), 1);
+    }
+
+    #[test]
+    fn a_newer_theme_is_shown_as_far_as_possible_and_never_saved_over() {
+        let c = db();
+        let json = r##"{"format":9,"color":"#ff0000","shadow":"glow","sparkle":true,"layers":[
+            {"id":"a","kind":"text","text":"Hi","align":"diagonal","w":50},
+            {"id":"b","kind":"hologram"},
+            {"id":"g","kind":"group","children":[{"id":"c","kind":"lyrics"},{"id":"d","kind":"hologram"}]}]}"##;
+        c.execute("UPDATE themes SET json=?1 WHERE id=1", params![json]).unwrap();
+        let row = list(&c).unwrap().remove(0);
+        assert!(row.newer);
+        assert_eq!((row.theme.color.as_str(), row.theme.shadow.as_str()), ("#ff0000", "soft"));
+        assert_eq!(row.theme.layers.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), ["a", "g"]);
+        assert_eq!((row.theme.layers[0].text.as_str(), row.theme.layers[0].w, row.theme.layers[0].align.clone()), ("Hi", 50.0, None));
+        assert_eq!(row.theme.layers[1].children.len(), 1);
+        assert_eq!(update(&c, 1, "Renamed", row.theme.clone()).unwrap_err(), NEWER);
+        assert_eq!(create(&c, "Copy", row.theme).unwrap_err(), NEWER);
+        let stored: String = c.query_row("SELECT json FROM themes WHERE id=1", [], |r| r.get(0)).unwrap();
+        assert_eq!(stored, json);
     }
 
     #[test]

@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Bible book names: the book list, history and search results show English names, and Settings can switch them to the Bible's language. A new display setting shows the book on the screen in English or in English with the Bible's own name, such as John (യോഹന്നാൻ) 3:16.
+- A warning on themes and designs made with a newer version of WorshipBeam. They are shown as well as possible and cannot be changed until the app is updated. Theme and design files that use new features are refused by 1.0.1 instead of showing wrongly.
 - A lyrics layer in a theme can show all the Bible versions in its box, as before, or one version per box, so each version can be placed and styled on its own.
 - A QR code layer for themes and designed slides: type a web address, payment link or phone number, and choose the code color, background and margin. Useful for a giving page or a welcome form.
 - Live video as a background: choose a camera or capture card in the background picker, for the default background and for events and items.

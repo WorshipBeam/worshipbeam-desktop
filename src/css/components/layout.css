@@ -280,6 +280,11 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .canvas-bleed { padding: 22px; overflow: hidden; }
 .canvas-wrap { position: relative; width: 100%; background: repeating-conic-gradient(#4a4d52 0% 25%, #3a3d41 0% 50%) 0 0 / 20px 20px; } /* shows through a preview with no background; dark in both app themes, as most text is light */
 .canvas-bleed + .form-hint { margin: 0 22px; }
+.compat-banner { margin: 6px 8px 0; padding: 6px 10px; border-radius: var(--radius); background: var(--warn); color: #201800; font-weight: 500; }
+.compat-banner[hidden] { display: none; }
+.compat-mark { flex: none; display: inline-flex; color: var(--warn); }
+.listbox:focus .row[aria-selected="true"] .compat-mark { color: inherit; }
+.themes-panes [inert] { opacity: 0.55; }
 .canvas-overlay { position: absolute; inset: 0; z-index: 5; touch-action: none; user-select: none; -webkit-user-select: none; }
 .canvas-overlay:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: 3px; }
 .canvas-item { position: absolute; box-sizing: border-box; }
