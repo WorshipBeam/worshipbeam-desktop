@@ -5,7 +5,7 @@
 use crate::songs::{self, SongInput};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 const FORMAT: &str = "worshipbeam-songs";
 /// A songs file bigger than this is not a songs file.
@@ -70,6 +70,11 @@ fn identity(title: &str, lang: &str, body: &str) -> String {
 }
 
 impl FileSong {
+    /// Whether the song brings its own transliteration (`~` lines).
+    pub fn has_translit(&self) -> bool {
+        self.body.lines().any(|l| l.starts_with('~'))
+    }
+
     /// Why this song cannot be added, if it cannot. Such a song never counts as seen, so it cannot hide another one.
     pub fn why_not(&self) -> Option<String> {
         self.problem.clone().or_else(|| songs::check(&self.title, &self.lang, &self.body).err().map(|e| e.0.to_string()))
@@ -88,38 +93,71 @@ fn lyrics_identity(lang: &str, body: &str) -> Option<String> {
     (!words.is_empty()).then(|| format!("{}\0{words}", lang.trim().to_ascii_lowercase()))
 }
 
-/// The songs already in the library, and those met so far in the file being imported.
-pub struct Seen {
-    exact: HashSet<String>,
-    lyrics: HashSet<String>,
+/// What importing one of the chosen songs would do.
+#[derive(Debug, PartialEq, Clone)]
+pub enum Verdict {
+    New,
+    InLibrary,
+    /// The same song as the one at this index of the chosen songs, which is the copy that is kept.
+    Repeated(usize),
+    Invalid(String),
 }
 
-impl Seen {
-    /// `songs` are the ones about to be imported: comparing lyrics is only prepared when one of them asks for it.
-    pub fn new(conn: &Connection, songs: &[FileSong]) -> Result<Self, String> {
-        let by_lyrics = songs.iter().any(|s| s.match_lyrics);
-        let mut seen = Seen { exact: HashSet::new(), lyrics: HashSet::new() };
-        let mut st = conn.prepare("SELECT title, lang, body FROM songs").map_err(|e| e.to_string())?;
-        let mut rows = st.query([]).map_err(|e| e.to_string())?;
-        while let Some(r) = rows.next().map_err(|e| e.to_string())? {
-            let get = |i| r.get::<_, String>(i).map_err(|e| e.to_string());
-            let (title, lang, body) = (get(0)?, get(1)?, get(2)?);
-            seen.exact.insert(identity(&title, &lang, &body));
-            if by_lyrics {
-                seen.lyrics.extend(lyrics_identity(&lang, &body));
-            }
+/// A verdict for every song, in order. Of the copies of one song in the files, the first with its own transliteration
+/// is the new one, or the first of all when none has it. `progress(done)` is called before each song.
+pub fn plan(conn: &Connection, songs: &[FileSong], progress: &dyn Fn(usize)) -> Result<Vec<Verdict>, String> {
+    // Comparing lyrics is only prepared when one of the songs asks for it.
+    let by_lyrics = songs.iter().any(|s| s.match_lyrics);
+    let (mut library, mut library_lyrics) = (HashSet::new(), HashSet::new());
+    let mut st = conn.prepare("SELECT title, lang, body FROM songs").map_err(|e| e.to_string())?;
+    let mut rows = st.query([]).map_err(|e| e.to_string())?;
+    while let Some(r) = rows.next().map_err(|e| e.to_string())? {
+        let get = |i| r.get::<_, String>(i).map_err(|e| e.to_string());
+        let (title, lang, body) = (get(0)?, get(1)?, get(2)?);
+        library.insert(identity(&title, &lang, &body));
+        if by_lyrics {
+            library_lyrics.extend(lyrics_identity(&lang, &body));
         }
-        Ok(seen)
     }
 
-    /// Whether the song is not there yet. It counts as there from now on.
-    pub fn insert(&mut self, s: &FileSong) -> bool {
-        let new = self.exact.insert(identity(&s.title, &s.lang, &s.body));
-        match lyrics_identity(&s.lang, &s.body).filter(|_| s.match_lyrics) {
-            Some(words) => self.lyrics.insert(words) && new,
-            None => new,
+    // A group is one song met in the files: `kept[group]` is the copy to import.
+    let mut kept: Vec<usize> = Vec::new();
+    let (mut exact, mut lyrics) = (HashMap::new(), HashMap::new());
+    let mut found: Vec<Result<usize, Verdict>> = Vec::with_capacity(songs.len());
+    for (i, s) in songs.iter().enumerate() {
+        progress(i);
+        if let Some(why) = s.why_not() {
+            found.push(Err(Verdict::Invalid(why)));
+            continue;
         }
+        let same = identity(&s.title, &s.lang, &s.body);
+        let words = lyrics_identity(&s.lang, &s.body).filter(|_| s.match_lyrics);
+        if library.contains(&same) || words.as_ref().is_some_and(|w| library_lyrics.contains(w)) {
+            found.push(Err(Verdict::InLibrary));
+            continue;
+        }
+        let group = exact.get(&same).or_else(|| words.as_ref().and_then(|w| lyrics.get(w))).copied().unwrap_or_else(|| {
+            kept.push(i);
+            kept.len() - 1
+        });
+        if s.has_translit() && !songs[kept[group]].has_translit() {
+            kept[group] = i;
+        }
+        exact.insert(same, group);
+        if let Some(w) = words {
+            lyrics.insert(w, group);
+        }
+        found.push(Ok(group));
     }
+    Ok(found
+        .into_iter()
+        .enumerate()
+        .map(|(i, f)| match f {
+            Ok(group) if kept[group] == i => Verdict::New,
+            Ok(group) => Verdict::Repeated(kept[group]),
+            Err(verdict) => verdict,
+        })
+        .collect())
 }
 
 /// The songs of a `.wbsongs` file.
@@ -135,21 +173,24 @@ pub fn parse(text: &str) -> Result<Vec<FileSong>, String> {
 }
 
 /// Adds songs to the library in one transaction. `search_extra[i]` is the Latin spelling of song `i`, for search.
-/// Songs that are already there are skipped, unless the user asked for the `duplicates` too. `progress(done)` is called
-/// before each song.
-pub fn add(conn: &Connection, songs: Vec<FileSong>, search_extra: &[Option<String>], duplicates: bool, progress: &dyn Fn(usize)) -> Result<ImportResult, String> {
-    let mut seen = Seen::new(conn, &songs)?;
+/// Songs in the library and repeats within the files are skipped, unless the user asked for the `duplicates` too. `progress(stage, done)` is called
+/// before each song, while "checking" for repeats and then while "adding".
+pub fn add(conn: &Connection, songs: Vec<FileSong>, search_extra: &[Option<String>], duplicates: bool, progress: &dyn Fn(&'static str, usize)) -> Result<ImportResult, String> {
+    let verdicts = plan(conn, &songs, &|done| progress("checking", done))?;
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     let mut result = ImportResult { added: 0, skipped: 0, invalid: 0 };
-    for (i, s) in songs.into_iter().enumerate() {
-        progress(i);
-        if s.why_not().is_some() {
-            result.invalid += 1;
-            continue;
-        }
-        if !seen.insert(&s) && !duplicates {
-            result.skipped += 1;
-            continue;
+    for (i, (s, verdict)) in songs.into_iter().zip(verdicts).enumerate() {
+        progress("adding", i);
+        match verdict {
+            Verdict::Invalid(_) => {
+                result.invalid += 1;
+                continue;
+            }
+            Verdict::InLibrary | Verdict::Repeated(_) if !duplicates => {
+                result.skipped += 1;
+                continue;
+            }
+            _ => {}
         }
         let extra = search_extra.get(i).cloned().flatten();
         let input = SongInput { title: s.title, lang: s.lang, body: s.body, stanzas: None, author: s.author, key: s.key, search_extra: extra };
@@ -186,7 +227,7 @@ mod tests {
     }
 
     fn import(c: &Connection, text: &str) -> Result<ImportResult, String> {
-        add(c, parse(text)?, &[], false, &|_| {})
+        add(c, parse(text)?, &[], false, &|_, _| {})
     }
 
     #[test]
@@ -194,7 +235,7 @@ mod tests {
         let c = library();
         let song = |title: &str, body: &str| FileSong { title: title.into(), lang: "en".into(), body: body.into(), match_lyrics: true, ..Default::default() };
         let songs = vec![song("", "Same words"), song("Titled", "Same words"), song("A", ""), song("B", "")];
-        assert_eq!(add(&c, songs, &[], false, &|_| {}).unwrap(), ImportResult { added: 1, skipped: 0, invalid: 3 });
+        assert_eq!(add(&c, songs, &[], false, &|_, _| {}).unwrap(), ImportResult { added: 1, skipped: 0, invalid: 3 });
     }
 
     #[test]
@@ -202,7 +243,18 @@ mod tests {
         let c = library();
         let song = |title: &str, body: &str| FileSong { title: title.into(), lang: "en".into(), body: body.into(), match_lyrics: true, ..Default::default() };
         let songs = vec![song("One", "[G] [C]"), song("Two", "[Am] [F]")];
-        assert_eq!(add(&c, songs, &[], false, &|_| {}).unwrap(), ImportResult { added: 2, skipped: 0, invalid: 0 });
+        assert_eq!(add(&c, songs, &[], false, &|_, _| {}).unwrap(), ImportResult { added: 2, skipped: 0, invalid: 0 });
+    }
+
+    #[test]
+    fn repeats_in_the_files_keep_the_copy_with_transliteration() {
+        let c = library();
+        song(&c, "Old", "en", "Already here");
+        let song = |title: &str, body: &str| FileSong { title: title.into(), lang: "en".into(), body: body.into(), match_lyrics: true, ..Default::default() };
+        let songs = vec![song("One", "Same words"), song("Two", "Same, words\n~same words"), song("Three", "Same words"), song("Old again", "Already here"), song("", "x")];
+        let verdicts = plan(&c, &songs, &|_| {}).unwrap();
+        assert_eq!(verdicts[..4], [Verdict::Repeated(1), Verdict::New, Verdict::Repeated(1), Verdict::InLibrary]);
+        assert!(matches!(verdicts[4], Verdict::Invalid(_)));
     }
 
     #[test]
@@ -210,7 +262,7 @@ mod tests {
         let c = library();
         song(&c, "Amazing", "en", "Amazing grace");
         let (text, _) = export_all(&c);
-        assert_eq!(add(&c, parse(&text).unwrap(), &[], true, &|_| {}).unwrap(), ImportResult { added: 1, skipped: 0, invalid: 0 });
+        assert_eq!(add(&c, parse(&text).unwrap(), &[], true, &|_, _| {}).unwrap(), ImportResult { added: 1, skipped: 0, invalid: 0 });
         let n: i64 = c.query_row("SELECT COUNT(*) FROM songs", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 2);
     }

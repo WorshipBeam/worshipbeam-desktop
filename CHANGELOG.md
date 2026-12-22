@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Song import has tabs for all, new, repeated and rejected songs. Songs repeated within the chosen files are now told apart from songs already in the library, the preview names the copy that is kept, and a copy with transliteration is preferred.
 - The video and audio players in the grid view of an event have the Repeat button again.
 - The background picker chooses the kind of background (color, picture or video, live video) from a dropdown, and its rows line up.
 - The Screens tab has a list of screens and a list of streams beside the settings of the chosen one, with a right-click menu and a resizable divider.

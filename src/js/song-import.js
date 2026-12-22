@@ -2,6 +2,7 @@ import * as api from './api.js';
 import { openModal } from './components/modal.js';
 import { createListbox } from './components/listbox.js';
 import { createSelect } from './components/select.js';
+import { createTabs } from './components/tabs.js';
 import { pushDropHandler } from './media.js';
 import { canTransliterate, autoTransliterate } from './columns.js';
 import { el, button, checkbox, languageName } from './components/form.js';
@@ -25,7 +26,15 @@ function takes(source, paths) {
   const others = SOURCES.flatMap((s) => s.extensions ?? []).filter((e) => e !== 'xml');
   return paths.every((p) => (source.extensions ? source.extensions.includes(extensionOf(p)) : !others.includes(extensionOf(p))));
 }
-const STATUS = { new: 'New', duplicate: 'In library', invalid: 'Cannot add' };
+const STATUS = { new: 'New', library: 'In library', repeated: 'Repeated in files', invalid: 'Cannot add' };
+const isRepeat = (s) => s.status === 'library' || s.status === 'repeated';
+// The tabs above the list. An unreadable file has no status: it is one of those that cannot be added.
+const TABS = [
+  { id: 'all', label: 'All', has: () => true },
+  { id: 'new', label: 'New', has: (s) => s.status === 'new' },
+  { id: 'repeated', label: 'Repeated', has: isRepeat },
+  { id: 'invalid', label: 'Cannot add', has: (s) => s.status === 'invalid' || !!s.file },
+];
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -105,6 +114,17 @@ export function openSongImport({ paths: initial = [], onImported }) {
     onSelect: (s) => showPreview(s),
   });
 
+  const tabs = createTabs({ label: 'Show songs', tabs: TABS, onChange: () => showTab() });
+
+  // The songs of the chosen tab. Unreadable files come first, so they are not missed at the end of a long list.
+  function showTab() {
+    const all = [...errors, ...found];
+    for (const t of TABS) tabs.setCount(t.id, all.filter(t.has).length);
+    list.setItems(all.filter(TABS.find((t) => t.id === tabs.value).has));
+    if (list.items.length) list.select(0, { notify: false });
+    showPreview(list.items[0]);
+  }
+
   const sourceSelect = createSelect({
     label: 'Import from',
     onChange(v) {
@@ -146,9 +166,9 @@ export function openSongImport({ paths: initial = [], onImported }) {
   });
 
   // Whether this song is one the Import button would add.
-  const wanted = (s) => s.status === 'new' || (duplicates && s.status === 'duplicate');
+  const wanted = (s) => s.status === 'new' || (duplicates && isRepeat(s));
 
-  const duplicateRow = checkbox('Import songs that are already in the library', duplicates, (on) => {
+  const duplicateRow = checkbox('Also import repeated songs', duplicates, (on) => {
     if (busy) return;
     duplicates = on;
     showPreview(list.selectedItem);
@@ -161,7 +181,7 @@ export function openSongImport({ paths: initial = [], onImported }) {
   const importButton = () => hint.closest('.modal')?.querySelector('.modal-actions .btn.primary');
   function syncButton() {
     // The choice only shows when there is something to choose about.
-    duplicateRow.hidden = !found.some((s) => s.status === 'duplicate');
+    duplicateRow.hidden = !found.some(isRepeat);
     const b = importButton();
     if (!b) return;
     const n = found.filter(wanted).length;
@@ -189,7 +209,16 @@ export function openSongImport({ paths: initial = [], onImported }) {
     }
     const meta = [languageName(s.lang), s.author].filter(Boolean).join(' · ');
     preview.append(el('div', 'hint', meta));
-    if (s.status === 'duplicate') preview.append(el('div', 'hint', `The same song is already in your library or earlier in this list, so it will be ${duplicates ? 'added again' : 'skipped'}.`));
+    const fate = duplicates ? 'added too' : 'skipped';
+    if (s.status === 'library') preview.append(el('div', 'hint', `This song is already in your library, so it will be ${fate}.`));
+    if (s.status === 'repeated') {
+      const kept = found[s.repeat_of];
+      const name = el('span', '', kept.title);
+      name.lang = kept.lang;
+      const note = el('div', 'hint');
+      note.append('This repeats “', name, `”, which will be imported. This copy will be ${fate}.`);
+      preview.append(note);
+    }
     if (s.problem) preview.append(el('div', 'form-error', s.problem));
     for (const stanza of s.text.split('\n\n')) {
       const text = el('div', 'online-text online-slide', stanza);
@@ -203,7 +232,8 @@ export function openSongImport({ paths: initial = [], onImported }) {
     const count = (state) => found.filter((s) => s.status === state).length;
     return [
       `${plural(count('new'), 'new song')}`,
-      count('duplicate') && `${count('duplicate')} already in the library`,
+      count('library') && `${count('library')} already in the library`,
+      count('repeated') && `${count('repeated')} repeated in the files`,
       count('invalid') && `${count('invalid')} cannot be added`,
       errors.length && `${plural(errors.length, 'file')} unreadable`,
     ].filter(Boolean).join(', ');
@@ -214,8 +244,9 @@ export function openSongImport({ paths: initial = [], onImported }) {
     endProgress();
     found = [];
     errors = [];
-    list.setItems([]);
-    showPreview(null);
+    // New files or settings start on All, so the last tab cannot hide what was found.
+    tabs.select('all', { notify: false });
+    showTab();
     syncButton();
     status.textContent = summary();
     if (!paths.length) return;
@@ -225,9 +256,7 @@ export function openSongImport({ paths: initial = [], onImported }) {
       if (mine !== token || closed) return;
       endProgress();
       ({ songs: found, errors, fingerprint } = result);
-      // Unreadable files come first, so they are not missed at the end of a long list.
-      list.setItems([...errors, ...found]);
-      if (list.items.length) { list.select(0, { notify: false }); showPreview(list.items[0]); }
+      showTab();
       status.textContent = summary();
     } catch (e) {
       if (mine !== token || closed) return;
@@ -280,7 +309,7 @@ export function openSongImport({ paths: initial = [], onImported }) {
       closeDialog();
       onImported();
       const lines = [`${plural(result.added, 'song')} added to your library.`];
-      if (result.skipped) lines.push(`${result.skipped} skipped because they are already there.`);
+      if (result.skipped) lines.push(`${result.skipped} skipped because they are repeated.`);
       const failed = result.invalid + errors.length;
       if (failed) lines.push(`${failed} could not be added.`);
       openModal({
@@ -309,8 +338,8 @@ export function openSongImport({ paths: initial = [], onImported }) {
       const listBox = el('div', 'online-list');
       listBox.append(list.el);
       panes.append(listBox, preview);
-      locked = [bar, duplicateRow];
-      body.append(bar, hint, panes, status, progress, duplicateRow);
+      locked = [bar, tabs.el, duplicateRow];
+      body.append(bar, hint, tabs.el, panes, status, progress, duplicateRow);
     },
     actions: [
       { label: 'Cancel', onClick: (close) => { if (!busy) close(); } },
