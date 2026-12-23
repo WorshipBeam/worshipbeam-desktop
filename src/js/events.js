@@ -11,7 +11,7 @@ import { describeBackground, coveredBackground, paintSwatch, toPayload } from '.
 import { loadMedia, itemFiles, filesBody } from './media.js';
 import { createVersionSelect } from './bible-library.js';
 import { createTransposeControl } from './components/transpose-control.js';
-import { songOptions, getTranspose, keyChoices } from './transpose.js';
+import { songOptions, getTranspose, keyChoices, keyLine } from './transpose.js';
 import { toggleAudio, stopAudio, startAudio, audioPlayingId, onPlayback, playingMediaIds, setPlaybackOrigin, onVideoEnded, onAudioEnded, restartVideo, pauseNowPlaying, lengthOf } from './media-player.js';
 import { createSectionPanel } from './section-panel.js';
 import { renderMediaGridCard } from './media-card.js';
@@ -181,7 +181,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       const mark = stanzaMarks(slides)[i];
       if (slide.design) row.classList.add('single-card'); // one preview, not stretched across the row
       if (slidesAsGrid() && (slide.media || slide.audio)) renderMediaGridCard(row, slide, n, { store });
-      else if ((slide.design || slidesAsGrid()) && cardable(slide)) renderSlideCard(row, slide, n, { store, overrides: () => displayOfItem(item), themeId: themeOf(item, i), bg: item?.eff ?? null, first: i === 0, title: item?.title, eventName: event?.name, eventDate: event?.date, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.key : null, mark });
+      else if ((slide.design || slidesAsGrid()) && cardable(slide)) renderSlideCard(row, slide, n, { store, overrides: () => displayOfItem(item), themeId: themeOf(item, i), bg: item?.eff ?? null, first: i === 0, title: item?.title, eventName: event?.name, eventDate: event?.date, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.line : null, mark });
       else renderSlideRow(row, slide, n, display, showChords, mark);
     },
     onPick: (_, i) => { if (store.get().autoLive && !slides[i]?.audio) goLive(i); }, // audio never starts by itself
@@ -390,7 +390,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     if (item.kind === 'song') {
       if (item.missing) return [];
       const song = await api.getSong(item.song_id, songOptions(store, item.song_id, item.theme_eff ?? null, item.display?.maxLines ?? event?.display?.maxLines ?? null));
-      songMeta.set(item.id, { id: song.id, key: song.key, original_key: song.original_key });
+      songMeta.set(item.id, { id: song.id, key: song.key, original_key: song.original_key, line: keyLine(song) });
       const list = song.slides.map((s) => fromSongSlide(s, song.lang));
       return store.get().display.blankBeforeSong === 'yes' ? [blankSlide(song.lang), ...list] : list;
     }
@@ -590,7 +590,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       display: displayOfItem(items[shown]),
       transition: items[shown].transition ?? null,
       theme: themeOf(items[shown], slideIndex),
-      songKey: items[shown].kind === 'song' ? songMeta.get(items[shown].id)?.key ?? null : null,
+      songKey: items[shown].kind === 'song' ? songMeta.get(items[shown].id)?.line ?? null : null,
       ...(slide.item && (slide.item.kind === 'clock' || slide.item.kind === 'timer') ? { widget: widgetOf(slide.item) } : {}),
     };
   }

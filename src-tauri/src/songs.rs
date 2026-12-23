@@ -24,6 +24,10 @@ pub struct Song {
     pub key: Option<String>,
     /// The key as stored (`key` is the one shown, which may be transposed).
     pub original_key: Option<String>,
+    /// Beats per minute.
+    pub tempo: Option<i64>,
+    /// Such as "6/8".
+    pub time_signature: Option<String>,
     /// Occasion and theme tags such as Hope or Funeral, separated by commas.
     pub tags: Option<String>,
     pub slides: Vec<Slide>,
@@ -88,6 +92,7 @@ fn create_empty(conn: &Connection) -> rusqlite::Result<()> {
     )?;
     add_cloud_id(&tx)?;
     add_tags(&tx)?;
+    add_meter(&tx)?;
     tx.execute_batch(&fts_ddl())?;
     tx.commit()
 }
@@ -101,7 +106,9 @@ fn create_empty(conn: &Connection) -> rusqlite::Result<()> {
 ///  v5: drop `book_numbers`, the songbook numbers nothing used; tidy 26 Malayalam titles (`TITLE_FIXES`).
 pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     upgrade(conn)?;
-    add_tags(conn)
+    add_tags(conn)?;
+    add_meter(conn)?;
+    split_keys(conn)
 }
 
 /// `tags` is an extra column that older versions of the app never read or write, so it needs no schema version.
@@ -111,6 +118,61 @@ fn add_tags(conn: &Connection) -> rusqlite::Result<()> {
     }
     Ok(())
 }
+
+/// `tempo` (beats per minute) and `time_signature` (such as "6/8"): extra columns like `tags`.
+fn add_meter(conn: &Connection) -> rusqlite::Result<()> {
+    for (name, kind) in [("tempo", "INTEGER"), ("time_signature", "TEXT")] {
+        if !conn.prepare("SELECT 1 FROM pragma_table_info('songs') WHERE name=?1")?.exists([name])? {
+            conn.execute_batch(&format!("ALTER TABLE songs ADD COLUMN {name} {kind}"))?;
+        }
+    }
+    Ok(())
+}
+
+/// The key alone, with the tempo and time signature typed beside it, as in "F 100 4/4". None when there is nothing to
+/// move, or the text holds anything more than those (such as "Ps145" or "E scale").
+fn split_key(text: &str) -> Option<(String, Option<i64>, Option<String>)> {
+    let (mut key, mut tempo, mut time) = (None, None, None);
+    for part in text.split(|c: char| c.is_whitespace() || matches!(c, '-' | '\u{2013}' | ',')).filter(|p| !p.is_empty()) {
+        let number = |p: &str| !p.is_empty() && p.len() <= 3 && p.bytes().all(|b| b.is_ascii_digit());
+        if time.is_none() && part.split_once('/').is_some_and(|(a, b)| number(a) && number(b)) {
+            time = Some(part.to_string());
+        } else if let Some(bpm) = number(part).then(|| part.parse().ok()).flatten().filter(|n| TEMPOS.contains(n) && tempo.is_none()) {
+            tempo = Some(bpm);
+        } else if key.is_none() && is_key(part) {
+            key = Some(part.to_string());
+        } else {
+            return None;
+        }
+    }
+    (tempo.is_some() || time.is_some()).then_some(())?;
+    Some((key?, tempo, time))
+}
+
+fn is_key(text: &str) -> bool {
+    let mut chars = text.chars();
+    matches!(chars.next(), Some('A'..='G')) && matches!(chars.as_str().trim_start_matches(['#', 'b', '\u{266f}', '\u{266d}']), "" | "m" | "M")
+}
+
+/// Moves a tempo or time signature typed into the key to its own column. A value already there is kept.
+fn split_keys(conn: &Connection) -> rusqlite::Result<()> {
+    let typed: Vec<(i64, String)> = {
+        let mut st = conn.prepare("SELECT id, key FROM songs WHERE key GLOB '*[0-9]*'")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    let found: Vec<_> = typed.into_iter().filter_map(|(id, text)| split_key(&text).map(|split| (id, split))).collect();
+    if found.is_empty() {
+        return Ok(());
+    }
+    let tx = conn.unchecked_transaction()?;
+    for (id, (key, tempo, time)) in found {
+        tx.execute("UPDATE songs SET key=?1, tempo=COALESCE(tempo, ?2), time_signature=COALESCE(time_signature, ?3) WHERE id=?4", params![key, tempo, time, id])?;
+    }
+    tx.commit()
+}
+
+const TEMPOS: std::ops::RangeInclusive<i64> = 30..=300;
 
 fn upgrade(conn: &Connection) -> rusqlite::Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
@@ -305,6 +367,10 @@ pub struct SongInput {
     pub stanzas: Option<Vec<lyrics::StanzaInput>>,
     pub author: Option<String>,
     pub key: Option<String>,
+    #[serde(default)]
+    pub tempo: Option<i64>,
+    #[serde(default)]
+    pub time_signature: Option<String>,
     /// The automatic Latin spelling of the lyrics, which only the editor can make (the transliteration engine is
     /// JavaScript). Added to the search index so a song can be found by typing it in English letters.
     #[serde(default)]
@@ -381,12 +447,20 @@ fn clean(input: SongInput) -> Result<SongInput, Invalid> {
     if !(2..=8).contains(&lang.len()) || !lang.chars().all(|c| c.is_ascii_alphabetic() || c == '-') {
         return Err(Invalid("Choose a language"));
     }
-    Ok(SongInput { title, lang, body, stanzas: None, author: blank(input.author), key: blank(input.key), search_extra: blank(input.search_extra), tags: input.tags.as_deref().and_then(clean_tags) })
+    let (mut key, mut tempo, mut time_signature) = (blank(input.key), input.tempo, blank(input.time_signature));
+    // Songs from a file or the online catalog can still have these typed into the key.
+    if let Some((alone, typed_tempo, typed_time)) = key.as_deref().and_then(split_key) {
+        key = Some(alone);
+        tempo = tempo.or(typed_tempo);
+        time_signature = time_signature.or(typed_time);
+    }
+    let tempo = tempo.filter(|n| TEMPOS.contains(n));
+    Ok(SongInput { title, lang, body, stanzas: None, author: blank(input.author), key, tempo, time_signature, search_extra: blank(input.search_extra), tags: input.tags.as_deref().and_then(clean_tags) })
 }
 
 /// Why a song could not be saved, if it could not.
 pub fn check(title: &str, lang: &str, body: &str) -> Result<(), Invalid> {
-    clean(SongInput { title: title.into(), lang: lang.into(), body: body.into(), stanzas: None, author: None, key: None, search_extra: None, tags: None }).map(|_| ())
+    clean(SongInput { title: title.into(), lang: lang.into(), body: body.into(), stanzas: None, author: None, key: None, tempo: None, time_signature: None, search_extra: None, tags: None }).map(|_| ())
 }
 
 /// What the search index holds for a song: its lyrics, any hand-written transliteration, then the automatic one.
@@ -401,8 +475,8 @@ fn search_text(s: &SongInput) -> String {
 pub fn create(conn: &Connection, input: SongInput) -> Result<i64, String> {
     let s = clean(input).map_err(|e| e.to_string())?;
     conn.execute(
-        "INSERT INTO songs (title, lang, body, author, key, search_text, tags, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, datetime('now'))",
-        params![s.title, s.lang, s.body, s.author, s.key, search_text(&s), s.tags],
+        "INSERT INTO songs (title, lang, body, author, key, search_text, tags, tempo, time_signature, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, datetime('now'))",
+        params![s.title, s.lang, s.body, s.author, s.key, search_text(&s), s.tags, s.tempo, s.time_signature],
     )
     .map_err(|e| e.to_string())?;
     Ok(conn.last_insert_rowid())
@@ -415,7 +489,7 @@ pub fn find_online(conn: &Connection, cloud_id: i64, input: &SongInput) -> Resul
     if by_id.is_some() {
         return Ok(by_id);
     }
-    let s = clean(SongInput { title: input.title.clone(), lang: input.lang.clone(), body: input.body.clone(), stanzas: None, author: None, key: None, search_extra: None, tags: None })
+    let s = clean(SongInput { title: input.title.clone(), lang: input.lang.clone(), body: input.body.clone(), stanzas: None, author: None, key: None, tempo: None, time_signature: None, search_extra: None, tags: None })
         .map_err(|e| e.to_string())?;
     conn.query_row("SELECT id FROM songs WHERE title=?1 AND lang=?2 AND body=?3 LIMIT 1", params![s.title, s.lang, s.body], |r| r.get(0))
         .optional()
@@ -454,8 +528,8 @@ pub fn update(conn: &Connection, id: i64, input: SongInput) -> Result<(), String
     let s = clean(input).map_err(|e| e.to_string())?;
     let n = conn
         .execute(
-            "UPDATE songs SET title=?1, lang=?2, body=?3, author=?4, key=?5, search_text=?6, tags=?7, updated_at=datetime('now') WHERE id=?8",
-            params![s.title, s.lang, s.body, s.author, s.key, search_text(&s), s.tags, id],
+            "UPDATE songs SET title=?1, lang=?2, body=?3, author=?4, key=?5, search_text=?6, tags=?7, tempo=?8, time_signature=?9, updated_at=datetime('now') WHERE id=?10",
+            params![s.title, s.lang, s.body, s.author, s.key, search_text(&s), s.tags, s.tempo, s.time_signature, id],
         )
         .map_err(|e| e.to_string())?;
     if n == 0 { Err("Song not found".into()) } else { Ok(()) }
@@ -550,7 +624,7 @@ pub fn view(conn: &Connection, id: i64, max_lines: usize, transpose: i32) -> rus
 
 pub fn get(conn: &Connection, id: i64) -> rusqlite::Result<Song> {
     conn.query_row(
-        "SELECT id, title, lang, body, author, key, tags FROM songs WHERE id=?",
+        "SELECT id, title, lang, body, author, key, tags, tempo, time_signature FROM songs WHERE id=?",
         [id],
         |r| {
             let body: String = r.get(3)?;
@@ -564,6 +638,8 @@ pub fn get(conn: &Connection, id: i64) -> rusqlite::Result<Song> {
                 original_key: r.get(5)?,
                 key: r.get(5)?,
                 tags: r.get(6)?,
+                tempo: r.get(7)?,
+                time_signature: r.get(8)?,
             })
         },
     )
@@ -572,6 +648,23 @@ pub fn get(conn: &Connection, id: i64) -> rusqlite::Result<Song> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tempo_and_time_signature_typed_into_the_key_are_moved_out() {
+        let split = |t: &str| split_key(t).map(|(k, tempo, time)| (k, tempo, time.unwrap_or_default()));
+        assert_eq!(split("F 100 4/4"), Some(("F".into(), Some(100), "4/4".into())));
+        assert_eq!(split("F#m-6/8"), Some(("F#m".into(), None, "6/8".into())));
+        assert_eq!(split("A 68"), Some(("A".into(), Some(68), String::new())));
+        for text in ["G", "Ps145", "E scale", "E to F#", "G7", "4/4"] {
+            assert_eq!(split(text), None, "{text}");
+        }
+        let c = Connection::open_in_memory().unwrap();
+        create_empty(&c).unwrap();
+        c.execute("INSERT INTO songs(id,title,lang,body,key) VALUES(1,'a','en','x','Gm- 4/4')", []).unwrap();
+        migrate(&c).unwrap();
+        let song = get(&c, 1).unwrap();
+        assert_eq!((song.key.as_deref(), song.tempo, song.time_signature.as_deref()), (Some("Gm"), None, Some("4/4")));
+    }
 
     #[test]
     fn tags_are_tidied_kept_and_searched() {
@@ -644,7 +737,7 @@ mod tests {
     }
 
     fn input(title: &str, lang: &str, body: &str) -> SongInput {
-        SongInput { title: title.into(), lang: lang.into(), body: body.into(), stanzas: None, author: Some("  ".into()), key: Some("G".into()), search_extra: None, tags: None }
+        SongInput { title: title.into(), lang: lang.into(), body: body.into(), stanzas: None, author: Some("  ".into()), key: Some("G".into()), search_extra: None, tempo: None, time_signature: None, tags: None }
     }
 
     #[test]
@@ -673,7 +766,7 @@ mod tests {
         let id = create(
             &c,
             SongInput {
-                title: "ഘടന".into(), lang: "ml".into(), body: String::new(), author: None, key: None, search_extra: None, tags: None,
+                title: "ഘടന".into(), lang: "ml".into(), body: String::new(), author: None, key: None, search_extra: None, tempo: None, time_signature: None, tags: None,
                 stanzas: Some(vec![stanza("Verse", "[C]ഒന്നാം വരി"), stanza("Chorus", "പല്ലവി")]),
             },
         )
@@ -683,7 +776,7 @@ mod tests {
         assert_eq!(song.slides.len(), 2);
         assert_eq!(ids(&c, "പല്ലവി"), vec![id]);
         // No stanzas with text: same validation message as an empty body.
-        let empty = SongInput { title: "t".into(), lang: "ml".into(), body: String::new(), author: None, key: None, tags: None, search_extra: None, stanzas: Some(vec![stanza("Verse", "  ")]) };
+        let empty = SongInput { title: "t".into(), lang: "ml".into(), body: String::new(), author: None, key: None, tags: None, search_extra: None, tempo: None, time_signature: None, stanzas: Some(vec![stanza("Verse", "  ")]) };
         assert_eq!(create(&c, empty).unwrap_err(), "Lyrics are required");
     }
 

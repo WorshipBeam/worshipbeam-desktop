@@ -114,7 +114,8 @@ pub fn text(
             "song" if !item.missing => {
                 if let Some(id) = item.song_id {
                     if let Ok(song) = songs::view(songs_db, id, 0, transposes.get(&id).copied().unwrap_or(0)) {
-                        let details: Vec<String> = [song.key.map(|k| format!("key {k}")), song.author].into_iter().flatten().collect();
+                        let meter: Vec<String> = [song.key.map(|k| format!("key {k}")), song.tempo.map(|t| format!("{t} BPM")), song.time_signature].into_iter().flatten().collect();
+                        let details: Vec<String> = [(!meter.is_empty()).then(|| meter.join(" ")), song.author].into_iter().flatten().collect();
                         if !details.is_empty() {
                             line.push_str(&format!(" ({})", details.join(", ")));
                         }
@@ -157,7 +158,7 @@ mod tests {
         let songs = Connection::open_in_memory().unwrap();
         songs
             .execute_batch(
-                "CREATE TABLE songs (id INTEGER PRIMARY KEY, title TEXT, lang TEXT, body TEXT, author TEXT, key TEXT, tags TEXT);
+                "CREATE TABLE songs (id INTEGER PRIMARY KEY, title TEXT, lang TEXT, body TEXT, author TEXT, key TEXT, tags TEXT, tempo INTEGER, time_signature TEXT);
                  INSERT INTO songs (id, title, lang, body, author, key) VALUES (1, 'Amazing Grace', 'en', '#Verse 1
 [G]Amazing [C]grace how [G]sweet
 [Em]the sound', 'John Newton', 'G');",

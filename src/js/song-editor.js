@@ -37,6 +37,7 @@ function kindOfLabel(label) {
   return hit && hit[0] !== 'custom' && hit[0] !== 'none' ? { kind: hit[0], custom: '' } : { kind: 'custom', custom: label };
 }
 
+const TIME_SIGNATURES = ['2/4', '3/4', '4/4', '6/8', '12/8'];
 const ROOTS = ['C', 'C#', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 const QUALITIES = [['', 'Major'], ['m', 'Minor'], ['7', '7'], ['m7', 'Minor 7'], ['maj7', 'Major 7'], ['sus4', 'Sus 4'], ['sus2', 'Sus 2'], ['6', '6'], ['add9', 'Add 9'], ['dim', 'Diminished'], ['aug', 'Augmented']];
 
@@ -125,6 +126,17 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
     select.setValue(value);
     return { el: select.el, get value() { return value; } };
   })();
+  const tempo = input('song-tempo', song?.tempo, 'BPM');
+  tempo.inputMode = 'numeric';
+  tempo.maxLength = 3;
+  const timeSignature = (() => {
+    let value = song?.time_signature ?? '';
+    const select = createSelect({ label: 'Time signature', onChange: (v) => { value = v; markDirty(); } });
+    const values = TIME_SIGNATURES.includes(value) || !value ? TIME_SIGNATURES : [...TIME_SIGNATURES, value];
+    select.setOptions([{ value: '', label: 'None' }, ...values.map((v) => ({ value: v, label: v }))]);
+    select.setValue(value);
+    return { el: select.el, get value() { return value; } };
+  })();
   const langSelect = createLanguageSelect({
     label: 'Language',
     value: lang,
@@ -154,7 +166,7 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
     armed = false;
     note.textContent = '';
   }
-  for (const e of [title, author, tags]) e.addEventListener('input', markDirty);
+  for (const e of [title, author, tags, tempo]) e.addEventListener('input', markDirty);
   textArea.addEventListener('input', markDirty);
   textArea.addEventListener('paste', async (e) => {
     const text = e.clipboardData?.getData('text') ?? '';
@@ -521,7 +533,13 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
       showError('Add some lyrics.');
       return;
     }
-    const payload = { title: title.value, lang, author: author.value, key: key.value, tags: tags.value };
+    const bpm = tempo.value.trim() ? Number(tempo.value) : null;
+    if (bpm !== null && !(Number.isInteger(bpm) && bpm >= 30 && bpm <= 300)) {
+      tempo.focus();
+      showError('Tempo is a number from 30 to 300.');
+      return;
+    }
+    const payload = { title: title.value, lang, author: author.value, key: key.value, tempo: bpm, time_signature: timeSignature.value, tags: tags.value };
     if (mode === 'text') payload.body = textArea.value;
     else payload.stanzas = stanzas();
     try {
@@ -549,15 +567,17 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
       return false;
     },
     build(bodyEl) {
-      const row = el('div', 'field-row');
+      const row = el('div', 'field-row four');
       const langWrap = el('div', 'field');
       langWrap.append(el('label', '', 'Language'), langSelect.el);
       const keyWrap = el('div', 'field');
       keyWrap.append(el('label', '', 'Musical key'), key.el);
-      row.append(langWrap, field('Tags', 'song-tags', tags), keyWrap);
+      const timeWrap = el('div', 'field');
+      timeWrap.append(el('label', '', 'Time signature'), timeSignature.el);
+      row.append(langWrap, keyWrap, field('Tempo', 'song-tempo', tempo), timeWrap);
       const modeRow = el('div', 'mode-row');
       modeRow.append(el('span', 'hint', 'Lyrics'), tabs);
-      bodyEl.append(field('Title', 'song-title', title), field('Author', 'song-author', author), row, modeRow, cardsView, textView, note);
+      bodyEl.append(field('Title', 'song-title', title), field('Author', 'song-author', author), field('Tags', 'song-tags', tags), row, modeRow, cardsView, textView, note);
       bodyEl.addEventListener('keydown', (e) => {
         if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); save(closeDialog); }
       });

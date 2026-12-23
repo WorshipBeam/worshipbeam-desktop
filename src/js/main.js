@@ -26,7 +26,7 @@ import { reportVideo, setVideoCommander } from './media-player.js';
 import { createTransposeControl } from './components/transpose-control.js';
 import { createBibleSearch } from './bible-search.js';
 import { initErrorLog } from './error-log.js';
-import { songOptions } from './transpose.js';
+import { songOptions, keyLine } from './transpose.js';
 import { createMediaView } from './media-view.js';
 import { createScreens } from './screens.js';
 import { loadServiceTimer, timerWidget, createServiceTimerSection } from './service-timer.js';
@@ -130,7 +130,7 @@ const slides = createListbox({
     const { display, showChords, song } = store.get();
     const shown = fromSongSlide(slide, song?.lang ?? '');
     const mark = song ? stanzaMarks(song.slides)[i] : null;
-    if (slidesAsGrid() && cardable(shown)) renderSlideCard(row, shown, i, { store, themeId: store.get().display.themeIdSongs, first: i === 0, title: song?.title, songKey: song?.key, mark });
+    if (slidesAsGrid() && cardable(shown)) renderSlideCard(row, shown, i, { store, themeId: store.get().display.themeIdSongs, first: i === 0, title: song?.title, songKey: keyLine(song), mark });
     else renderSlideRow(row, shown, i, display, showChords, mark);
   },
   onPick: (_, i) => { if (store.get().autoLive) goLive(i); },
@@ -394,7 +394,7 @@ function songLive(song, index) {
     chords: song.slides[index].lines.map((l) => l.segments),
     title: song.title,
     eventName: '',
-    songKey: song.key ?? null,
+    songKey: keyLine(song),
     next: following ? { lines: following.text.split('\n').map((text) => ({ text, lang: song.lang })) } : null,
   };
 }

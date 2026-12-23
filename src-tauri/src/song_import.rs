@@ -256,7 +256,7 @@ fn openlyrics(xml: &str) -> Result<FileSong, String> {
                         theme_lang = attr(tag, "lang").unwrap_or_default();
                         text.clear();
                     }
-                    "title" | "author" | "key" | "verseOrder" => text.clear(),
+                    "title" | "author" | "key" | "tempo" | "timeSignature" | "verseOrder" => text.clear(),
                     _ => {}
                 }
                 if !closed {
@@ -269,7 +269,7 @@ fn openlyrics(xml: &str) -> Result<FileSong, String> {
                         // Line breaks in the file are only layout: a new lyric line is a <br/>.
                         line.push_str(&t.replace(['\n', '\t'], " "));
                     }
-                } else if matches!(path.last(), Some(&("title" | "author" | "key" | "verseOrder" | "theme"))) {
+                } else if matches!(path.last(), Some(&("title" | "author" | "key" | "tempo" | "timeSignature" | "verseOrder" | "theme"))) {
                     text.push_str(&t);
                 }
             }
@@ -280,6 +280,8 @@ fn openlyrics(xml: &str) -> Result<FileSong, String> {
                     "title" if song.title.is_empty() => song.title = value.to_string(),
                     "author" if !value.is_empty() && !authors.iter().any(|a| a == value) => authors.push(value.to_string()),
                     "key" => song.key = Some(value.to_string()),
+                    "tempo" => song.tempo = beats(value),
+                    "timeSignature" => song.time_signature = meter(value),
                     "theme" => themes.push((theme_lang.clone(), value.to_string())),
                     "verseOrder" => order = value.to_string(),
                     "comment" => skip = skip.saturating_sub(1),
@@ -622,6 +624,8 @@ fn opensong(xml: &str) -> Result<FileSong, String> {
                 ["song", "title"] => song.title.push_str(t.trim()),
                 ["song", "author"] => song.author.get_or_insert_default().push_str(t.trim()),
                 ["song", "key"] => song.key.get_or_insert_default().push_str(t.trim()),
+                ["song", "tempo"] => song.tempo = beats(&t),
+                ["song", "time_sig"] => song.time_signature = meter(&t),
                 ["song", "lyrics"] => lyrics_text.push_str(&t),
                 ["song", "theme"] => theme.push_str(&t),
                 _ => {}
@@ -776,6 +780,7 @@ fn vv_song(v: VvSong) -> FileSong {
         tags: songs::clean_tags(&v.tags),
         problem: old_font.then(|| format!("Typed for the old font \"{}\", which is not Unicode, so it would show as scrambled letters.", v.font.trim())),
         match_lyrics: true,
+        ..Default::default()
     }
 }
 
@@ -838,6 +843,17 @@ fn verseview_db(path: &Path) -> Result<Vec<FileSong>, String> {
 
 // ----- text files -----
 
+/// The beats per minute in a tempo such as "100" or "100 bpm". A word such as "Moderate" is none.
+fn beats(text: &str) -> Option<i64> {
+    text.split_whitespace().next()?.parse().ok()
+}
+
+/// A time signature such as "6/8".
+fn meter(text: &str) -> Option<String> {
+    let (a, b) = text.trim().split_once('/')?;
+    (a.parse::<u8>().is_ok() && b.parse::<u8>().is_ok()).then(|| text.trim().to_string())
+}
+
 /// The value of a ChordPro directive such as `{title: Grace}`.
 fn directive_value<'a>(text: &'a str, names: &[&str]) -> Option<&'a str> {
     text.lines().find_map(|l| {
@@ -852,6 +868,8 @@ fn text_song(text: &str) -> FileSong {
         title: directive_value(text, &["title", "t"]).unwrap_or_default().to_string(),
         author: directive_value(text, &["artist", "author", "composer"]).map(String::from),
         key: directive_value(text, &["key"]).map(String::from),
+        tempo: directive_value(text, &["tempo"]).and_then(beats),
+        time_signature: directive_value(text, &["time"]).and_then(meter),
         body: lyrics::tidy_pasted(&chord_sheet::convert(text)),
         ..Default::default()
     }
@@ -990,7 +1008,7 @@ fn read_all(source: Source, paths: &[String], chosen: Option<&str>, progress: &d
 fn fingerprint(songs: &[FileSong], errors: &[FileError]) -> String {
     let mut h = DefaultHasher::new();
     for s in songs {
-        (&s.title, &s.lang, &s.body, &s.author, &s.key, &s.tags, &s.problem).hash(&mut h);
+        (&s.title, &s.lang, &s.body, &s.author, &s.key, &s.tempo, &s.time_signature, &s.tags, &s.problem).hash(&mut h);
     }
     for e in errors {
         (&e.file, &e.reason).hash(&mut h);
@@ -1321,5 +1339,16 @@ More [x2]]]></verse></lyrics></song>"#;
     fn translated_openlyrics_themes_are_one_tag() {
         let xml = r#"<song xmlns="http://openlyrics.info/namespace/2009/song" version="0.9"><properties><titles><title>T</title></titles><themes><theme lang="en">Hope</theme><theme lang="de">Hoffnung</theme></themes></properties><lyrics><verse name="v1"><lines>Words</lines></verse></lyrics></song>"#;
         assert_eq!(openlyrics(xml).unwrap().tags.as_deref(), Some("Hope"));
+    }
+
+    #[test]
+    fn tempo_and_time_signature_are_read_where_a_format_has_them() {
+        let both = |s: FileSong| (s.tempo, s.time_signature);
+        let want = (Some(96), Some("6/8".to_string()));
+        assert_eq!(both(text_song("{title: T}\n{tempo: 96}\n{time: 6/8}\nla")), want);
+        assert_eq!(both(opensong("<song><title>T</title><tempo>96</tempo><time_sig>6/8</time_sig><lyrics>[V]\n la</lyrics></song>").unwrap()), want);
+        let xml = "<song version=\"0.9\"><properties><titles><title>T</title></titles><tempo type=\"bpm\">96</tempo><timeSignature>6/8</timeSignature></properties><lyrics><verse name=\"v1\"><lines>la</lines></verse></lyrics></song>";
+        assert_eq!(both(openlyrics(xml).unwrap()), want);
+        assert_eq!(both(text_song("{tempo: Moderate}\n{time: common}\nla")), (None, None));
     }
 }

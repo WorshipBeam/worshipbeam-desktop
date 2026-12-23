@@ -23,6 +23,10 @@ pub struct FileSong {
     pub key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tags: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tempo: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_signature: Option<String>,
     /// Why an importer cannot use this song (it is listed in the preview, never added).
     #[serde(skip)]
     pub problem: Option<String>,
@@ -50,14 +54,14 @@ pub struct ImportResult {
 /// The songs with these ids as the text of a `.wbsongs` file, and how many of them there are.
 pub fn export(conn: &Connection, ids: &[i64]) -> Result<(String, usize), String> {
     let wanted: HashSet<i64> = ids.iter().copied().collect();
-    let mut st = conn.prepare("SELECT id, title, lang, body, author, key, tags FROM songs ORDER BY id").map_err(|e| e.to_string())?;
+    let mut st = conn.prepare("SELECT id, title, lang, body, author, key, tags, tempo, time_signature FROM songs ORDER BY id").map_err(|e| e.to_string())?;
     let mut rows = st.query([]).map_err(|e| e.to_string())?;
     let mut songs = Vec::new();
     while let Some(r) = rows.next().map_err(|e| e.to_string())? {
         let text = |i| r.get::<_, String>(i).map_err(|e| e.to_string());
         let optional = |i| r.get::<_, Option<String>>(i).map_err(|e| e.to_string());
         if wanted.contains(&r.get(0).map_err(|e| e.to_string())?) {
-            songs.push(FileSong { title: text(1)?, lang: text(2)?, body: text(3)?, author: optional(4)?, key: optional(5)?, tags: optional(6)?, ..Default::default() });
+            songs.push(FileSong { title: text(1)?, lang: text(2)?, body: text(3)?, author: optional(4)?, key: optional(5)?, tags: optional(6)?, tempo: r.get(7).map_err(|e| e.to_string())?, time_signature: optional(8)?, ..Default::default() });
         }
     }
     if songs.is_empty() {
@@ -249,7 +253,7 @@ pub fn add(conn: &Connection, songs: Vec<FileSong>, search_extra: &[Option<Strin
             _ => {}
         }
         let extra = search_extra.get(i).cloned().flatten();
-        let input = SongInput { title: s.title, lang: s.lang, body: s.body, stanzas: None, author: s.author, key: s.key, search_extra: extra, tags: s.tags };
+        let input = SongInput { title: s.title, lang: s.lang, body: s.body, stanzas: None, author: s.author, key: s.key, tempo: s.tempo, time_signature: s.time_signature, search_extra: extra, tags: s.tags };
         if songs::create(&tx, input).is_ok() {
             result.added += 1;
         } else {
@@ -358,7 +362,7 @@ mod tests {
     }
 
     fn song(c: &Connection, title: &str, lang: &str, body: &str) {
-        songs::create(c, SongInput { title: title.into(), lang: lang.into(), body: body.into(), stanzas: None, author: Some("A".into()), key: None, search_extra: None, tags: None }).unwrap();
+        songs::create(c, SongInput { title: title.into(), lang: lang.into(), body: body.into(), stanzas: None, author: Some("A".into()), key: None, tempo: None, time_signature: None, search_extra: None, tags: None }).unwrap();
     }
 
     #[test]

@@ -43,6 +43,9 @@ export function keyChoices(originalKey) {
 // ("G major", "gm", "Gb") is shown as the matching one; one that cannot be read stays as it was, as its own entry.
 export const KEY_NAMES = [...MAJOR, ...MINOR.map((k) => `${k}m`)];
 
+// The key with the tempo and time signature, as a slide's Key layer shows them: "F 100 4/4". Null when there are none.
+export const keyLine = (song) => [song?.key, song?.tempo, song?.time_signature].filter(Boolean).join(' ') || null;
+
 export function normalizeKey(text) {
   const t = String(text ?? '').trim();
   if (!t || KEY_NAMES.includes(t)) return t;

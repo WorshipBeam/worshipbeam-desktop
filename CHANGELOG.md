@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - The Author and Tags fields of the song editor suggest what the library already uses.
+- Tempo and time signature fields in the song editor. Ones typed into a song's key, such as "F 100 4/4", move to these fields.
 - Song tags such as Hope or Funeral: type them in the song editor, filter the song list by them, and they come in with VerseView and WorshipBeam song files. Importing a file again adds its tags to songs you already have that have none.
 - Select several songs and delete them together: Shift or Ctrl/Cmd+click, Shift+arrow keys, or Ctrl/Cmd+A for all songs in the list, then the Delete key or the right-click menu.
 - Bible book names: the book list, history and search results show English names, and Settings can switch them to the Bible's language. A new display setting shows the book on the screen in English or in English with the Bible's own name, such as John (യോഹന്നാൻ) 3:16.
