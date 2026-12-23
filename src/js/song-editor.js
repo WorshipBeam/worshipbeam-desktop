@@ -38,6 +38,24 @@ function kindOfLabel(label) {
 }
 
 const TIME_SIGNATURES = ['2/4', '3/4', '4/4', '6/8', '12/8'];
+
+// The service a link is on, named from its domain or a subdomain of it. The most specific comes first.
+const LINK_SERVICES = [
+  ['music.youtube.com', 'YouTube Music'], ['youtube.com', 'YouTube'], ['youtu.be', 'YouTube'],
+  ['music.apple.com', 'Apple Music'], ['spotify.com', 'Spotify'], ['spotify.link', 'Spotify'],
+  ['music.amazon.com', 'Amazon Music'], ['music.amazon.in', 'Amazon Music'],
+  ['jiosaavn.com', 'JioSaavn'], ['soundcloud.com', 'SoundCloud'],
+];
+
+/** The service's name, else the domain; null when it is not a web address. */
+function linkName(link) {
+  if (!/^https?:\/\//.test(link)) return null;
+  let host;
+  try { host = new URL(link).hostname; } catch { return null; }
+  if (!host) return null;
+  const found = LINK_SERVICES.find(([domain]) => host === domain || host.endsWith(`.${domain}`));
+  return found ? found[1] : host.replace(/^www\./, '');
+}
 const ROOTS = ['C', 'C#', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 const QUALITIES = [['', 'Major'], ['m', 'Minor'], ['7', '7'], ['m7', 'Minor 7'], ['maj7', 'Major 7'], ['sus4', 'Sus 4'], ['sus2', 'Sus 2'], ['6', '6'], ['add9', 'Add 9'], ['dim', 'Diminished'], ['aug', 'Augmented']];
 
@@ -109,6 +127,13 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
   const author = input('song-author', song?.author);
   const tags = input('song-tags', song?.tags?.split(',').join(', '), 'Hope, Funeral, Wedding…');
   // Both suggest what the library already uses; the tags also offer the common occasions.
+  const links = input('song-links', song?.links?.split(',').join(', '), 'YouTube, Apple Music, Spotify… separated by commas');
+  // Names each link as it is typed, and points out what is not one.
+  const linksHint = el('div', 'form-hint');
+  const readLinks = () => links.value.split(/[\s,]+/).filter(Boolean);
+  const showLinks = () => { linksHint.textContent = readLinks().map((l) => linkName(l) ?? `Not a link: ${l}`).join(' · '); };
+  links.addEventListener('input', showLinks);
+  showLinks();
   const authorList = attachAutocomplete(author, { label: 'Writers' });
   const tagList = attachAutocomplete(tags, { label: 'Tags', multi: true, options: COMMON_TAGS });
   api.songAuthors().then((used) => authorList.setOptions(used)).catch(() => {});
@@ -166,7 +191,7 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
     armed = false;
     note.textContent = '';
   }
-  for (const e of [title, author, tags, tempo]) e.addEventListener('input', markDirty);
+  for (const e of [title, author, tags, links, tempo]) e.addEventListener('input', markDirty);
   textArea.addEventListener('input', markDirty);
   textArea.addEventListener('paste', async (e) => {
     const text = e.clipboardData?.getData('text') ?? '';
@@ -539,7 +564,13 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
       showError('Tempo is a number from 30 to 300.');
       return;
     }
-    const payload = { title: title.value, lang, author: author.value, key: key.value, tempo: bpm, time_signature: timeSignature.value, tags: tags.value };
+    const notLink = readLinks().find((l) => !linkName(l));
+    if (notLink) {
+      links.focus();
+      showError(`Links start with https:// or http://. Check "${notLink}".`);
+      return;
+    }
+    const payload = { links: links.value, title: title.value, lang, author: author.value, key: key.value, tempo: bpm, time_signature: timeSignature.value, tags: tags.value };
     if (mode === 'text') payload.body = textArea.value;
     else payload.stanzas = stanzas();
     try {
@@ -577,7 +608,7 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
       row.append(langWrap, keyWrap, field('Tempo', 'song-tempo', tempo), timeWrap);
       const modeRow = el('div', 'mode-row');
       modeRow.append(el('span', 'hint', 'Lyrics'), tabs);
-      bodyEl.append(field('Title', 'song-title', title), field('Author', 'song-author', author), field('Tags', 'song-tags', tags), row, modeRow, cardsView, textView, note);
+      bodyEl.append(field('Title', 'song-title', title), field('Author', 'song-author', author), field('Tags', 'song-tags', tags), field('Links', 'song-links', links), linksHint, row, modeRow, cardsView, textView, note);
       bodyEl.addEventListener('keydown', (e) => {
         if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); save(closeDialog); }
       });

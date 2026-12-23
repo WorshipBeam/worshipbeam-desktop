@@ -31,6 +31,8 @@ pub struct Song {
     /// Occasion and theme tags such as Hope or Funeral, separated by commas.
     pub tags: Option<String>,
     pub slides: Vec<Slide>,
+    /// Addresses of the song on streaming services, separated by commas.
+    pub links: Option<String>,
 }
 
 fn fts_ddl() -> String {
@@ -86,7 +88,7 @@ fn create_empty(conn: &Connection) -> rusqlite::Result<()> {
         "CREATE TABLE songs (
            id INTEGER PRIMARY KEY, title TEXT NOT NULL,
            lang TEXT NOT NULL CHECK (length(lang) BETWEEN 2 AND 8),
-           body TEXT NOT NULL, author TEXT, video_url TEXT, notes TEXT, key TEXT, updated_at TEXT,
+           body TEXT NOT NULL, author TEXT, media_url TEXT, notes TEXT, key TEXT, updated_at TEXT,
            search_text TEXT, cloud_id INTEGER);
          CREATE INDEX songs_lang ON songs(lang);",
     )?;
@@ -106,9 +108,18 @@ fn create_empty(conn: &Connection) -> rusqlite::Result<()> {
 ///  v5: drop `book_numbers`, the songbook numbers nothing used; tidy 26 Malayalam titles (`TITLE_FIXES`).
 pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     upgrade(conn)?;
+    rename_video_url(conn)?;
     add_tags(conn)?;
     add_meter(conn)?;
     split_keys(conn)
+}
+
+/// `video_url` became `media_url`, as it holds links to audio as well.
+fn rename_video_url(conn: &Connection) -> rusqlite::Result<()> {
+    if conn.prepare("SELECT 1 FROM pragma_table_info('songs') WHERE name='video_url'")?.exists([])? {
+        conn.execute_batch("ALTER TABLE songs RENAME COLUMN video_url TO media_url")?;
+    }
+    Ok(())
 }
 
 /// `tags` is an extra column that older versions of the app never read or write, so it needs no schema version.
@@ -354,7 +365,7 @@ pub fn replace_with_shipped(conn: &mut Connection, work_path: &Path, shipped_pat
     }
 }
 
-/// Fields the editor can change. `notes` and `video_url` are left untouched on update.
+/// Fields the editor can change. `notes` is left untouched on update.
 #[derive(Deserialize, Debug)]
 pub struct SongInput {
     pub title: String,
@@ -378,6 +389,9 @@ pub struct SongInput {
     /// Tags separated by commas.
     #[serde(default)]
     pub tags: Option<String>,
+    /// Links separated by commas, kept in `media_url`. None leaves them as they are; empty takes them away.
+    #[serde(default)]
+    pub links: Option<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -409,6 +423,17 @@ pub fn clean_tags(raw: &str) -> Option<String> {
         }
     }
     (!tags.is_empty()).then(|| tags.join(","))
+}
+
+/// Web addresses one by one: trimmed, each once, anything else left out. None when there are none.
+pub fn clean_links(raw: &str) -> Option<String> {
+    let mut links: Vec<&str> = Vec::new();
+    for link in raw.split(|c: char| c == ',' || c.is_whitespace()) {
+        if (link.starts_with("https://") || link.starts_with("http://")) && !links.contains(&link) {
+            links.push(link);
+        }
+    }
+    (!links.is_empty()).then(|| links.join(","))
 }
 
 /// Every tag used in the library, in alphabetical order.
@@ -455,12 +480,12 @@ fn clean(input: SongInput) -> Result<SongInput, Invalid> {
         time_signature = time_signature.or(typed_time);
     }
     let tempo = tempo.filter(|n| TEMPOS.contains(n));
-    Ok(SongInput { title, lang, body, stanzas: None, author: blank(input.author), key, tempo, time_signature, search_extra: blank(input.search_extra), tags: input.tags.as_deref().and_then(clean_tags) })
+    Ok(SongInput { title, lang, body, stanzas: None, author: blank(input.author), key, tempo, time_signature, search_extra: blank(input.search_extra), tags: input.tags.as_deref().and_then(clean_tags), links: input.links.as_deref().map(|l| clean_links(l).unwrap_or_default()) })
 }
 
 /// Why a song could not be saved, if it could not.
 pub fn check(title: &str, lang: &str, body: &str) -> Result<(), Invalid> {
-    clean(SongInput { title: title.into(), lang: lang.into(), body: body.into(), stanzas: None, author: None, key: None, tempo: None, time_signature: None, search_extra: None, tags: None }).map(|_| ())
+    clean(SongInput { title: title.into(), lang: lang.into(), body: body.into(), stanzas: None, author: None, key: None, tempo: None, time_signature: None, search_extra: None, tags: None, links: None }).map(|_| ())
 }
 
 /// What the search index holds for a song: its lyrics, any hand-written transliteration, then the automatic one.
@@ -475,8 +500,8 @@ fn search_text(s: &SongInput) -> String {
 pub fn create(conn: &Connection, input: SongInput) -> Result<i64, String> {
     let s = clean(input).map_err(|e| e.to_string())?;
     conn.execute(
-        "INSERT INTO songs (title, lang, body, author, key, search_text, tags, tempo, time_signature, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, datetime('now'))",
-        params![s.title, s.lang, s.body, s.author, s.key, search_text(&s), s.tags, s.tempo, s.time_signature],
+        "INSERT INTO songs (title, lang, body, author, key, search_text, tags, tempo, time_signature, media_url, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULLIF(?10, ''), datetime('now'))",
+        params![s.title, s.lang, s.body, s.author, s.key, search_text(&s), s.tags, s.tempo, s.time_signature, s.links],
     )
     .map_err(|e| e.to_string())?;
     Ok(conn.last_insert_rowid())
@@ -489,7 +514,7 @@ pub fn find_online(conn: &Connection, cloud_id: i64, input: &SongInput) -> Resul
     if by_id.is_some() {
         return Ok(by_id);
     }
-    let s = clean(SongInput { title: input.title.clone(), lang: input.lang.clone(), body: input.body.clone(), stanzas: None, author: None, key: None, tempo: None, time_signature: None, search_extra: None, tags: None })
+    let s = clean(SongInput { title: input.title.clone(), lang: input.lang.clone(), body: input.body.clone(), stanzas: None, author: None, key: None, tempo: None, time_signature: None, search_extra: None, tags: None, links: None })
         .map_err(|e| e.to_string())?;
     conn.query_row("SELECT id FROM songs WHERE title=?1 AND lang=?2 AND body=?3 LIMIT 1", params![s.title, s.lang, s.body], |r| r.get(0))
         .optional()
@@ -528,8 +553,8 @@ pub fn update(conn: &Connection, id: i64, input: SongInput) -> Result<(), String
     let s = clean(input).map_err(|e| e.to_string())?;
     let n = conn
         .execute(
-            "UPDATE songs SET title=?1, lang=?2, body=?3, author=?4, key=?5, search_text=?6, tags=?7, tempo=?8, time_signature=?9, updated_at=datetime('now') WHERE id=?10",
-            params![s.title, s.lang, s.body, s.author, s.key, search_text(&s), s.tags, s.tempo, s.time_signature, id],
+            "UPDATE songs SET title=?1, lang=?2, body=?3, author=?4, key=?5, search_text=?6, tags=?7, tempo=?8, time_signature=?9, media_url=CASE WHEN ?11 IS NULL THEN media_url ELSE NULLIF(?11, '') END, updated_at=datetime('now') WHERE id=?10",
+            params![s.title, s.lang, s.body, s.author, s.key, search_text(&s), s.tags, s.tempo, s.time_signature, id, s.links],
         )
         .map_err(|e| e.to_string())?;
     if n == 0 { Err("Song not found".into()) } else { Ok(()) }
@@ -624,7 +649,7 @@ pub fn view(conn: &Connection, id: i64, max_lines: usize, transpose: i32) -> rus
 
 pub fn get(conn: &Connection, id: i64) -> rusqlite::Result<Song> {
     conn.query_row(
-        "SELECT id, title, lang, body, author, key, tags, tempo, time_signature FROM songs WHERE id=?",
+        "SELECT id, title, lang, body, author, key, tags, tempo, time_signature, media_url FROM songs WHERE id=?",
         [id],
         |r| {
             let body: String = r.get(3)?;
@@ -640,6 +665,7 @@ pub fn get(conn: &Connection, id: i64) -> rusqlite::Result<Song> {
                 tags: r.get(6)?,
                 tempo: r.get(7)?,
                 time_signature: r.get(8)?,
+                links: r.get(9)?,
             })
         },
     )
@@ -737,7 +763,7 @@ mod tests {
     }
 
     fn input(title: &str, lang: &str, body: &str) -> SongInput {
-        SongInput { title: title.into(), lang: lang.into(), body: body.into(), stanzas: None, author: Some("  ".into()), key: Some("G".into()), search_extra: None, tempo: None, time_signature: None, tags: None }
+        SongInput { title: title.into(), lang: lang.into(), body: body.into(), stanzas: None, author: Some("  ".into()), key: Some("G".into()), search_extra: None, tempo: None, time_signature: None, tags: None, links: None }
     }
 
     #[test]
@@ -766,7 +792,7 @@ mod tests {
         let id = create(
             &c,
             SongInput {
-                title: "ഘടന".into(), lang: "ml".into(), body: String::new(), author: None, key: None, search_extra: None, tempo: None, time_signature: None, tags: None,
+                title: "ഘടന".into(), lang: "ml".into(), body: String::new(), author: None, key: None, search_extra: None, tempo: None, time_signature: None, tags: None, links: None,
                 stanzas: Some(vec![stanza("Verse", "[C]ഒന്നാം വരി"), stanza("Chorus", "പല്ലവി")]),
             },
         )
@@ -776,8 +802,29 @@ mod tests {
         assert_eq!(song.slides.len(), 2);
         assert_eq!(ids(&c, "പല്ലവി"), vec![id]);
         // No stanzas with text: same validation message as an empty body.
-        let empty = SongInput { title: "t".into(), lang: "ml".into(), body: String::new(), author: None, key: None, tags: None, search_extra: None, tempo: None, time_signature: None, stanzas: Some(vec![stanza("Verse", "  ")]) };
+        let empty = SongInput { title: "t".into(), lang: "ml".into(), body: String::new(), author: None, key: None, tags: None, search_extra: None, tempo: None, time_signature: None, stanzas: Some(vec![stanza("Verse", "  ")]), links: None };
         assert_eq!(create(&c, empty).unwrap_err(), "Lyrics are required");
+    }
+
+    #[test]
+    fn an_older_library_has_its_link_column_renamed() {
+        let c = Connection::open_in_memory().unwrap();
+        create_empty(&c).unwrap();
+        c.execute_batch("ALTER TABLE songs RENAME COLUMN media_url TO video_url; INSERT INTO songs (id, title, lang, body, video_url) VALUES (1, 't', 'en', 'words', 'https://youtu.be/a');").unwrap();
+        migrate(&c).unwrap();
+        assert_eq!(get(&c, 1).unwrap().links.as_deref(), Some("https://youtu.be/a"));
+    }
+
+    #[test]
+    fn links_are_cleaned_kept_and_removed() {
+        let c = fixture();
+        let with = |links: Option<&str>| SongInput { links: links.map(String::from), ..input("t", "en", "words") };
+        let id = create(&c, with(Some(" https://youtu.be/a ,\nnot-a-link, https://youtu.be/a,http://b.test/x"))).unwrap();
+        assert_eq!(get(&c, id).unwrap().links.as_deref(), Some("https://youtu.be/a,http://b.test/x"));
+        update(&c, id, with(None)).unwrap();
+        assert!(get(&c, id).unwrap().links.is_some());
+        update(&c, id, with(Some(""))).unwrap();
+        assert_eq!(get(&c, id).unwrap().links, None);
     }
 
     #[test]

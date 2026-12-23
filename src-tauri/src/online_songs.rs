@@ -179,7 +179,7 @@ fn fetch(id: i64, version: &str) -> Result<Remote, String> {
 }
 
 fn input(s: &Remote) -> SongInput {
-    SongInput { title: s.title.clone(), lang: s.lang.clone(), body: s.body.clone(), stanzas: None, author: s.author.clone(), key: s.key.clone(), tempo: None, time_signature: None, search_extra: None, tags: None }
+    SongInput { title: s.title.clone(), lang: s.lang.clone(), body: s.body.clone(), stanzas: None, author: s.author.clone(), key: s.key.clone(), tempo: None, time_signature: None, search_extra: None, tags: None, links: None }
 }
 
 /// One song for the preview, with where it is in the library if it is already there.
