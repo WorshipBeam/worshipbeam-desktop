@@ -2,6 +2,7 @@ import * as api from './api.js';
 import { openModal } from './components/modal.js';
 import { createSelect } from './components/select.js';
 import { canTransliterate, autoTransliterate } from './columns.js';
+import { attachAutocomplete } from './components/autocomplete.js';
 import { on } from './shortcuts.js';
 import { placePopup } from './components/popup.js';
 import { tagKind } from './slide-view.js';
@@ -91,6 +92,9 @@ function openChordPicker(anchor, ta) {
 
 // Add (song = null) or edit a song. onSaved(id) runs after a successful save.
 // onDelete(song, closeEditor) lets the caller confirm and delete; it calls closeEditor once the song is gone.
+const COMMON_TAGS = ['Praise', 'Worship', 'Thanksgiving', 'Prayer', 'Hope', 'Faith', 'Comfort', 'Christmas', 'Good Friday', 'Easter',
+  'Holy Communion', 'Baptism', 'Wedding', 'Funeral', 'Dedication', 'Children', 'Second Coming'];
+
 export async function openSongEditor({ song = null, defaultLang = '', text = '', onSaved, onDelete = null }) {
   const existing = await api.songLanguages();
   let lang = song?.lang ?? (defaultLang || existing[0] || 'ml');
@@ -102,6 +106,15 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
 
   const title = input('song-title', song?.title, 'Song title');
   const author = input('song-author', song?.author);
+  const tags = input('song-tags', song?.tags?.split(',').join(', '), 'Hope, Funeral, Wedding…');
+  // Both suggest what the library already uses; the tags also offer the common occasions.
+  const authorList = attachAutocomplete(author, { label: 'Writers' });
+  const tagList = attachAutocomplete(tags, { label: 'Tags', multi: true, options: COMMON_TAGS });
+  api.songAuthors().then((used) => authorList.setOptions(used)).catch(() => {});
+  api.songTags().then((used) => {
+    const has = new Set(used.map((t) => t.toLowerCase()));
+    tagList.setOptions([...used, ...COMMON_TAGS.filter((t) => !has.has(t.toLowerCase()))]);
+  }).catch(() => {});
   // The musical key is chosen from a menu, so the Key menu and the chord spelling can always read it.
   const key = (() => {
     let value = normalizeKey(song?.key);
@@ -141,7 +154,7 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
     armed = false;
     note.textContent = '';
   }
-  for (const e of [title, author]) e.addEventListener('input', markDirty);
+  for (const e of [title, author, tags]) e.addEventListener('input', markDirty);
   textArea.addEventListener('input', markDirty);
   textArea.addEventListener('paste', async (e) => {
     const text = e.clipboardData?.getData('text') ?? '';
@@ -508,7 +521,7 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
       showError('Add some lyrics.');
       return;
     }
-    const payload = { title: title.value, lang, author: author.value, key: key.value };
+    const payload = { title: title.value, lang, author: author.value, key: key.value, tags: tags.value };
     if (mode === 'text') payload.body = textArea.value;
     else payload.stanzas = stanzas();
     try {
@@ -525,6 +538,7 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
   }
 
   closeDialog = openModal({
+    onClose: () => { authorList.destroy(); tagList.destroy(); },
     title: song ? 'Edit song' : 'New song',
     wide: true,
     // Escape or a backdrop click with unsaved changes needs a second press.
@@ -540,10 +554,10 @@ export async function openSongEditor({ song = null, defaultLang = '', text = '',
       langWrap.append(el('label', '', 'Language'), langSelect.el);
       const keyWrap = el('div', 'field');
       keyWrap.append(el('label', '', 'Musical key'), key.el);
-      row.append(langWrap, field('Author', 'song-author', author), keyWrap);
+      row.append(langWrap, field('Tags', 'song-tags', tags), keyWrap);
       const modeRow = el('div', 'mode-row');
       modeRow.append(el('span', 'hint', 'Lyrics'), tabs);
-      bodyEl.append(field('Title', 'song-title', title), row, modeRow, cardsView, textView, note);
+      bodyEl.append(field('Title', 'song-title', title), field('Author', 'song-author', author), row, modeRow, cardsView, textView, note);
       bodyEl.addEventListener('keydown', (e) => {
         if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); save(closeDialog); }
       });

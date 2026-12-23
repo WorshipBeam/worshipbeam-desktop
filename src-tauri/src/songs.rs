@@ -24,6 +24,8 @@ pub struct Song {
     pub key: Option<String>,
     /// The key as stored (`key` is the one shown, which may be transposed).
     pub original_key: Option<String>,
+    /// Occasion and theme tags such as Hope or Funeral, separated by commas.
+    pub tags: Option<String>,
     pub slides: Vec<Slide>,
 }
 
@@ -85,6 +87,7 @@ fn create_empty(conn: &Connection) -> rusqlite::Result<()> {
          CREATE INDEX songs_lang ON songs(lang);",
     )?;
     add_cloud_id(&tx)?;
+    add_tags(&tx)?;
     tx.execute_batch(&fts_ddl())?;
     tx.commit()
 }
@@ -97,6 +100,19 @@ fn create_empty(conn: &Connection) -> rusqlite::Result<()> {
 ///  v4: `cloud_id`, the id a song has in the online catalog (set only on songs added from it).
 ///  v5: drop `book_numbers`, the songbook numbers nothing used; tidy 26 Malayalam titles (`TITLE_FIXES`).
 pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
+    upgrade(conn)?;
+    add_tags(conn)
+}
+
+/// `tags` is an extra column that older versions of the app never read or write, so it needs no schema version.
+fn add_tags(conn: &Connection) -> rusqlite::Result<()> {
+    if !conn.prepare("SELECT 1 FROM pragma_table_info('songs') WHERE name='tags'")?.exists([])? {
+        conn.execute_batch("ALTER TABLE songs ADD COLUMN tags TEXT")?;
+    }
+    Ok(())
+}
+
+fn upgrade(conn: &Connection) -> rusqlite::Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version >= SCHEMA_VERSION {
         return Ok(());
@@ -293,6 +309,9 @@ pub struct SongInput {
     /// JavaScript). Added to the search index so a song can be found by typing it in English letters.
     #[serde(default)]
     pub search_extra: Option<String>,
+    /// Tags separated by commas.
+    #[serde(default)]
+    pub tags: Option<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -302,6 +321,45 @@ impl std::fmt::Display for Invalid {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.0)
     }
+}
+
+/// Tag names written in capitals by other apps, as they are shown here.
+const TAG_NAMES: [(&str, &str); 5] = [("HOLYCOMMUNION", "Holy Communion"), ("SECONDCOMING", "Second Coming"), ("ACTIONSONG", "Action Song"), ("ACTIONSONGS", "Action Song"), ("CHRISTIANLIFE", "Christian Life")];
+
+/// One form for a list of tags: trimmed, each once, and `HOPE` written as `Hope`. None when there are none.
+pub fn clean_tags(raw: &str) -> Option<String> {
+    let mut tags: Vec<String> = Vec::new();
+    for part in raw.split(',') {
+        let mut tag = nfc(&part.split_whitespace().collect::<Vec<_>>().join(" "));
+        if let Some((_, name)) = TAG_NAMES.iter().find(|(from, _)| from.eq_ignore_ascii_case(&tag)) {
+            tag = name.to_string();
+        } else if !tag.is_empty() && tag.chars().all(|c| c.is_ascii_lowercase() || c == ' ' || c == '-') {
+            tag = tag.split([' ', '-']).filter(|w| !w.is_empty()).map(|w| format!("{}{}", w[..1].to_ascii_uppercase(), &w[1..])).collect::<Vec<_>>().join(" ");
+        } else if tag.chars().count() > 3 && tag.chars().all(|c| c.is_ascii_uppercase() || c == ' ') {
+            tag = tag.split(' ').map(|w| format!("{}{}", &w[..1], w[1..].to_ascii_lowercase())).collect::<Vec<_>>().join(" ");
+        }
+        if !tag.is_empty() && !tags.iter().any(|t| t.to_lowercase() == tag.to_lowercase()) {
+            tags.push(tag);
+        }
+    }
+    (!tags.is_empty()).then(|| tags.join(","))
+}
+
+/// Every tag used in the library, in alphabetical order.
+pub fn tags(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    let mut st = conn.prepare("SELECT DISTINCT tags FROM songs WHERE tags IS NOT NULL")?;
+    let lists = st.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut all: Vec<String> = lists.iter().flat_map(|l| l.split(',')).map(String::from).collect();
+    all.sort_by_key(|t| (t.to_lowercase(), t.clone()));
+    all.dedup_by_key(|t| t.to_lowercase());
+    Ok(all)
+}
+
+/// Every writer named in the library, the most used first.
+pub fn authors(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    let mut st = conn.prepare("SELECT author FROM songs WHERE IFNULL(author, '') <> '' GROUP BY author ORDER BY COUNT(*) DESC, author")?;
+    let rows = st.query_map([], |r| r.get(0))?;
+    rows.collect()
 }
 
 /// Trims, NFC-normalizes and validates editor input.
@@ -323,12 +381,12 @@ fn clean(input: SongInput) -> Result<SongInput, Invalid> {
     if !(2..=8).contains(&lang.len()) || !lang.chars().all(|c| c.is_ascii_alphabetic() || c == '-') {
         return Err(Invalid("Choose a language"));
     }
-    Ok(SongInput { title, lang, body, stanzas: None, author: blank(input.author), key: blank(input.key), search_extra: blank(input.search_extra) })
+    Ok(SongInput { title, lang, body, stanzas: None, author: blank(input.author), key: blank(input.key), search_extra: blank(input.search_extra), tags: input.tags.as_deref().and_then(clean_tags) })
 }
 
 /// Why a song could not be saved, if it could not.
 pub fn check(title: &str, lang: &str, body: &str) -> Result<(), Invalid> {
-    clean(SongInput { title: title.into(), lang: lang.into(), body: body.into(), stanzas: None, author: None, key: None, search_extra: None }).map(|_| ())
+    clean(SongInput { title: title.into(), lang: lang.into(), body: body.into(), stanzas: None, author: None, key: None, search_extra: None, tags: None }).map(|_| ())
 }
 
 /// What the search index holds for a song: its lyrics, any hand-written transliteration, then the automatic one.
@@ -343,8 +401,8 @@ fn search_text(s: &SongInput) -> String {
 pub fn create(conn: &Connection, input: SongInput) -> Result<i64, String> {
     let s = clean(input).map_err(|e| e.to_string())?;
     conn.execute(
-        "INSERT INTO songs (title, lang, body, author, key, search_text, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'))",
-        params![s.title, s.lang, s.body, s.author, s.key, search_text(&s)],
+        "INSERT INTO songs (title, lang, body, author, key, search_text, tags, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, datetime('now'))",
+        params![s.title, s.lang, s.body, s.author, s.key, search_text(&s), s.tags],
     )
     .map_err(|e| e.to_string())?;
     Ok(conn.last_insert_rowid())
@@ -357,7 +415,7 @@ pub fn find_online(conn: &Connection, cloud_id: i64, input: &SongInput) -> Resul
     if by_id.is_some() {
         return Ok(by_id);
     }
-    let s = clean(SongInput { title: input.title.clone(), lang: input.lang.clone(), body: input.body.clone(), stanzas: None, author: None, key: None, search_extra: None })
+    let s = clean(SongInput { title: input.title.clone(), lang: input.lang.clone(), body: input.body.clone(), stanzas: None, author: None, key: None, search_extra: None, tags: None })
         .map_err(|e| e.to_string())?;
     conn.query_row("SELECT id FROM songs WHERE title=?1 AND lang=?2 AND body=?3 LIMIT 1", params![s.title, s.lang, s.body], |r| r.get(0))
         .optional()
@@ -396,8 +454,8 @@ pub fn update(conn: &Connection, id: i64, input: SongInput) -> Result<(), String
     let s = clean(input).map_err(|e| e.to_string())?;
     let n = conn
         .execute(
-            "UPDATE songs SET title=?1, lang=?2, body=?3, author=?4, key=?5, search_text=?6, updated_at=datetime('now') WHERE id=?7",
-            params![s.title, s.lang, s.body, s.author, s.key, search_text(&s), id],
+            "UPDATE songs SET title=?1, lang=?2, body=?3, author=?4, key=?5, search_text=?6, tags=?7, updated_at=datetime('now') WHERE id=?8",
+            params![s.title, s.lang, s.body, s.author, s.key, search_text(&s), s.tags, id],
         )
         .map_err(|e| e.to_string())?;
     if n == 0 { Err("Song not found".into()) } else { Ok(()) }
@@ -435,24 +493,31 @@ pub fn build_fts_query(input: &str) -> Option<String> {
 
 /// Search by title and lyrics (a number in the text matches like any other word).
 pub fn search(conn: &Connection, input: &str, lang: Option<&str>, limit: usize) -> rusqlite::Result<Vec<SongHit>> {
+    search_tagged(conn, input, lang, None, limit)
+}
+
+/// `search`, kept to the songs that have `tag`.
+pub fn search_tagged(conn: &Connection, input: &str, lang: Option<&str>, tag: Option<&str>, limit: usize) -> rusqlite::Result<Vec<SongHit>> {
     let input = input.trim();
     let mut ids: Vec<(i64, String, String)> = Vec::new();
     let lang = lang.unwrap_or("");
+    let tag = tag.unwrap_or("");
+    // Left out of the query without a tag, so that the plain search stays as it was.
+    let tagged = |column: &str| if tag.is_empty() { "?4=''".to_string() } else { format!("instr(lower(',' || IFNULL({column}, '') || ','), lower(',' || ?4 || ',')) > 0") };
     if let Some(q) = build_fts_query(input) {
-        let mut st = conn.prepare(
+        let mut st = conn.prepare(&format!(
             "SELECT s.id, s.title, s.lang FROM songs_fts f JOIN songs s ON s.id=f.rowid
-             WHERE songs_fts MATCH ?1 AND (?2='' OR s.lang=?2)
+             WHERE songs_fts MATCH ?1 AND (?2='' OR s.lang=?2) AND {}
              ORDER BY bm25(songs_fts, 5.0, 1.0) LIMIT ?3",
-        )?;
-        let rows = st.query_map(params![q, lang, limit as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            tagged("s.tags")
+        ))?;
+        let rows = st.query_map(params![q, lang, limit as i64, tag], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         for r in rows {
             ids.push(r?);
         }
     } else {
-        let mut st = conn.prepare(
-            "SELECT id, title, lang FROM songs WHERE (?1='' OR lang=?1) ORDER BY title LIMIT ?2",
-        )?;
-        let rows = st.query_map(params![lang, limit as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        let mut st = conn.prepare(&format!("SELECT id, title, lang FROM songs WHERE (?1='' OR lang=?1) AND {} ORDER BY title LIMIT ?2", tagged("tags").replace("?4", "?3")))?;
+        let rows = st.query_map(params![lang, limit as i64, tag], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         for r in rows {
             ids.push(r?);
         }
@@ -485,7 +550,7 @@ pub fn view(conn: &Connection, id: i64, max_lines: usize, transpose: i32) -> rus
 
 pub fn get(conn: &Connection, id: i64) -> rusqlite::Result<Song> {
     conn.query_row(
-        "SELECT id, title, lang, body, author, key FROM songs WHERE id=?",
+        "SELECT id, title, lang, body, author, key, tags FROM songs WHERE id=?",
         [id],
         |r| {
             let body: String = r.get(3)?;
@@ -498,6 +563,7 @@ pub fn get(conn: &Connection, id: i64) -> rusqlite::Result<Song> {
                 author: r.get(4)?,
                 original_key: r.get(5)?,
                 key: r.get(5)?,
+                tags: r.get(6)?,
             })
         },
     )
@@ -506,6 +572,32 @@ pub fn get(conn: &Connection, id: i64) -> rusqlite::Result<Song> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tags_are_tidied_kept_and_searched() {
+        assert_eq!(clean_tags(" HOPE, holycommunion ,HOLYCOMMUNION, Hope,, പ്രത്യാശ").as_deref(), Some("Hope,Holy Communion,പ്രത്യാശ"));
+        assert_eq!(clean_tags("praise,christian-living").as_deref(), Some("Praise,Christian Living"));
+        assert_eq!(clean_tags(" , "), None);
+        let c = Connection::open_in_memory().unwrap();
+        create_empty(&c).unwrap();
+        let mut song = input("A", "ml", "ഒന്നാം വരി");
+        song.tags = Some("HOPE,FUNERAL".into());
+        let id = create(&c, song).unwrap();
+        create(&c, input("B", "ml", "രണ്ടാം വരി")).unwrap();
+        assert_eq!(get(&c, id).unwrap().tags.as_deref(), Some("Hope,Funeral"));
+        assert_eq!(tags(&c).unwrap(), ["Funeral", "Hope"]);
+        for query in ["", "ഒന്നാം"] {
+            let hits = search_tagged(&c, query, None, Some("Funeral"), 10).unwrap();
+            assert_eq!(hits.iter().map(|h| h.id).collect::<Vec<_>>(), [id]);
+        }
+        assert!(search_tagged(&c, "", None, Some("Fun"), 10).unwrap().is_empty());
+        // Capitals never make a second tag.
+        let mut other = input("C", "ml", "മൂന്നാം വരി");
+        other.tags = Some("funERAL".into());
+        create(&c, other).unwrap();
+        assert_eq!(tags(&c).unwrap().len(), 2);
+        assert_eq!(search_tagged(&c, "", None, Some("Funeral"), 10).unwrap().len(), 2);
+    }
 
     #[test]
     fn delete_many_removes_only_the_given_songs() {
@@ -519,7 +611,7 @@ mod tests {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(
             "CREATE TABLE songs (id INTEGER PRIMARY KEY, title TEXT NOT NULL, lang TEXT NOT NULL CHECK (lang IN ('ml','en')),
-               body TEXT NOT NULL, author TEXT, video_url TEXT, notes TEXT, key TEXT, updated_at TEXT);
+               body TEXT NOT NULL, author TEXT, video_url TEXT, notes TEXT, key TEXT, updated_at TEXT, tags TEXT);
              CREATE TABLE book_numbers (book TEXT NOT NULL, number TEXT NOT NULL, song_id INTEGER NOT NULL,
                PRIMARY KEY (book, number));
              CREATE VIRTUAL TABLE songs_fts USING fts5(title, body, content='songs', content_rowid='id');",
@@ -552,7 +644,7 @@ mod tests {
     }
 
     fn input(title: &str, lang: &str, body: &str) -> SongInput {
-        SongInput { title: title.into(), lang: lang.into(), body: body.into(), stanzas: None, author: Some("  ".into()), key: Some("G".into()), search_extra: None }
+        SongInput { title: title.into(), lang: lang.into(), body: body.into(), stanzas: None, author: Some("  ".into()), key: Some("G".into()), search_extra: None, tags: None }
     }
 
     #[test]
@@ -581,7 +673,7 @@ mod tests {
         let id = create(
             &c,
             SongInput {
-                title: "ഘടന".into(), lang: "ml".into(), body: String::new(), author: None, key: None, search_extra: None,
+                title: "ഘടന".into(), lang: "ml".into(), body: String::new(), author: None, key: None, search_extra: None, tags: None,
                 stanzas: Some(vec![stanza("Verse", "[C]ഒന്നാം വരി"), stanza("Chorus", "പല്ലവി")]),
             },
         )
@@ -591,7 +683,7 @@ mod tests {
         assert_eq!(song.slides.len(), 2);
         assert_eq!(ids(&c, "പല്ലവി"), vec![id]);
         // No stanzas with text: same validation message as an empty body.
-        let empty = SongInput { title: "t".into(), lang: "ml".into(), body: String::new(), author: None, key: None, search_extra: None, stanzas: Some(vec![stanza("Verse", "  ")]) };
+        let empty = SongInput { title: "t".into(), lang: "ml".into(), body: String::new(), author: None, key: None, tags: None, search_extra: None, stanzas: Some(vec![stanza("Verse", "  ")]) };
         assert_eq!(create(&c, empty).unwrap_err(), "Lyrics are required");
     }
 

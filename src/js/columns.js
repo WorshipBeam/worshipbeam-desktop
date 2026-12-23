@@ -4,6 +4,12 @@ import { transliterate, supports } from './vendor/transliterationkit/index.js';
 // mode: 'off' | 'both' (the whole paragraph, then its Latin transliteration below) | 'only'.
 // A hand-written transliteration (`translit`, from the song's ~ lines) wins over the automatic one.
 // Languages the kit doesn't support are shown unchanged unless a hand-written transliteration exists.
+// The transliteration kit garbles two common Malayalam spellings, so it is given the modern forms: an old-style chillu
+// (consonant, virama, zero-width joiner) and "nta" typed with a chillu n. Only the Latin spelling is made from them.
+const CHILLU = { '\u0d23': '\u0d7a', '\u0d28': '\u0d7b', '\u0d30': '\u0d7c', '\u0d32': '\u0d7d', '\u0d33': '\u0d7e', '\u0d15': '\u0d7f' };
+const spell = (text, lang) => transliterate(lang === 'ml'
+  ? text.replace(/([\u0d23\u0d28\u0d30\u0d32\u0d33\u0d15])\u0d4d\u200d/g, (_, c) => CHILLU[c]).replace(/\u0d7b\u0d4d?\u0d31/g, '\u0d28\u0d4d\u0d31')
+  : text, lang);
 // A line that is already in Latin letters (English words in a Malayalam song, say) needs no transliteration.
 const latinOnly = (line) => !/[^\u0000-\u024F\u1E00-\u1EFF\u2000-\u206F\s]/.test(line);
 
@@ -29,7 +35,7 @@ export function buildColumn({ text, lang, ref, version, translit }, mode, hide =
   const noRef = !plainRef;
   const clean = (hide.numbers || hide.repeats) && noRef ? (l) => stripMarks(l, hide) : (l) => l;
   const lines = text.split('\n').map(clean);
-  const latin = translit ? translit.split('\n').map(clean) : supports(lang) ? lines.map((l) => transliterate(l, lang)) : null;
+  const latin = translit ? translit.split('\n').map(clean) : supports(lang) ? lines.map((l) => spell(l, lang)) : null;
   if (mode === 'off' || !latin) {
     return { ref, version, lines: lines.map((t) => ({ text: t, lang })) };
   }
@@ -86,4 +92,4 @@ export function remoteText(column, display, owner = column, max = 400) {
 
 // Automatic transliteration of one line, for pre-filling a song's ~ lines in the editor.
 export const canTransliterate = (lang) => supports(lang);
-export const autoTransliterate = (text, lang) => transliterate(text, lang);
+export const autoTransliterate = (text, lang) => spell(text, lang);

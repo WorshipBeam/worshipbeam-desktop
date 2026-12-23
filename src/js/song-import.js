@@ -167,6 +167,8 @@ export function openSongImport({ paths: initial = [], onImported }) {
 
   // Whether this song is one the Import button would add.
   const wanted = (s) => s.status === 'new' || (duplicates && isRepeat(s));
+  // Songs already in the library that the files can give tags to.
+  const tagCount = () => found.filter((s) => s.adds_tags).length;
 
   const duplicateRow = checkbox('Also import repeated songs', duplicates, (on) => {
     if (busy) return;
@@ -186,9 +188,9 @@ export function openSongImport({ paths: initial = [], onImported }) {
     if (!b) return;
     const n = found.filter(wanted).length;
     // Not disabled while importing: the button just pressed keeps focus, and `run` ignores presses meanwhile.
-    b.disabled = !n;
+    b.disabled = !n && !tagCount();
     b.setAttribute('aria-busy', String(busy));
-    b.textContent = busy ? 'Importing…' : n ? `Import ${plural(n, 'song')}` : 'Import';
+    b.textContent = busy ? 'Importing…' : n ? `Import ${plural(n, 'song')}` : tagCount() ? 'Add tags' : 'Import';
   }
 
   function syncSource() {
@@ -233,6 +235,7 @@ export function openSongImport({ paths: initial = [], onImported }) {
     return [
       `${plural(count('new'), 'new song')}`,
       count('library') && `${count('library')} already in the library`,
+      tagCount() && `${tagCount()} of those will get tags`,
       count('repeated') && `${count('repeated')} repeated in the files`,
       count('invalid') && `${count('invalid')} cannot be added`,
       errors.length && `${plural(errors.length, 'file')} unreadable`,
@@ -299,7 +302,7 @@ export function openSongImport({ paths: initial = [], onImported }) {
   }
 
   async function run() {
-    if (busy || !found.some(wanted)) return;
+    if (busy || (!found.some(wanted) && !tagCount())) return;
     lock(true);
     startProgress('Preparing search');
     try {
@@ -308,7 +311,8 @@ export function openSongImport({ paths: initial = [], onImported }) {
       const result = await api.importSongFiles(source, paths, lang || null, extra, duplicates, fingerprint);
       closeDialog();
       onImported();
-      const lines = [`${plural(result.added, 'song')} added to your library.`];
+      const lines = result.added || !result.tagged ? [`${plural(result.added, 'song')} added to your library.`] : [];
+      if (result.tagged) lines.push(`Tags added to ${plural(result.tagged, 'song')} already there.`);
       if (result.skipped) lines.push(`${result.skipped} skipped because they are repeated.`);
       const failed = result.invalid + errors.length;
       if (failed) lines.push(`${failed} could not be added.`);

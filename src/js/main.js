@@ -55,6 +55,7 @@ let eventsView = null; // made further down; the store can change (the themes lo
 const store = createStore({
   tab: 'events',     // 'events' | 'songs' | 'bible' | 'media' | 'themes' | 'designs'
   lang: '',
+  tag: '',           // the song tag the list is kept to
   song: null,        // loaded song
   live: null,        // { kind: 'song'|'verse', key, index, columns: [{ text, lang, ref }] } | null
   black: false,
@@ -171,8 +172,8 @@ const songQuery = () => (store.get().tab === 'songs' ? search.value : searchText
 let searchToken = 0;
 async function runSearch() {
   const token = ++searchToken;
-  const { lang } = store.get();
-  const hits = await api.searchSongs(songQuery(), lang || null);
+  const { lang, tag } = store.get();
+  const hits = await api.searchSongs(songQuery(), lang || null, tag || null);
   if (token !== searchToken) return;
   songs.setItems(hits);
 }
@@ -198,7 +199,19 @@ search.addEventListener('keydown', async (e) => {
 // Song language filter: options come from the library, so new languages appear automatically.
 const langSelect = createSelect({ label: 'Song language', onChange: (lang) => store.set({ lang }) });
 $('lang-select').append(langSelect.el);
+// The tag filter is only there once some song has a tag.
+const tagSelect = createSelect({ label: 'Song tag', onChange: (tag) => store.set({ tag }) });
+$('tag-select').append(tagSelect.el);
+function loadSongTags() {
+  return api.songTags().then((tags) => {
+    if (!tags.includes(store.get().tag)) store.set({ tag: '' });
+    tagSelect.setOptions([{ value: '', label: 'All tags' }, ...tags.map((t) => ({ value: t, label: t }))]);
+    tagSelect.setValue(store.get().tag);
+    $('tag-select').hidden = !tags.length;
+  });
+}
 function loadSongLanguages() {
+  loadSongTags();
   return api.songLanguages().then((codes) => {
     langSelect.setOptions([
       { value: '', label: 'All languages' },
@@ -437,7 +450,7 @@ store.subscribe((s, changed) => {
     renderLiveMonitor(s);
   }
   if (changed.includes('outputAspect')) for (const m of monitors) m.setAspect(s.outputAspect);
-  if (changed.includes('lang')) {
+  if (changed.includes('lang') || changed.includes('tag')) {
     runSearch();
   }
   if (changed.includes('tab')) { applyTab(s.tab); renderLiveMonitor(s); } // the preview that is on screen may be the one to play a video
@@ -575,13 +588,15 @@ function clearOutput() { store.set({ live: null, cleared: true }); }
 
 // ---------- Song editing ----------
 async function revealSong(id) {
+  await loadSongTags();
   await runSearch();
   if (!songs.items.some((s) => s.id === id)) {
     // Hidden by the current filter: show everything so the saved song is visible.
     searchText.songs = '';
     if (store.get().tab === 'songs') search.value = '';
     langSelect.setValue('');
-    store.set({ lang: '' });
+    tagSelect.setValue('');
+    store.set({ lang: '', tag: '' });
     await runSearch();
   }
   const i = songs.items.findIndex((s) => s.id === id);
@@ -594,6 +609,7 @@ function newSong() {
 }
 
 function removeDeleted(...ids) {
+  loadSongTags(); // the last song with a tag may be gone
   const { live, song } = store.get();
   if (live?.kind === 'song' && ids.includes(live.key)) store.set({ live: null });
   if (ids.includes(song?.id)) {
@@ -622,6 +638,7 @@ async function editSongById(id, onChanged) {
     song,
     onSaved: async () => {
       if (store.get().song?.id === id) await loadSong(id); // keep the Songs tab in step
+      loadSongTags();
       runSearch();
       onChanged();
     },
@@ -748,7 +765,7 @@ announceUpdates(store);
 startUpdates(store);
 announceLibraryUpdate(store, () => {
   const { song, tab } = store.get();
-  if (song) removeDeleted(song.id); else runSearch();
+  if (song) removeDeleted(song.id); else { loadSongTags(); runSearch(); }
   if (tab === 'events') eventsView.activate();
 });
 $('btn-song-edit').addEventListener('click', editSong);

@@ -57,6 +57,8 @@
     "allow-theme-assets-folder",
     "allow-delete-song",
     "allow-delete-songs",
+    "allow-song-tags",
+    "allow-song-authors",
     "allow-library-update-available",
     "allow-apply-library-update",
     "allow-delete-theme",

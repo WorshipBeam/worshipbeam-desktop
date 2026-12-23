@@ -40,6 +40,8 @@ const COMMANDS: &[&str] = &[
     "theme_assets_folder",
     "delete_song",
     "delete_songs",
+    "song_tags",
+    "song_authors",
     "library_update_available",
     "apply_library_update",
     "delete_theme",

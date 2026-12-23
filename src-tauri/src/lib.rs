@@ -262,9 +262,9 @@ async fn open_log_folder() -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn search_songs(s: State<'_, Dbs>, query: String, lang: Option<String>) -> Result<Vec<songs::SongHit>, String> {
+async fn search_songs(s: State<'_, Dbs>, query: String, lang: Option<String>, tag: Option<String>) -> Result<Vec<songs::SongHit>, String> {
     let c = s.songs.lock().map_err(err)?;
-    songs::search(&c, &query, lang.as_deref(), 10_000).map_err(err)
+    songs::search_tagged(&c, &query, lang.as_deref(), tag.as_deref(), 10_000).map_err(err)
 }
 
 #[tauri::command]
@@ -944,6 +944,18 @@ async fn song_languages(s: State<'_, Dbs>) -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
+async fn song_authors(s: State<'_, Dbs>) -> Result<Vec<String>, String> {
+    let c = s.songs.lock().map_err(err)?;
+    songs::authors(&c).map_err(err)
+}
+
+#[tauri::command]
+async fn song_tags(s: State<'_, Dbs>) -> Result<Vec<String>, String> {
+    let c = s.songs.lock().map_err(err)?;
+    songs::tags(&c).map_err(err)
+}
+
+#[tauri::command]
 async fn bible_versions(s: State<'_, Dbs>) -> Result<Vec<BibleVersion>, String> {
     Ok(s.versions.read().map_err(err)?.clone())
 }
@@ -1158,6 +1170,8 @@ pub fn run() {
             bible_store::download_bible,
             bible_store::remove_bible,
             song_languages,
+            song_tags,
+            song_authors,
             list_media,
             import_media_paths,
             import_media_url,

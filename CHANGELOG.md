@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The Author and Tags fields of the song editor suggest what the library already uses.
+- Song tags such as Hope or Funeral: type them in the song editor, filter the song list by them, and they come in with VerseView and WorshipBeam song files. Importing a file again adds its tags to songs you already have that have none.
 - Select several songs and delete them together: Shift or Ctrl/Cmd+click, Shift+arrow keys, or Ctrl/Cmd+A for all songs in the list, then the Delete key or the right-click menu.
 - Bible book names: the book list, history and search results show English names, and Settings can switch them to the Bible's language. A new display setting shows the book on the screen in English or in English with the Bible's own name, such as John (യോഹന്നാൻ) 3:16.
 - A warning on themes and designs made with a newer version of WorshipBeam. They are shown as well as possible and cannot be changed until the app is updated. Theme and design files that use new features are refused by 1.0.1 instead of showing wrongly.
@@ -37,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Malayalam transliteration of old-style chillu letters and of words such as അവൻ്റെ.
 - Editing a live song, or changing lines per slide, no longer changes what is on the screen. A banner asks you to select a slide when the one on screen has changed.
 
 ## [1.0.1] - 2026-12-09

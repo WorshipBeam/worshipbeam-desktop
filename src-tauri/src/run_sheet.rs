@@ -157,8 +157,8 @@ mod tests {
         let songs = Connection::open_in_memory().unwrap();
         songs
             .execute_batch(
-                "CREATE TABLE songs (id INTEGER PRIMARY KEY, title TEXT, lang TEXT, body TEXT, author TEXT, key TEXT);
-                 INSERT INTO songs VALUES (1, 'Amazing Grace', 'en', '#Verse 1
+                "CREATE TABLE songs (id INTEGER PRIMARY KEY, title TEXT, lang TEXT, body TEXT, author TEXT, key TEXT, tags TEXT);
+                 INSERT INTO songs (id, title, lang, body, author, key) VALUES (1, 'Amazing Grace', 'en', '#Verse 1
 [G]Amazing [C]grace how [G]sweet
 [Em]the sound', 'John Newton', 'G');",
             )

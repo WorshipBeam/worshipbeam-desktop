@@ -5,6 +5,7 @@
 use crate::bible_import::{attr, decode_entities, language_code};
 use crate::db::nfc;
 use crate::song_file::{self, FileSong, ImportResult, Verdict};
+use crate::songs;
 use crate::{chord_sheet, err, lyrics, Dbs};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -41,6 +42,8 @@ pub struct PreviewSong {
     problem: Option<String>,
     /// The song brings its own transliteration, so no automatic one is needed for search.
     has_translit: bool,
+    /// It is already in the library, where it has no tags and these files give it some.
+    adds_tags: bool,
 }
 
 #[derive(Serialize, Debug)]
@@ -215,6 +218,8 @@ struct Verse {
 fn openlyrics(xml: &str) -> Result<FileSong, String> {
     let mut song = FileSong::default();
     let mut authors: Vec<String> = Vec::new();
+    let mut themes: Vec<(String, String)> = Vec::new(); // (language, theme)
+    let mut theme_lang = String::new();
     let mut order = String::new();
     let mut verses: Vec<Verse> = Vec::new();
     let mut path: Vec<&str> = Vec::new();
@@ -247,6 +252,10 @@ fn openlyrics(xml: &str) -> Result<FileSong, String> {
                         }
                     }
                     "comment" if !closed => skip += 1,
+                    "theme" => {
+                        theme_lang = attr(tag, "lang").unwrap_or_default();
+                        text.clear();
+                    }
                     "title" | "author" | "key" | "verseOrder" => text.clear(),
                     _ => {}
                 }
@@ -260,7 +269,7 @@ fn openlyrics(xml: &str) -> Result<FileSong, String> {
                         // Line breaks in the file are only layout: a new lyric line is a <br/>.
                         line.push_str(&t.replace(['\n', '\t'], " "));
                     }
-                } else if matches!(path.last(), Some(&("title" | "author" | "key" | "verseOrder"))) {
+                } else if matches!(path.last(), Some(&("title" | "author" | "key" | "verseOrder" | "theme"))) {
                     text.push_str(&t);
                 }
             }
@@ -271,6 +280,7 @@ fn openlyrics(xml: &str) -> Result<FileSong, String> {
                     "title" if song.title.is_empty() => song.title = value.to_string(),
                     "author" if !value.is_empty() && !authors.iter().any(|a| a == value) => authors.push(value.to_string()),
                     "key" => song.key = Some(value.to_string()),
+                    "theme" => themes.push((theme_lang.clone(), value.to_string())),
                     "verseOrder" => order = value.to_string(),
                     "comment" => skip = skip.saturating_sub(1),
                     "lines" => {
@@ -317,6 +327,12 @@ fn openlyrics(xml: &str) -> Result<FileSong, String> {
     if !main_lang.is_empty() {
         song.lang = main_lang;
     }
+    // A translated theme is the same tag again: those of one language are taken, the song's own where there is one.
+    let ours = |l: &str| l.is_empty() || l == song.lang;
+    let other = themes.iter().find(|(l, _)| !l.is_empty()).map(|(l, _)| l.clone()).unwrap_or_default();
+    let any_ours = themes.iter().any(|(l, _)| ours(l));
+    let picked: Vec<&str> = themes.iter().filter(|(l, _)| if any_ours { ours(l) } else { *l == other }).map(|(_, t)| t.as_str()).collect();
+    song.tags = songs::clean_tags(&picked.join(","));
     song.body = stanzas.join("\n\n");
     Ok(song)
 }
@@ -460,6 +476,16 @@ fn openlp_db(path: &Path) -> Result<Vec<FileSong>, String> {
             }
         }
     }
+    // Topics are OpenLP's tags. A database without their tables still imports.
+    let mut topics: HashMap<i64, Vec<String>> = HashMap::new();
+    if let Ok(mut st) = conn.prepare("SELECT s.song_id, t.name FROM songs_topics s JOIN topics t ON t.id = s.topic_id ORDER BY s.song_id, t.name") {
+        let mut rows = st.query([]).map_err(bad)?;
+        while let Some(row) = rows.next().map_err(bad)? {
+            if let Ok(name) = row.get::<_, String>(1) {
+                topics.entry(row.get(0).map_err(bad)?).or_default().push(name);
+            }
+        }
+    }
     let mut st = conn.prepare("SELECT * FROM songs ORDER BY id").map_err(bad)?;
     let columns: Vec<String> = st.column_names().iter().map(|c| c.to_ascii_lowercase()).collect();
     if !["id", "title", "lyrics"].iter().all(|n| columns.iter().any(|c| c == n)) {
@@ -484,6 +510,7 @@ fn openlp_db(path: &Path) -> Result<Vec<FileSong>, String> {
             body,
             problem,
             author: authors.get(&id).map(|a| a.join(", ")),
+            tags: topics.get(&id).and_then(|t| songs::clean_tags(&t.join(","))),
             match_lyrics: true,
             ..Default::default()
         });
@@ -577,6 +604,7 @@ fn opensong_lyrics(text: &str) -> String {
 fn opensong(xml: &str) -> Result<FileSong, String> {
     let mut song = FileSong::default();
     let mut lyrics_text = String::new();
+    let mut theme = String::new();
     let mut path: Vec<&str> = Vec::new();
     let mut is_song = false;
     for event in xml_events(xml)? {
@@ -595,6 +623,7 @@ fn opensong(xml: &str) -> Result<FileSong, String> {
                 ["song", "author"] => song.author.get_or_insert_default().push_str(t.trim()),
                 ["song", "key"] => song.key.get_or_insert_default().push_str(t.trim()),
                 ["song", "lyrics"] => lyrics_text.push_str(&t),
+                ["song", "theme"] => theme.push_str(&t),
                 _ => {}
             },
         }
@@ -603,6 +632,7 @@ fn opensong(xml: &str) -> Result<FileSong, String> {
         return Err("This is not an OpenSong song.".into());
     }
     song.body = opensong_lyrics(&lyrics_text);
+    song.tags = songs::clean_tags(&theme.replace(';', ","));
     Ok(song)
 }
 
@@ -623,6 +653,7 @@ struct VvSong {
     romanized: String,
     key: String,
     copyright: String,
+    tags: String,
 }
 
 impl VvSong {
@@ -637,6 +668,7 @@ impl VvSong {
             "slide" | "lyrics" => &mut self.lyrics,
             "slide2" | "lyrics2" => &mut self.romanized,
             "key" => &mut self.key,
+            "tags" => &mut self.tags,
             "copyright" | "copy" => &mut self.copyright,
             _ => return,
         };
@@ -741,6 +773,7 @@ fn vv_song(v: VvSong) -> FileSong {
         body: stanzas.join("\n\n"),
         author: Some(v.copyright),
         key: Some(v.key),
+        tags: songs::clean_tags(&v.tags),
         problem: old_font.then(|| format!("Typed for the old font \"{}\", which is not Unicode, so it would show as scrambled letters.", v.font.trim())),
         match_lyrics: true,
     }
@@ -957,7 +990,7 @@ fn read_all(source: Source, paths: &[String], chosen: Option<&str>, progress: &d
 fn fingerprint(songs: &[FileSong], errors: &[FileError]) -> String {
     let mut h = DefaultHasher::new();
     for s in songs {
-        (&s.title, &s.lang, &s.body, &s.author, &s.key, &s.problem).hash(&mut h);
+        (&s.title, &s.lang, &s.body, &s.author, &s.key, &s.tags, &s.problem).hash(&mut h);
     }
     for e in errors {
         (&e.file, &e.reason).hash(&mut h);
@@ -983,15 +1016,19 @@ pub async fn preview_song_import(app: tauri::AppHandle, source: Source, paths: V
                 report(&app, "checking", done, total);
             }
         };
-        let verdicts = {
+        let (verdicts, targets) = {
             let s = app.state::<Dbs>();
             let c = s.songs.lock().map_err(err)?;
-            song_file::plan(&c, &found, &checking)?
+            let verdicts = song_file::plan(&c, &found, &checking)?;
+            let targets = song_file::tag_targets(&c, &found, &verdicts)?;
+            (verdicts, targets)
         };
+        // Each library song is counted once, however many copies bring it tags.
+        let mut counted = std::collections::HashSet::new();
         let songs = found
             .into_iter()
-            .zip(verdicts)
-            .map(|(s, verdict)| {
+            .zip(verdicts.into_iter().zip(targets))
+            .map(|(s, (verdict, target))| {
                 let has_translit = s.has_translit();
                 let (status, repeat_of, problem) = match verdict {
                     Verdict::New => ("new", None, None),
@@ -999,7 +1036,7 @@ pub async fn preview_song_import(app: tauri::AppHandle, source: Source, paths: V
                     Verdict::Repeated(i) => ("repeated", Some(i), None),
                     Verdict::Invalid(why) => ("invalid", None, Some(why)),
                 };
-                PreviewSong { text: lyrics::plain_text(&s.body), title: s.title, lang: s.lang, author: s.author, status, repeat_of, problem, has_translit }
+                PreviewSong { text: lyrics::plain_text(&s.body), title: s.title, lang: s.lang, author: s.author, status, repeat_of, problem, has_translit, adds_tags: target.is_some_and(|id| counted.insert(id)) }
             })
             .collect();
         Ok(Preview { songs, errors, fingerprint })
@@ -1278,5 +1315,11 @@ More [x2]]]></verse></lyrics></song>"#;
         if found.len() < 3 {
             println!("{found:#?}");
         }
+    }
+
+    #[test]
+    fn translated_openlyrics_themes_are_one_tag() {
+        let xml = r#"<song xmlns="http://openlyrics.info/namespace/2009/song" version="0.9"><properties><titles><title>T</title></titles><themes><theme lang="en">Hope</theme><theme lang="de">Hoffnung</theme></themes></properties><lyrics><verse name="v1"><lines>Words</lines></verse></lyrics></song>"#;
+        assert_eq!(openlyrics(xml).unwrap().tags.as_deref(), Some("Hope"));
     }
 }

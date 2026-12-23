@@ -21,6 +21,8 @@ pub struct FileSong {
     pub author: Option<String>,
     #[serde(default)]
     pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tags: Option<String>,
     /// Why an importer cannot use this song (it is listed in the preview, never added).
     #[serde(skip)]
     pub problem: Option<String>,
@@ -39,6 +41,8 @@ struct SongsFile {
 #[derive(Serialize, Debug, PartialEq)]
 pub struct ImportResult {
     pub added: usize,
+    /// Songs already in the library that got the tags from the files.
+    pub tagged: usize,
     pub skipped: usize,
     pub invalid: usize,
 }
@@ -46,14 +50,14 @@ pub struct ImportResult {
 /// The songs with these ids as the text of a `.wbsongs` file, and how many of them there are.
 pub fn export(conn: &Connection, ids: &[i64]) -> Result<(String, usize), String> {
     let wanted: HashSet<i64> = ids.iter().copied().collect();
-    let mut st = conn.prepare("SELECT id, title, lang, body, author, key FROM songs ORDER BY id").map_err(|e| e.to_string())?;
+    let mut st = conn.prepare("SELECT id, title, lang, body, author, key, tags FROM songs ORDER BY id").map_err(|e| e.to_string())?;
     let mut rows = st.query([]).map_err(|e| e.to_string())?;
     let mut songs = Vec::new();
     while let Some(r) = rows.next().map_err(|e| e.to_string())? {
         let text = |i| r.get::<_, String>(i).map_err(|e| e.to_string());
         let optional = |i| r.get::<_, Option<String>>(i).map_err(|e| e.to_string());
         if wanted.contains(&r.get(0).map_err(|e| e.to_string())?) {
-            songs.push(FileSong { title: text(1)?, lang: text(2)?, body: text(3)?, author: optional(4)?, key: optional(5)?, ..Default::default() });
+            songs.push(FileSong { title: text(1)?, lang: text(2)?, body: text(3)?, author: optional(4)?, key: optional(5)?, tags: optional(6)?, ..Default::default() });
         }
     }
     if songs.is_empty() {
@@ -160,6 +164,38 @@ pub fn plan(conn: &Connection, songs: &[FileSong], progress: &dyn Fn(usize)) -> 
         .collect())
 }
 
+/// For every song of the files that is already in the library: the library song to give its tags to, if that one has
+/// none. A song's own tags are never replaced.
+pub fn tag_targets(conn: &Connection, songs: &[FileSong], verdicts: &[Verdict]) -> Result<Vec<Option<i64>>, String> {
+    let brings = |i: usize| verdicts[i] == Verdict::InLibrary && songs[i].tags.as_deref().and_then(songs::clean_tags).is_some();
+    let mut targets = vec![None; songs.len()];
+    if !(0..songs.len()).any(brings) {
+        return Ok(targets);
+    }
+    let by_lyrics = songs.iter().any(|s| s.match_lyrics);
+    let (mut exact, mut words) = (HashMap::new(), HashMap::new());
+    // Every song is looked at, tagged or not: the match is found first, so that tags never go to another song with the
+    // same words.
+    let mut st = conn.prepare("SELECT id, title, lang, body, IFNULL(tags, '') FROM songs").map_err(|e| e.to_string())?;
+    let mut rows = st.query([]).map_err(|e| e.to_string())?;
+    while let Some(r) = rows.next().map_err(|e| e.to_string())? {
+        let get = |i| r.get::<_, String>(i).map_err(|e| e.to_string());
+        let (id, title, lang, body): (i64, _, _, _) = (r.get(0).map_err(|e| e.to_string())?, get(1)?, get(2)?, get(3)?);
+        let found = (id, get(4)?.is_empty());
+        exact.insert(identity(&title, &lang, &body), found);
+        if by_lyrics {
+            if let Some(w) = lyrics_identity(&lang, &body) {
+                words.insert(w, found);
+            }
+        }
+    }
+    for (i, s) in songs.iter().enumerate().filter(|(i, _)| brings(*i)) {
+        let same_words = || s.match_lyrics.then(|| lyrics_identity(&s.lang, &s.body)).flatten().and_then(|w| words.get(&w));
+        targets[i] = exact.get(&identity(&s.title, &s.lang, &s.body)).or_else(same_words).filter(|(_, untagged)| *untagged).map(|(id, _)| *id);
+    }
+    Ok(targets)
+}
+
 /// The songs of a `.wbsongs` file.
 pub fn parse(text: &str) -> Result<Vec<FileSong>, String> {
     let file: SongsFile = serde_json::from_str(text).map_err(|_| "That is not a WorshipBeam songs file.".to_string())?;
@@ -177,8 +213,28 @@ pub fn parse(text: &str) -> Result<Vec<FileSong>, String> {
 /// before each song, while "checking" for repeats and then while "adding".
 pub fn add(conn: &Connection, songs: Vec<FileSong>, search_extra: &[Option<String>], duplicates: bool, progress: &dyn Fn(&'static str, usize)) -> Result<ImportResult, String> {
     let verdicts = plan(conn, &songs, &|done| progress("checking", done))?;
+    let targets = tag_targets(conn, &songs, &verdicts)?;
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-    let mut result = ImportResult { added: 0, skipped: 0, invalid: 0 };
+    let mut result = ImportResult { added: 0, tagged: 0, skipped: 0, invalid: 0 };
+    // Several copies in the files can bring tags for one song: they are put together.
+    let mut brought: HashMap<i64, Vec<String>> = HashMap::new();
+    for (s, id) in songs.iter().zip(&targets) {
+        if let (Some(tags), Some(id)) = (&s.tags, id) {
+            brought.entry(*id).or_default().push(tags.clone());
+        }
+    }
+    for (id, tags) in brought {
+        if let Some(tags) = songs::clean_tags(&tags.join(",")) {
+            result.tagged += tx.execute("UPDATE songs SET tags=?1 WHERE id=?2", rusqlite::params![tags, id]).map_err(|e| e.to_string())?;
+        }
+    }
+    let mut songs = songs;
+    for (i, verdict) in verdicts.iter().enumerate() {
+        if let (Verdict::Repeated(kept), Some(tags)) = (verdict, songs[i].tags.clone()) {
+            let all = songs[*kept].tags.iter().chain([&tags]).cloned().collect::<Vec<_>>().join(",");
+            songs[*kept].tags = songs::clean_tags(&all);
+        }
+    }
     for (i, (s, verdict)) in songs.into_iter().zip(verdicts).enumerate() {
         progress("adding", i);
         match verdict {
@@ -193,7 +249,7 @@ pub fn add(conn: &Connection, songs: Vec<FileSong>, search_extra: &[Option<Strin
             _ => {}
         }
         let extra = search_extra.get(i).cloned().flatten();
-        let input = SongInput { title: s.title, lang: s.lang, body: s.body, stanzas: None, author: s.author, key: s.key, search_extra: extra };
+        let input = SongInput { title: s.title, lang: s.lang, body: s.body, stanzas: None, author: s.author, key: s.key, search_extra: extra, tags: s.tags };
         if songs::create(&tx, input).is_ok() {
             result.added += 1;
         } else {
@@ -235,7 +291,7 @@ mod tests {
         let c = library();
         let song = |title: &str, body: &str| FileSong { title: title.into(), lang: "en".into(), body: body.into(), match_lyrics: true, ..Default::default() };
         let songs = vec![song("", "Same words"), song("Titled", "Same words"), song("A", ""), song("B", "")];
-        assert_eq!(add(&c, songs, &[], false, &|_, _| {}).unwrap(), ImportResult { added: 1, skipped: 0, invalid: 3 });
+        assert_eq!(add(&c, songs, &[], false, &|_, _| {}).unwrap(), ImportResult { added: 1, tagged: 0, skipped: 0, invalid: 3 });
     }
 
     #[test]
@@ -243,7 +299,28 @@ mod tests {
         let c = library();
         let song = |title: &str, body: &str| FileSong { title: title.into(), lang: "en".into(), body: body.into(), match_lyrics: true, ..Default::default() };
         let songs = vec![song("One", "[G] [C]"), song("Two", "[Am] [F]")];
-        assert_eq!(add(&c, songs, &[], false, &|_, _| {}).unwrap(), ImportResult { added: 2, skipped: 0, invalid: 0 });
+        assert_eq!(add(&c, songs, &[], false, &|_, _| {}).unwrap(), ImportResult { added: 2, tagged: 0, skipped: 0, invalid: 0 });
+    }
+
+    #[test]
+    fn a_song_already_here_gets_tags_only_when_it_has_none() {
+        let c = library();
+        song(&c, "Old", "en", "Already here");
+        let file = |tags: &str| vec![FileSong { title: "Other name".into(), lang: "en".into(), body: "Already, here".into(), tags: Some(tags.into()), match_lyrics: true, ..Default::default() }];
+        assert_eq!(add(&c, file("HOPE"), &[], false, &|_, _| {}).unwrap(), ImportResult { added: 0, tagged: 1, skipped: 1, invalid: 0 });
+        assert_eq!(add(&c, file("FUNERAL"), &[], false, &|_, _| {}).unwrap().tagged, 0);
+        assert_eq!(songs::tags(&c).unwrap(), ["Hope"]);
+        // Another untagged song with the same words is not given the tags of a song that already has its own.
+        song(&c, "Twin", "en", "Already here!");
+        assert_eq!(add(&c, vec![FileSong { title: "Old".into(), ..file("Wedding").remove(0) }].into_iter().map(|s| FileSong { body: "Already here".into(), ..s }).collect(), &[], false, &|_, _| {}).unwrap().tagged, 0);
+    }
+
+    #[test]
+    fn tags_of_repeated_copies_are_kept() {
+        let c = library();
+        let copy = |tags: Option<&str>| FileSong { title: "A".into(), lang: "en".into(), body: "Words".into(), tags: tags.map(String::from), ..Default::default() };
+        add(&c, vec![copy(None), copy(Some("Hope"))], &[], false, &|_, _| {}).unwrap();
+        assert_eq!(songs::tags(&c).unwrap(), ["Hope"]);
     }
 
     #[test]
@@ -262,7 +339,7 @@ mod tests {
         let c = library();
         song(&c, "Amazing", "en", "Amazing grace");
         let (text, _) = export_all(&c);
-        assert_eq!(add(&c, parse(&text).unwrap(), &[], true, &|_, _| {}).unwrap(), ImportResult { added: 1, skipped: 0, invalid: 0 });
+        assert_eq!(add(&c, parse(&text).unwrap(), &[], true, &|_, _| {}).unwrap(), ImportResult { added: 1, tagged: 0, skipped: 0, invalid: 0 });
         let n: i64 = c.query_row("SELECT COUNT(*) FROM songs", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 2);
     }
@@ -281,7 +358,7 @@ mod tests {
     }
 
     fn song(c: &Connection, title: &str, lang: &str, body: &str) {
-        songs::create(c, SongInput { title: title.into(), lang: lang.into(), body: body.into(), stanzas: None, author: Some("A".into()), key: None, search_extra: None }).unwrap();
+        songs::create(c, SongInput { title: title.into(), lang: lang.into(), body: body.into(), stanzas: None, author: Some("A".into()), key: None, search_extra: None, tags: None }).unwrap();
     }
 
     #[test]
@@ -291,7 +368,7 @@ mod tests {
         song(&a, "Amazing", "en", "Amazing grace");
         let (text, count) = export_all(&a);
         assert_eq!(count, 2);
-        assert_eq!(import(&a, &text).unwrap(), ImportResult { added: 0, skipped: 2, invalid: 0 });
+        assert_eq!(import(&a, &text).unwrap(), ImportResult { added: 0, tagged: 0, skipped: 2, invalid: 0 });
     }
 
     #[test]
@@ -301,7 +378,7 @@ mod tests {
         let (text, _) = export_all(&a);
         let b = library();
         song(&b, "Amazing", "en", "Amazing grace, how sweet");
-        assert_eq!(import(&b, &text).unwrap(), ImportResult { added: 1, skipped: 0, invalid: 0 });
+        assert_eq!(import(&b, &text).unwrap(), ImportResult { added: 1, tagged: 0, skipped: 0, invalid: 0 });
         let n: i64 = b.query_row("SELECT COUNT(*) FROM songs", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 2);
     }
@@ -313,6 +390,6 @@ mod tests {
         assert!(import(&c, r#"{"format":"other","version":1,"songs":[]}"#).is_err());
         assert!(import(&c, r#"{"format":"worshipbeam-songs","version":2,"songs":[]}"#).is_err());
         let r = import(&c, r#"{"format":"worshipbeam-songs","version":1,"songs":[{"title":"","lang":"en","body":"x"},{"title":"T","lang":"en","body":"Line"}]}"#).unwrap();
-        assert_eq!(r, ImportResult { added: 1, skipped: 0, invalid: 1 });
+        assert_eq!(r, ImportResult { added: 1, tagged: 0, skipped: 0, invalid: 1 });
     }
 }

@@ -1,7 +1,9 @@
 const { invoke } = window.__TAURI__.core;
 const { emit, listen } = window.__TAURI__.event;
 
-export const searchSongs = (query, lang) => invoke('search_songs', { query, lang });
+export const searchSongs = (query, lang, tag = null) => invoke('search_songs', { query, lang, tag });
+export const songTags = () => invoke('song_tags');
+export const songAuthors = () => invoke('song_authors');
 export const songLanguages = () => invoke('song_languages');
 export const bibleVersions = () => invoke('bible_versions');
 export const createSong = (song) => invoke('create_song', { song });
