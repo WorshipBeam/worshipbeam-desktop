@@ -5,6 +5,10 @@ on:
   push:
     tags: ['v*']
 
+# A tag makes a draft release, which needs write access; the organization's default is read-only.
+permissions:
+  contents: write
+
 jobs:
   build:
     strategy:
