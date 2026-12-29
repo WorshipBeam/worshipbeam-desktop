@@ -89,8 +89,16 @@
 .chord-preview { font-weight: 700; font-size: 16px; color: var(--accent); }
 .popover-actions { display: flex; justify-content: flex-end; gap: 6px; }
 
-.reset-row { display: grid; gap: 6px; justify-items: start; margin-bottom: 8px; }
-.reset-row .form-section { margin: 6px 0 0; }
+.settings-page > .form-section.danger-title { color: var(--live); }
+.danger-zone { margin-top: 12px; border: 1px solid color-mix(in srgb, var(--live) 40%, var(--border)); border-radius: var(--radius); }
+.reset-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 12px; }
+.reset-row + .reset-row { border-top: 1px solid var(--border); }
+.reset-title { font-weight: 700; }
+.reset-row .hint { margin-top: 2px; color: var(--text-dim); font-size: 12px; }
+.reset-row .btn { flex: none; min-width: 200px; }
+.btn.danger-outline { border-color: color-mix(in srgb, var(--live) 40%, var(--border)); color: var(--live); }
+.btn.danger-outline:hover:not(:disabled) { border-color: var(--live); background: var(--live); color: var(--live-text); }
+.btn.danger-outline:active:not(:disabled) { filter: brightness(0.9); }
 
 .bible-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; min-height: 22px; }
 .bible-actions .btn[hidden] { display: none; }

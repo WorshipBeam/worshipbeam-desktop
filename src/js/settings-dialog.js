@@ -31,8 +31,9 @@ function resetSection(store, onReset) {
 
   function entry(title, text, label, run, steps) {
     const wrap = el('div', 'reset-row');
-    const head = el('div', 'form-section', title);
-    const btn = el('button', 'btn', label);
+    const about = el('div');
+    about.append(el('div', 'reset-title', title), el('div', 'hint', text));
+    const btn = el('button', 'btn danger-outline', label);
     btn.type = 'button';
     btn.addEventListener('click', async () => {
       status.textContent = '';
@@ -57,15 +58,20 @@ function resetSection(store, onReset) {
         showError(e);
       }
     });
-    wrap.append(head, el('div', 'hint', text), btn);
+    wrap.append(about, btn);
     return wrap;
   }
 
-  return [
-    el('div', 'hint', 'Each reset asks first and says what changes. Songs, the Bible, events and media are never touched.'),
+  const zone = el('div', 'danger-zone');
+  zone.append(
     entry('Themes', 'Put the themes back to how they came.', 'Reset themes', () => resetThemes(store), [THEMES]),
     entry('Other settings', 'Put display and layout preferences back to the start.', 'Reset settings', async () => resetSettings(store), [SETTINGS]),
     entry('Both', 'A factory reset of how the app looks and behaves, keeping all your data.', 'Reset themes and settings', async () => { await resetThemes(store); resetSettings(store); }, [THEMES, SETTINGS]),
+  );
+  return [
+    el('div', 'form-section danger-title', 'Danger zone'),
+    el('div', 'hint', 'Each reset asks first and says what changes. Songs, the Bible, events and media are never touched.'),
+    zone,
     status,
   ];
 }
@@ -403,7 +409,7 @@ export function showSettings({ store, versions, importSongs, page: first = 'gene
         bibles: () => pageBibles(store, versions),
         fonts: () => pageFonts(store, versions),
         remote: () => pageRemote(),
-        support: () => [createDiagnosticsSection(), el('div', 'form-section', 'Reset'), ...resetSection(store, () => {
+        support: () => [createDiagnosticsSection(), ...resetSection(store, () => {
           for (const id of Object.keys(pages)) if (id !== 'support') delete pages[id];
         })],
       };
