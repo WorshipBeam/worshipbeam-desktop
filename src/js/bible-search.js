@@ -52,7 +52,7 @@ export function createBibleSearch({ input, getTranslation, getNames = () => 'own
   }
 
   document.addEventListener('pointerdown', (e) => {
-    if (!popup.hidden && !popup.contains(e.target) && e.target !== input) close();
+    if (!popup.contains(e.target) && e.target !== input) close(); // also drops a search that is still waiting
   }, true);
   list.el.addEventListener('keydown', (e) => { if (e.key === 'Tab') close(); });
   input.addEventListener('keydown', (e) => {
@@ -70,7 +70,9 @@ export function createBibleSearch({ input, getTranslation, getNames = () => 'own
       clearTimeout(waiting);
       token++; // a search for the earlier words must not show its results now
       const query = text.trim();
-      if ([...new Intl.Segmenter().segment(query)].length < 3 || /\p{N}$|[:.]$/u.test(query)) close();
+      // Words in Indic and other scripts are often only two letters long (ദൈവം), so they need less than Latin ones.
+      const shortest = /\p{Script=Latin}/u.test(query) ? 3 : 2;
+      if ([...new Intl.Segmenter().segment(query)].length < shortest || /\p{N}$|[:.]$/u.test(query)) close();
       else waiting = setTimeout(() => search.run(query), 250);
     },
     // Searches and shows the results. Resolves true if anything was found.

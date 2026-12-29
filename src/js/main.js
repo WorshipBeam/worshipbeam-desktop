@@ -195,6 +195,7 @@ search.addEventListener('keydown', async (e) => {
     if (e.key === 'ArrowDown' || e.key === 'Enter') { songs.focus(); e.preventDefault(); }
   } else if (e.key === 'Enter') {
     e.preventDefault();
+    bibleSearch.close(); // a search still waiting must not open over the passage
     // A reference (John 3:16) goes there; anything else is searched for as words in the verses.
     const found = (await bible.goTo(search.value)) || (await bibleSearch.run(search.value));
     search.classList.toggle('invalid', !found && search.value.trim() !== '');
@@ -1150,7 +1151,7 @@ on('escape', () => {
     search.value = '';
     search.classList.remove('invalid');
     if (songsTab) runSearch();
-    else bibleView?.filterBooks('');
+    else { bibleView?.filterBooks(''); bibleSearch.close(); }
     return true;
   }
   const home = songsTab ? songs : bible;
@@ -1190,8 +1191,9 @@ initSplitter($('split-e1'), { container: root, variable: '--w-list', ...widths['
 initSplitter($('split-e2'), { container: root, variable: '--w-right', ...widths['--w-right'] });
 initSplitter($('split-b1'), { container: root, variable: '--w-list', ...widths['--w-list'] });
 // Heights of the related verses (under the verses) and the history (under the books): the bar resizes the area below it.
-initSplitter($('split-xrefs'), { container: root, variable: '--h-xrefs', min: 60, max: () => Math.max(120, $('verses-body').parentElement.clientHeight - 160), storageKey: 'h-xrefs', axis: 'y', invert: true });
-initSplitter($('split-hist'), { container: root, variable: '--h-history', min: 60, max: () => Math.max(120, $('pane-books').clientHeight - 200), storageKey: 'h-history', axis: 'y', invert: true });
+// While the Bible tab is hidden there is no height to limit by, and the saved one is kept as it is.
+initSplitter($('split-xrefs'), { container: root, variable: '--h-xrefs', min: 60, max: () => ($('verses-body').parentElement.clientHeight ? Math.max(120, $('verses-body').parentElement.clientHeight - 160) : Infinity), storageKey: 'h-xrefs', axis: 'y', invert: true });
+initSplitter($('split-hist'), { container: root, variable: '--h-history', min: 60, max: () => ($('pane-books').clientHeight ? Math.max(120, $('pane-books').clientHeight - 200) : Infinity), storageKey: 'h-history', axis: 'y', invert: true });
 initSplitter($('split-b2'), { container: root, variable: '--w-right', ...widths['--w-right'] });
 // The Themes and Designs panes: the list at the top, then (Designs) the slides of the design, then the layers, which take the rest.
 // The bar under the list resizes the list; the bar under the slides resizes the slides list.
@@ -1281,7 +1283,7 @@ bibleView = bible;
 const bibleSearch = createBibleSearch({
   input: search,
   getTranslation: () => bible.current().translations[0],
-  getNames: () => store.get().display.bookList,
+  getNames: () => 'english',
   onPick: (hit) => bible.showVerse(hit.book, hit.chapter, hit.verse),
 });
 const versionSelect = createVersionSelect({ versions, onChange: (list) => { saveVersions(list); bible.setTranslations(list); }, live: true });

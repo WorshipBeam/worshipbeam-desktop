@@ -28,8 +28,7 @@ export function createBibleView({ store, setLive, versions, initial, verseFit, s
   const langOf = (t) => versions.find((v) => v.id === t)?.lang ?? '';
   const primary = () => translations[0];
   const lang = () => langOf(primary());
-  // Book names follow two display settings: the book list (the Bible's own language or English) and the reference
-  // on the screen (own, English, or English with the own name in brackets).
+  // The control window names books in English; the reference on the screen follows its own display setting.
   const nameIn = (usfm, t, mode) => {
     const n = namesByT[t]?.[usfm];
     if (!n) return usfm;
@@ -37,11 +36,17 @@ export function createBibleView({ store, setLive, versions, initial, verseFit, s
     if (mode === 'both' && n.english !== n.name) return `${n.english} (${n.name})`;
     return mode === 'both' ? n.english : n.name;
   };
-  const listMode = () => store.get().display.bookList;
   const screenMode = () => store.get().display.bookRef;
-  const listName = (usfm, t = primary()) => nameIn(usfm, t, listMode());
+  const listName = (usfm) => nameIn(usfm, primary(), 'english');
   const bookName = (usfm, t = primary()) => nameIn(usfm, t, screenMode());
-  const listLang = () => (listMode() === 'english' ? 'en' : lang());
+  // The first chosen Bible that calls the book something else than English does, or null.
+  function ownName(usfm) {
+    for (const t of translations) {
+      const n = namesByT[t]?.[usfm];
+      if (n && n.name !== n.english) return { name: n.name, lang: langOf(t) };
+    }
+    return null;
+  }
   // With more than one Bible chosen, each column is labeled with its version.
   function showVersionHeader() {
     const box = $('verses-versions');
@@ -68,7 +73,7 @@ export function createBibleView({ store, setLive, versions, initial, verseFit, s
   let heads = new Map(); // usfm -> the testament heading drawn above that book
   const fold = (text) => text.normalize('NFC').toLocaleLowerCase();
   const matching = () => {
-    const found = bookQuery ? books.filter((b) => ['own', 'english'].some((mode) => ` ${fold(nameIn(b.usfm, primary(), mode))}`.includes(` ${bookQuery}`))) : books;
+    const found = bookQuery ? books.filter((b) => [listName(b.usfm), ...translations.map((t) => nameIn(b.usfm, t, 'own'))].some((name) => ` ${fold(name)}`.includes(` ${bookQuery}`))) : books;
     return found.length ? found : books; // words that name no book are searched for in the verses, not here
   };
   function listBooks() {
@@ -84,21 +89,32 @@ export function createBibleView({ store, setLive, versions, initial, verseFit, s
 
   const booksList = createListbox({
     label: 'Books',
+    // English names, with the Bible's own name under each in the list (Settings, Bibles). The grid has short names only.
     getLabel: (b) => listName(b.usfm),
     renderRow(row, b) {
       row.classList.add('book-card');
-      const t = document.createElement('span');
-      t.className = 'grow';
-      t.lang = listLang();
-      const short = shortByBook.get(b.usfm);
-      t.textContent = short ?? listName(b.usfm);
+      const short = shortByBook.get(b.usfm); // grid only
+      const own = !short && store.get().display.bookSub ? ownName(b.usfm) : null;
+      const names = document.createElement('span');
+      names.className = 'grow book-names';
+      const name = document.createElement('span');
+      name.lang = 'en';
+      name.textContent = short ?? listName(b.usfm);
+      names.append(name);
+      if (own) {
+        const sub = document.createElement('span');
+        sub.className = 'book-sub';
+        sub.lang = own.lang;
+        sub.textContent = own.name;
+        names.append(sub);
+      }
       row.dataset.group = bookGroup(b.usfm);
       if (heads.has(b.usfm)) row.dataset.testament = heads.get(b.usfm);
       if (short) { // a grid cell: the full name is on hover and for screen readers
         row.title = listName(b.usfm);
         row.setAttribute('aria-label', listName(b.usfm));
       }
-      row.append(t);
+      row.append(names);
     },
     onSelect: (b) => openChapter(b.usfm, 1),
     onActivate: () => chaptersList.focus(),
@@ -149,7 +165,7 @@ export function createBibleView({ store, setLive, versions, initial, verseFit, s
       const head = document.createElement('div');
       const label = document.createElement('span');
       label.className = 'label';
-      label.lang = listLang();
+      label.lang = 'en';
       label.textContent = x.label;
       const votes = document.createElement('span');
       votes.className = 'votes';
@@ -198,19 +214,19 @@ export function createBibleView({ store, setLive, versions, initial, verseFit, s
     verses.forEach((v, i) => versesList.markRow(i, 'is-live', live?.kind === 'verse' && live.key === v.id));
   }
   let shownTranslit = store.get().display.translitBible;
-  let shownList = store.get().display.bookList;
+  let shownSub = store.get().display.bookSub;
   let shownRef = store.get().display.bookRef;
   window.addEventListener('language-fonts', () => { if (verses.length) { versesList.setItems(verses, { keepSelection: true }); refreshLiveMarks(); } });
   store.subscribe((s, changed) => {
     if (changed.includes('live')) refreshLiveMarks();
-    if (changed.includes('display') && (s.display.bookList !== shownList || s.display.bookRef !== shownRef)) {
-      shownList = s.display.bookList;
+    if (changed.includes('display') && (s.display.bookSub !== shownSub || s.display.bookRef !== shownRef)) {
+      shownSub = s.display.bookSub;
       shownRef = s.display.bookRef;
       if (books.length) {
         listBooks();
         if (book) {
           $('verses-title').textContent = `${listName(book)} ${chapter}`;
-          $('verses-title').lang = listLang();
+          $('verses-title').lang = 'en';
           const v = verses[versesList.selectedIndex];
           if (v) loadCrossRefs(v);
         }
@@ -236,11 +252,11 @@ export function createBibleView({ store, setLive, versions, initial, verseFit, s
       const n = books.find((b) => b.usfm === usfm)?.chapters ?? 1;
       chaptersList.setItems(Array.from({ length: n }, (_, i) => i + 1));
     }
-    if (!listed.some((b) => b.usfm === usfm)) { bookQuery = ''; listBooks(); } // the book opened is always in the list
+    if (bookChanged && !listed.some((b) => b.usfm === usfm)) { bookQuery = ''; listBooks(); } // a book just opened is always in the list
     booksList.select(listed.findIndex((b) => b.usfm === usfm), { notify: false });
     chaptersList.select(ch - 1, { notify: false });
     $('verses-title').textContent = `${listName(usfm)} ${ch}`;
-    $('verses-title').lang = listLang();
+    $('verses-title').lang = 'en';
     showVersionHeader();
     versesList.setItems(verses);
     const idx = verseNum == null ? 0 : Math.max(0, verses.findIndex((v) => v.num === verseNum));
@@ -272,7 +288,7 @@ export function createBibleView({ store, setLive, versions, initial, verseFit, s
 
   async function loadCrossRefs(verse) {
     const token = ++xrefToken;
-    const list = await api.crossRefs(primary(), verse.id, listMode());
+    const list = await api.crossRefs(primary(), verse.id, 'english');
     if (token !== xrefToken) return;
     xrefsList.setItems(list);
     xrefsCount = list.length;

@@ -162,9 +162,14 @@
 .books-row { display: flex; flex: 1; min-height: 0; }
 .books-row > .pane-body { min-width: 0; }
 .book-list .row { min-height: 28px; }
+/* A second name makes the row two lines: English, then the Bible's own language. */
+.book-list .row .book-names { display: flex; flex-direction: column; line-height: 1.5; }
+.book-names > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.book-sub { font-size: 11px; font-weight: 400; opacity: 0.7; }
+.listbox.book-list.as-grid .row .book-names { align-items: center; }
 /* The testament headings sit above their first book, in room that the row makes for them. */
-.book-list .row[data-testament] { position: relative; margin-top: 24px; }
-.book-list .row[data-testament]::before { content: attr(data-testament); position: absolute; left: 0; bottom: 100%; padding: 0 0 3px 10px; color: var(--text-dim); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.book-list .row[data-testament] { position: relative; margin-top: 24px; scroll-margin-top: 24px; }
+.book-list .row[data-testament]::before { content: attr(data-testament); position: absolute; left: 0; bottom: 100%; padding: 0 0 3px 10px; color: var(--text-dim); font-size: 11px; font-weight: 700; white-space: nowrap; pointer-events: none; }
 .listbox.book-list.as-grid .row.book-card[data-testament] { grid-column-start: 1; }
 .listbox.book-list.as-grid .row[data-testament]::before { padding-left: 0; }
 /* In the list the group's color is a bar at the start of the row; the selection colors stay as in any list. */
@@ -172,10 +177,11 @@
 #book-view { margin: 0; }
 /* These outrank the slide cards' grid further down, which would give every book a line of its own. */
 .listbox.book-list.as-grid .listbox-inner { grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 4px; padding: 6px; align-items: end; }
-.listbox.book-list.as-grid .row.book-card { grid-column: auto; justify-content: center; min-height: 34px; padding: 2px; border: 1px solid transparent; border-radius: var(--radius); text-align: center; line-height: 1.6; font-weight: 500; }
+.listbox.book-list.as-grid .row.book-card { grid-column: auto; justify-content: center; min-height: 34px; padding: 2px; border-width: 1px; border-style: solid; border-radius: var(--radius); text-align: center; line-height: 1.6; font-weight: 500; }
+.book-list.as-grid .row { border-color: transparent; }
 /* Each group of books has its color; the selected one takes the list's own selection colors. */
-.book-list.as-grid .row[data-group] { border-color: color-mix(in srgb, var(--book) var(--book-edge, 60%), transparent); background: color-mix(in srgb, var(--book) var(--book-fill, 24%), var(--panel)); }
-.book-list.as-grid .row[data-group]:hover { background: color-mix(in srgb, var(--book) calc(var(--book-fill, 24%) + 14%), var(--panel)); }
+.book-list.as-grid .row[data-group]:not([data-group=""]) { border-color: color-mix(in srgb, var(--book) var(--book-edge, 60%), transparent); background: color-mix(in srgb, var(--book) var(--book-fill, 24%), var(--panel)); }
+.book-list.as-grid .row[data-group]:not([data-group=""]):hover { background: color-mix(in srgb, var(--book) calc(var(--book-fill, 24%) + 14%), var(--panel)); }
 /* The selected book must not pass for one more color: a ring, and, while the list has focus, the cell turns solid
    in the text color. */
 .listbox.book-list.as-grid .row.book-card[aria-selected="true"] { border-color: var(--text); font-weight: 700; }

@@ -29,7 +29,7 @@ export const DEFAULT_DISPLAY = {
   blankBeforeSong: 'no', // 'no' | 'yes': Events tab, a blank slide (the background only) before each song's first slide
   translit: 'off',     // 'off' | 'both' | 'only': for songs
   translitBible: 'off', // the same, for Bible verses
-  bookList: 'english',  // 'english' | 'own': Bible book names in the control window and the history (English, or the Bible's language); set in Settings, Bibles
+  bookSub: true,        // the Bible's own book names under the English ones in the book list; set in Settings, Bibles
   bookRef: 'own',       // 'own' | 'english' | 'both': the book name in the reference on the screen ("both": John (യോഹന്നാൻ) 3:16)
   maxLines: 0,         // 0 = every line of a stanza on one slide; otherwise longer stanzas are split into slides of at most this many lines
   verseSplitOn: false, // show long verses in parts (Settings, Bibles); the size below is offered only while this is on

@@ -16,10 +16,13 @@ export const bookGroup = (usfm) => groupByBook.get(usfm) ?? '';
 
 const NEW_TESTAMENT = new Set(['MAT', 'MRK', 'LUK', 'JHN', 'ACT', 'REV', ...`${GROUPS.paul} ${GROUPS.letter}`.split(' ')]);
 
-// The books that open a testament in `codes`, each with its heading: the first Old and the first New Testament book.
+// The books that open a section in `codes`, each with its heading: the first of the Old Testament, of the New, and of
+// the books outside both (Tobit, Maccabees and the like, which a Bible lists after Revelation).
 export function testamentHeads(codes) {
-  const heads = [['Old Testament', codes.find((c) => !NEW_TESTAMENT.has(c))], ['New Testament', codes.find((c) => NEW_TESTAMENT.has(c))]];
-  return new Map(heads.filter(([, code]) => code).map(([title, code]) => [code, title]));
+  const section = (code) => (NEW_TESTAMENT.has(code) ? 'New Testament' : groupByBook.has(code) ? 'Old Testament' : 'Other books');
+  const heads = new Map();
+  for (const code of codes) if (![...heads.values()].includes(section(code))) heads.set(code, section(code));
+  return heads;
 }
 
 const segmenter = new Intl.Segmenter();

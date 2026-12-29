@@ -352,14 +352,12 @@ function pageBibles(store, versions) {
   const manage = el('button', 'btn', 'Manage Bibles');
   manage.type = 'button';
   manage.addEventListener('click', () => openBibleDownloads(versions));
-  const books = createSelect({ label: 'Book names', onChange: (v) => updateDisplay(store, { bookList: v }) });
-  books.setOptions([{ value: 'english', label: 'English' }, { value: 'own', label: "Bible's language" }]);
-  books.setValue(store.get().display.bookList);
+  const books = toggle('Show book list in Bible language', store.get().display.bookSub, (on) => updateDisplay(store, { bookSub: on }));
   const split = toggle('Split long verses', store.get().display.verseSplitOn, (on) => updateDisplay(store, { verseSplitOn: on }));
   return [
     el('div', 'form-section', 'Bibles'),
     settingRow('Versions', manage, 'Download more Bibles, or remove ones you do not use.'),
-    settingRow('Book names', books.el, 'Used in the book list, the history and search results. The name on the screen is the Book name setting in the Bible tab\'s display settings.'),
+    settingRow('Show book list in Bible language', books, 'Shows each book in English with its name in your Bible\'s language below, for example Genesis and ഉല്പത്തി. The name on the projected screen does not change.'),
     settingRow('Split long verses', split, 'On: a long verse is shown in parts instead of in small text. How small the text may get is chosen in the Bible tab\'s display settings.'),
   ];
 }

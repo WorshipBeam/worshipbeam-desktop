@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The Bible book list shows each book's name in the Bible's own language under the English one. It can be turned off in Settings.
 - The Bible books can be shown as a list, or as a grid of short names, with a color for each group of books and the Old and New Testament under their own headings.
 - Typing in the Bible search box narrows the book list to the books whose names match, and other words are searched for in the verses without pressing Enter.
 - Highlight words of a Bible verse on the screen. While a verse is live, its words are listed under the Live preview: click a word or drag across several to highlight them, with a color behind them or an underline, in one of four colors, and do it again to remove the highlight. It works in the Bible tab and in events, for each version shown, and marks the same words in the transliteration. A verse shown again has its highlight again until the app is closed; Clear all removes every highlight sooner.
