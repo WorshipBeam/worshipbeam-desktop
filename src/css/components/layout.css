@@ -174,10 +174,12 @@
 .listbox.book-list.as-grid .listbox-inner { grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 4px; padding: 6px; align-items: end; }
 .listbox.book-list.as-grid .row.book-card { grid-column: auto; justify-content: center; min-height: 34px; padding: 2px; border: 1px solid transparent; border-radius: var(--radius); text-align: center; line-height: 1.6; font-weight: 500; }
 /* Each group of books has its color; the selected one takes the list's own selection colors. */
-.book-list.as-grid .row[data-group] { border-color: color-mix(in srgb, var(--book) 45%, transparent); background: color-mix(in srgb, var(--book) 20%, var(--panel)); }
-.book-list.as-grid .row[data-group]:hover { background: color-mix(in srgb, var(--book) 32%, var(--panel)); }
-.book-list.as-grid .row[aria-selected="true"] { border-color: var(--text); background: var(--sel-muted); }
-.book-list.as-grid:focus .row[aria-selected="true"] { border-color: var(--sel-strong); background: var(--sel-strong); color: var(--sel-text); }
+.book-list.as-grid .row[data-group] { border-color: color-mix(in srgb, var(--book) var(--book-edge, 60%), transparent); background: color-mix(in srgb, var(--book) var(--book-fill, 24%), var(--panel)); }
+.book-list.as-grid .row[data-group]:hover { background: color-mix(in srgb, var(--book) calc(var(--book-fill, 24%) + 14%), var(--panel)); }
+/* The selected book must not pass for one more color: a ring, and, while the list has focus, the cell turns solid
+   in the text color. */
+.listbox.book-list.as-grid .row.book-card[aria-selected="true"] { border-color: var(--text); font-weight: 700; }
+.listbox.book-list.as-grid:focus .row.book-card[aria-selected="true"] { background: var(--text); color: var(--panel); }
 .row[data-group="law"] { --book: #c98a1b; }
 .row[data-group="history"] { --book: #c25a3c; }
 .row[data-group="poetry"] { --book: #8a5cc4; }
@@ -186,6 +188,17 @@
 .row[data-group="gospel"] { --book: #2f7fd0; }
 .row[data-group="paul"] { --book: #1f9a9a; }
 .row[data-group="letter"] { --book: #7a8a2c; }
+/* On the dark theme the same hues are lighter and fill more of the cell, or they turn muddy. */
+:root[data-theme="dark"] .book-list { --book-fill: 42%; --book-edge: 90%; }
+:root[data-theme="dark"] .row[data-group="law"] { --book: #f0a500; }
+:root[data-theme="dark"] .row[data-group="history"] { --book: #f4623a; }
+:root[data-theme="dark"] .row[data-group="poetry"] { --book: #a371f7; }
+:root[data-theme="dark"] .row[data-group="major"] { --book: #f2549a; }
+:root[data-theme="dark"] .row[data-group="minor"] { --book: #2fbf5b; }
+:root[data-theme="dark"] .row[data-group="gospel"] { --book: #2f8fff; }
+:root[data-theme="dark"] .row[data-group="paul"] { --book: #00bfc4; }
+:root[data-theme="dark"] .row[data-group="letter"] { --book: #a4c11f; }
+:root[data-theme="dark"] .book-list.as-grid .row[data-group] { color: #fff; }
 .books-row > .chapters-body { flex: 0 0 72px; border-left: 1px solid var(--border); }
 
 .row.chapter { justify-content: center; }
