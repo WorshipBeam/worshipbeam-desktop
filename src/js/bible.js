@@ -1,3 +1,5 @@
+import { updateDisplay } from './display.js';
+import { icon } from './icons.js';
 import * as api from './api.js';
 import { createListbox } from './components/listbox.js';
 import { buildColumn, remoteDisplay, remoteText } from './columns.js';
@@ -5,6 +7,7 @@ import { renderLines } from './render.js';
 import { recordLive } from './bible-history.js';
 import { verseId, withHighlight } from './verse-highlight.js';
 import { partAt } from './verse-split.js';
+import { bookGroup, shortNames, testamentHeads } from './book-grid.js';
 
 // Bible tab: books | chapters | verses | cross references. All data comes from Rust.
 export function createBibleView({ store, setLive, versions, initial, verseFit, shownColumns }) {
@@ -61,6 +64,8 @@ export function createBibleView({ store, setLive, versions, initial, verseFit, s
   // the Bible's language. A chapter and verse typed after the name ("john 3:16") are not part of it.
   let bookQuery = '';
   let listed = []; // the books in the list
+  let shortByBook = new Map(); // usfm -> short name, filled only for the grid
+  let heads = new Map(); // usfm -> the testament heading drawn above that book
   const fold = (text) => text.normalize('NFC').toLocaleLowerCase();
   const matching = () => {
     const found = bookQuery ? books.filter((b) => ['own', 'english'].some((mode) => ` ${fold(nameIn(b.usfm, primary(), mode))}`.includes(` ${bookQuery}`))) : books;
@@ -68,6 +73,10 @@ export function createBibleView({ store, setLive, versions, initial, verseFit, s
   };
   function listBooks() {
     listed = matching();
+    const grid = store.get().display.bookView === 'grid';
+    const short = grid ? shortNames(books.map((b) => listName(b.usfm))) : [];
+    shortByBook = new Map(grid ? books.map((b, i) => [b.usfm, short[i]]) : []);
+    heads = testamentHeads(listed.map((b) => b.usfm));
     booksList.setItems(listed);
     const at = listed.findIndex((b) => b.usfm === book);
     if (at >= 0) booksList.select(at, { notify: false });
@@ -75,13 +84,20 @@ export function createBibleView({ store, setLive, versions, initial, verseFit, s
 
   const booksList = createListbox({
     label: 'Books',
-    rowHeight: 28,
     getLabel: (b) => listName(b.usfm),
     renderRow(row, b) {
+      row.classList.add('book-card');
       const t = document.createElement('span');
       t.className = 'grow';
       t.lang = listLang();
-      t.textContent = listName(b.usfm);
+      const short = shortByBook.get(b.usfm);
+      t.textContent = short ?? listName(b.usfm);
+      row.dataset.group = bookGroup(b.usfm);
+      if (heads.has(b.usfm)) row.dataset.testament = heads.get(b.usfm);
+      if (short) { // a grid cell: the full name is on hover and for screen readers
+        row.title = listName(b.usfm);
+        row.setAttribute('aria-label', listName(b.usfm));
+      }
       row.append(t);
     },
     onSelect: (b) => openChapter(b.usfm, 1),
@@ -149,6 +165,30 @@ export function createBibleView({ store, setLive, versions, initial, verseFit, s
   });
 
   $('books-body').append(booksList.el);
+  booksList.el.classList.add('book-list');
+  // List or grid, chosen in the Books heading.
+  const viewButtons = [['list', 'list', 'Books as a list'], ['grid', 'layout-grid', 'Books as a grid']].map(([view, name, label]) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'seg-btn';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.append(icon(name, 14));
+    button.addEventListener('click', () => updateDisplay(store, { bookView: view }));
+    button.dataset.view = view;
+    return button;
+  });
+  $('book-view').append(...viewButtons);
+  let shownView = null;
+  function showBookView() {
+    const view = store.get().display.bookView;
+    if (view === shownView) return;
+    shownView = view;
+    booksList.setGrid(view === 'grid');
+    for (const b of viewButtons) b.setAttribute('aria-pressed', String(b.dataset.view === view));
+    if (books.length) listBooks(); // the rows differ between the views
+  }
+  showBookView();
   $('chapters-body').append(chaptersList.el);
   $('verses-body').append(versesList.el);
   $('xrefs-body').append(xrefsList.el);
@@ -176,6 +216,7 @@ export function createBibleView({ store, setLive, versions, initial, verseFit, s
         }
       }
     }
+    if (changed.includes('display')) showBookView();
     if (changed.includes('display') && s.display.translitBible !== shownTranslit) {
       shownTranslit = s.display.translitBible;
       if (verses.length) { versesList.setItems(verses, { keepSelection: true }); refreshLiveMarks(); }

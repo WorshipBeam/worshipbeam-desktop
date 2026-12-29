@@ -196,17 +196,24 @@ export function createListbox({
     return j >= 0 ? j : Math.max(shownFrom(at, -dir), 0);
   };
 
-  // How many cards share a line, which is how far Up and Down move in the grid. Counted from the first card, since
-  // a full-width row (a picture or a clip) can come before it.
-  function columns() {
-    if (!gridOn) return 1;
-    let f = 0;
-    while (rows.get(f) && !rows.get(f).classList.contains('slide-card')) f++;
-    const first = rows.get(f);
-    if (!first) return 1;
-    let n = 0;
-    while (rows.get(f + n) && rows.get(f + n).offsetTop === first.offsetTop) n++;
-    return Math.max(1, n);
+  // Up and Down in the grid: the row of the next line that is closest across. It goes by where the rows are, since
+  // lines can be short, or a row can take a whole one. Where there is no next line the selection stays.
+  function lineStep(from, dir) {
+    const start = rows.get(from);
+    if (!start) return 0;
+    const bottom = (row) => row.offsetTop + row.offsetHeight;
+    let line = null;
+    let best = from;
+    let gap = Infinity;
+    for (let j = from + dir; j >= 0 && j < items.length; j += dir) {
+      const row = rows.get(j);
+      if (!row || row.hidden || bottom(row) === bottom(start)) continue;
+      line ??= bottom(row);
+      if (bottom(row) !== line) break;
+      const across = Math.abs(row.offsetLeft - start.offsetLeft);
+      if (across < gap) { gap = across; best = j; }
+    }
+    return best;
   }
 
   function pageSize() {
@@ -248,20 +255,8 @@ export function createListbox({
     }
     let handled = true;
     switch (e.key) {
-      case 'ArrowDown': {
-        const n = columns();
-        if (n === 1) pick(stepOver(at, 1));
-        else if (at + n < items.length) pick(at + n);
-        else if (Math.floor(at / n) < Math.floor((items.length - 1) / n)) pick(items.length - 1); // a short last line
-        break;
-      }
-      case 'ArrowUp': {
-        const n = columns();
-        if (at < 0) pick(0);
-        else if (n === 1) pick(stepOver(at, -1));
-        else if (at - n >= 0) pick(at - n);
-        break;
-      }
+      case 'ArrowDown': pick(gridOn ? lineStep(at, 1) : stepOver(at, 1)); break;
+      case 'ArrowUp': pick(at < 0 ? 0 : gridOn ? lineStep(at, -1) : stepOver(at, -1)); break;
       case 'ArrowRight': if (gridOn) pick(at + 1); else handled = false; break;
       case 'ArrowLeft': if (gridOn) pick(at < 0 ? 0 : at - 1); else handled = false; break;
       case 'Home': pick(nearestShown(0)); break;

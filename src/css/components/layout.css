@@ -161,6 +161,31 @@
 }
 .books-row { display: flex; flex: 1; min-height: 0; }
 .books-row > .pane-body { min-width: 0; }
+.book-list .row { min-height: 28px; }
+/* The testament headings sit above their first book, in room that the row makes for them. */
+.book-list .row[data-testament] { position: relative; margin-top: 24px; }
+.book-list .row[data-testament]::before { content: attr(data-testament); position: absolute; left: 0; bottom: 100%; padding: 0 0 3px 10px; color: var(--text-dim); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.listbox.book-list.as-grid .row.book-card[data-testament] { grid-column-start: 1; }
+.listbox.book-list.as-grid .row[data-testament]::before { padding-left: 0; }
+/* In the list the group's color is a bar at the start of the row; the selection colors stay as in any list. */
+.book-list:not(.as-grid) .row[data-group]:not([data-group=""]) { box-shadow: inset 3px 0 0 var(--book); }
+#book-view { margin: 0; }
+/* These outrank the slide cards' grid further down, which would give every book a line of its own. */
+.listbox.book-list.as-grid .listbox-inner { grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 4px; padding: 6px; align-items: end; }
+.listbox.book-list.as-grid .row.book-card { grid-column: auto; justify-content: center; min-height: 34px; padding: 2px; border: 1px solid transparent; border-radius: var(--radius); text-align: center; line-height: 1.6; font-weight: 500; }
+/* Each group of books has its color; the selected one takes the list's own selection colors. */
+.book-list.as-grid .row[data-group] { border-color: color-mix(in srgb, var(--book) 45%, transparent); background: color-mix(in srgb, var(--book) 20%, var(--panel)); }
+.book-list.as-grid .row[data-group]:hover { background: color-mix(in srgb, var(--book) 32%, var(--panel)); }
+.book-list.as-grid .row[aria-selected="true"] { border-color: var(--text); background: var(--sel-muted); }
+.book-list.as-grid:focus .row[aria-selected="true"] { border-color: var(--sel-strong); background: var(--sel-strong); color: var(--sel-text); }
+.row[data-group="law"] { --book: #c98a1b; }
+.row[data-group="history"] { --book: #c25a3c; }
+.row[data-group="poetry"] { --book: #8a5cc4; }
+.row[data-group="major"] { --book: #c2487a; }
+.row[data-group="minor"] { --book: #3f9a54; }
+.row[data-group="gospel"] { --book: #2f7fd0; }
+.row[data-group="paul"] { --book: #1f9a9a; }
+.row[data-group="letter"] { --book: #7a8a2c; }
 .books-row > .chapters-body { flex: 0 0 72px; border-left: 1px solid var(--border); }
 
 .row.chapter { justify-content: center; }
