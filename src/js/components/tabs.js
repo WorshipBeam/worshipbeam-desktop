@@ -1,8 +1,9 @@
 import { el } from './form.js';
+import { icon } from '../icons.js';
 
 // A row of tabs (one stop for Tab; Left/Right/Home/End move between them and show that tab).
 // With `vertical` they are a column (a sidebar) and Up/Down move between them.
-// tabs: [{ id, label }]. onChange(id) runs when the chosen tab changes. setCount(id, n) adds a small count.
+// tabs: [{ id, label, icon? }]. onChange(id) runs when the chosen tab changes. setCount(id, n) adds a small count.
 export function createTabs({ label, tabs, value = tabs[0].id, onChange, vertical = false }) {
   const bar = el('div', 'tabs media-tabs');
   bar.setAttribute('role', 'tablist');
@@ -15,6 +16,7 @@ export function createTabs({ label, tabs, value = tabs[0].id, onChange, vertical
     const b = el('button', 'tab');
     b.type = 'button';
     b.setAttribute('role', 'tab');
+    if (t.icon) b.append(icon(t.icon, 15));
     b.append(el('span', '', t.label), el('span', 'tab-count'));
     b.addEventListener('click', () => choose(t.id));
     buttons.set(t.id, b);

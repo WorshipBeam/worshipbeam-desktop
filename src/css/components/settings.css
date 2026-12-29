@@ -69,7 +69,8 @@
 .modal:has(> .settings-body) .modal-actions { padding: 10px 14px; border-top: 1px solid var(--border); }
 .modal-body.settings-body { display: flex; height: 500px; padding: 0; overflow: hidden; }
 .settings-tabs.tabs { flex: none; flex-direction: column; width: 166px; padding: 8px; border-right: 1px solid var(--border); }
-.settings-tabs .tab { justify-content: flex-start; height: 28px; }
+.settings-tabs .tab { justify-content: flex-start; gap: 8px; height: 28px; }
+.settings-tabs .tab .icon { flex: none; }
 .settings-page { flex: 1 1 auto; min-width: 0; padding: 4px 18px 12px; overflow: auto; }
 .settings-page .setting-row { grid-template-columns: 140px minmax(0, 1fr); }
 .settings-page .select-btn { max-width: 260px; }

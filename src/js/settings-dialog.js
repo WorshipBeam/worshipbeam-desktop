@@ -411,7 +411,7 @@ export function showSettings({ store, versions, importSongs, page: first = 'gene
       const show = (id) => page.replaceChildren(...(pages[id] ??= builders[id]()));
       const tabs = createTabs({
         label: 'Settings sections',
-        tabs: [{ id: 'general', label: 'General' }, { id: 'songs', label: 'Songs' }, { id: 'bibles', label: 'Bibles' }, { id: 'fonts', label: 'Fonts' }, { id: 'remote', label: 'Remote' }, { id: 'support', label: 'Problems & reset' }],
+        tabs: [{ id: 'general', label: 'General', icon: 'sliders' }, { id: 'songs', label: 'Songs', icon: 'music' }, { id: 'bibles', label: 'Bibles', icon: 'book' }, { id: 'fonts', label: 'Fonts', icon: 'type' }, { id: 'remote', label: 'Remote', icon: 'smartphone' }, { id: 'support', label: 'Problems & reset', icon: 'wrench' }],
         value: first,
         onChange: show,
         vertical: true,
