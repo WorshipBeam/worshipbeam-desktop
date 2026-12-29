@@ -597,7 +597,25 @@ fn ranked_queries(input: &str) -> Vec<String> {
     let Some(all) = build_fts_query(input) else { return Vec::new() };
     let words: Vec<String> = nfc(input).split_whitespace().map(|t| format!("\"{}\"", t.replace('"', "\"\""))).collect();
     let together = format!("{} *", words.join(" + "));
-    vec![format!("title : ^ {together}"), format!("title : ({all})"), together, all]
+    let mut queries = vec![format!("title : ^ {together}"), format!("title : ({all})")];
+    if words.len() > 1 {
+        queries.push(together); // one word is together with itself
+    }
+    queries.push(all);
+    queries
+}
+
+/// A line as it is compared with what was typed: lower case, without punctuation, single spaces.
+fn loose(line: &str) -> String {
+    let kept: String = line.chars().filter(|c| !c.is_ascii_punctuation()).collect();
+    kept.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
+/// Whether a song opens with `typed` (already `loose`): its first line, or its first line in Latin letters, which for
+/// a song in another script is where the transliteration begins.
+fn opens_with(text: &str, typed: &str) -> bool {
+    let latin = text.lines().find(|l| l.chars().any(|c| c.is_ascii_alphabetic()));
+    text.lines().next().into_iter().chain(latin).any(|l| loose(l).starts_with(typed))
 }
 
 /// Search by title and lyrics (a number in the text matches like any other word).
@@ -615,20 +633,32 @@ pub fn search_tagged(conn: &Connection, input: &str, lang: Option<&str>, tag: Op
     let tagged = |column: &str| if tag.is_empty() { "?4=''".to_string() } else { format!("instr(lower(',' || IFNULL({column}, '') || ','), lower(',' || ?4 || ',')) > 0") };
     let queries = ranked_queries(input);
     if !queries.is_empty() {
-        let mut st = conn.prepare(&format!(
-            "SELECT s.id, s.title, s.lang FROM songs_fts f JOIN songs s ON s.id=f.rowid
-             WHERE songs_fts MATCH ?1 AND (?2='' OR s.lang=?2) AND {}
-             ORDER BY bm25(songs_fts, 5.0, 1.0) LIMIT ?3",
-            tagged("s.tags")
-        ))?;
+        let sql = |columns: &str, order: &str| {
+            format!(
+                "SELECT s.id, s.title, s.lang, {columns} FROM songs_fts f JOIN songs s ON s.id=f.rowid
+                 WHERE songs_fts MATCH ?1 AND (?2='' OR s.lang=?2) AND {}
+                 ORDER BY {order} LIMIT ?3",
+                tagged("s.tags")
+            )
+        };
+        let typed = loose(&nfc(input));
         let mut seen = std::collections::HashSet::new();
-        for q in queries {
+        for (tier, q) in queries.iter().enumerate() {
             if ids.len() >= limit {
                 break;
             }
-            let rows = st.query_map(params![q, lang, limit as i64, tag], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-            for r in rows {
-                let row: (i64, String, String) = r?;
+            // Among titles that begin with the text the shortest is first, so an exact title leads. In the lyrics,
+            // songs that open with the text go before those that only have it further on.
+            let lyrics = tier >= 2;
+            let order = if tier == 0 { "length(s.title), bm25(songs_fts, 5.0, 1.0)" } else { "bm25(songs_fts, 5.0, 1.0)" };
+            let mut st = conn.prepare(&sql(if lyrics { "COALESCE(s.search_text, s.body)" } else { "''" }, order))?;
+            let rows = st.query_map(params![q, lang, limit as i64, tag], |r| {
+                let opening = lyrics && !typed.is_empty() && opens_with(r.get_ref(3)?.as_str()?, &typed);
+                Ok((opening, (r.get(0)?, r.get(1)?, r.get(2)?)))
+            })?;
+            let mut rows = rows.collect::<rusqlite::Result<Vec<(bool, (i64, String, String))>>>()?;
+            rows.sort_by_key(|(opening, _)| !opening); // stable: the score still orders each half
+            for (_, row) in rows {
                 if ids.len() < limit && seen.insert(row.0) {
                     ids.push(row);
                 }
@@ -724,7 +754,15 @@ mod tests {
         let found = |q: &str| search(&c, q, None, 10).unwrap().iter().map(|h| h.id).collect::<Vec<_>>();
         assert_eq!(found("amazing gra"), vec![title, inside, repeats, scattered]);
         assert_eq!(search(&c, "amazing grace", None, 1).unwrap()[0].id, title);
-        assert!(found("\"amazing OR (").len() <= 4); // search syntax typed by the user is just text
+        assert!(found("\"amazing OR (").is_empty()); // search syntax typed by the user is just text
+
+        // An exact title leads a longer one, and a song that opens with the words leads one that repeats them later.
+        let longer = add("Morning Star Reprise", "la");
+        let exact = add("Morning Star", &"a long line of other words\n".repeat(30));
+        assert_eq!(found("morning star"), vec![exact, longer]);
+        let repeating = add("Praise", &format!("തുടക്കം\nthudakkam\n\n{}", "yeshuve nandi\n".repeat(20)));
+        let opens = add("യേശുവേ", "യേശുവേ നന്ദി\nYeshuve, nandi\nmore words here");
+        assert_eq!(found("yeshuve nandi"), vec![opens, repeating]);
     }
 
     #[test]

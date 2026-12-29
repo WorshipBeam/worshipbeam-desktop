@@ -75,6 +75,7 @@
 .row.stanza[data-kind="custom"] { --stanza: var(--tag-custom); }
 .row.slide.stanza::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; background: var(--stanza); z-index: 1; }
 .row.slide.stanza::after { content: ''; position: absolute; inset: 0; background: var(--stanza); opacity: 0.07; pointer-events: none; }
+.listbox:focus .row.slide.stanza[aria-selected="true"]::before { box-shadow: 0 0 0 1px var(--sel-text); } /* an edge keeps the bar apart from the selection's blue */
 .row.slide.stanza.stanza-start { margin-top: 14px; }
 .row.slide.stanza.stanza-start:first-child { margin-top: 0; }
 .row.slide.stanza.stanza-start::before { border-radius: 3px 3px 0 0; top: 0; }
