@@ -17,7 +17,8 @@ export function createTypeAhead(getLabel) {
       const start = typed.length > 1 ? Math.max(selected, 0) : selected + 1;
       for (let k = 0; k < n; k++) {
         const i = (start + k) % n;
-        if (getLabel(items[i]).normalize('NFC').toLocaleLowerCase().startsWith(needle)) return i;
+        // A label can be several names for the same item (a book in two languages); any of them counts.
+        if ([getLabel(items[i])].flat().some((label) => label.normalize('NFC').toLocaleLowerCase().startsWith(needle))) return i;
       }
       return -1;
     },

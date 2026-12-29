@@ -23,12 +23,13 @@ export const DEFAULT_DISPLAY = {
   hideNumbers: 'show',   // 'show' | 'hide': the number in front of a song line, such as "1."
   hideRepeats: 'show',   // 'show' | 'hide': repeat marks at the end of a song line, such as (2) or x2
   slideView: 'list',     // 'list' | 'grid': the slides of a song or item, as rows or as a grid of previews
+  bookView: 'list',      // 'list' | 'grid': the Bible's book list, one to a line or several
   cardSize: 180,         // 120-360: the width of a slide card in the grid view, in px
   cardBg: 'black',       // 'background' | 'white' | 'black': what the grid cards after the first one sit on (black costs the least memory)
   blankBeforeSong: 'no', // 'no' | 'yes': Events tab, a blank slide (the background only) before each song's first slide
   translit: 'off',     // 'off' | 'both' | 'only': for songs
   translitBible: 'off', // the same, for Bible verses
-  bookList: 'english',  // 'english' | 'own': Bible book names in the control window and the history (English, or the Bible's language); set in Settings, Bibles
+  bookSub: true,        // the Bible's own book names under the English ones in the book list; set in Settings, Bibles
   bookRef: 'own',       // 'own' | 'english' | 'both': the book name in the reference on the screen ("both": John (യോഹന്നാൻ) 3:16)
   maxLines: 0,         // 0 = every line of a stanza on one slide; otherwise longer stanzas are split into slides of at most this many lines
   verseSplitOn: false, // show long verses in parts (Settings, Bibles); the size below is offered only while this is on

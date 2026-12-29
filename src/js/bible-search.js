@@ -12,6 +12,7 @@ export function createBibleSearch({ input, getTranslation, getNames = () => 'own
   popup.hidden = true;
   const head = el('div', 'search-head hint');
   let token = 0;
+  let waiting = 0; // the short pause after typing, before the words are searched for
   let offEscape = () => {};
 
   const list = createListbox({
@@ -29,7 +30,8 @@ export function createBibleSearch({ input, getTranslation, getNames = () => 'own
   document.body.append(popup);
 
   function close() {
-    if (popup.hidden) return;
+    clearTimeout(waiting);
+    if (popup.hidden) { token++; return; }
     popup.hidden = true;
     offEscape();
     token++; // a search that is still running must not reopen it
@@ -50,10 +52,9 @@ export function createBibleSearch({ input, getTranslation, getNames = () => 'own
   }
 
   document.addEventListener('pointerdown', (e) => {
-    if (!popup.hidden && !popup.contains(e.target) && e.target !== input) close();
+    if (!popup.contains(e.target) && e.target !== input) close(); // also drops a search that is still waiting
   }, true);
   list.el.addEventListener('keydown', (e) => { if (e.key === 'Tab') close(); });
-  input.addEventListener('input', close); // the words changed, so the old results no longer apply
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' && !popup.hidden && list.length) {
       list.focus();
@@ -62,16 +63,30 @@ export function createBibleSearch({ input, getTranslation, getNames = () => 'own
     }
   }, true);
 
-  return {
+  const search = {
+    // Called as the text changes: searches after a short pause. Text that is too short, or ends in a number (a
+    // reference being typed), closes the results instead.
+    type(text) {
+      clearTimeout(waiting);
+      token++; // a search for the earlier words must not show its results now
+      const query = text.trim();
+      // Words in Indic and other scripts are often only two letters long (ദൈവം), so they need less than Latin ones.
+      const shortest = /\p{Script=Latin}/u.test(query) ? 3 : 2;
+      if ([...new Intl.Segmenter().segment(query)].length < shortest || /\p{N}$|[:.]$/u.test(query)) close();
+      else waiting = setTimeout(() => search.run(query), 250);
+    },
     // Searches and shows the results. Resolves true if anything was found.
     async run(text) {
+      clearTimeout(waiting);
       const query = text.trim();
       const translation = getTranslation();
       if (!query || !translation) return false;
       const mine = ++token;
-      list.setItems([]);
-      head.textContent = 'Searching…';
-      open();
+      if (popup.hidden) { // while open, the earlier results stay until the new ones are in, so it does not flicker
+        list.setItems([]);
+        head.textContent = 'Searching…';
+        open();
+      }
       let hits = [];
       try {
         hits = await api.searchBible(translation, query, getNames());
@@ -90,4 +105,5 @@ export function createBibleSearch({ input, getTranslation, getNames = () => 'own
     get isOpen() { return !popup.hidden; },
     focusResults() { if (list.length) list.focus(); },
   };
+  return search;
 }

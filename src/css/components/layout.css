@@ -151,15 +151,61 @@
 
 .row.verse .line.tl { font-size: 0.8em; } /* a song slide shows its transliteration at the lyrics' size */
 
-/* Same boundaries as the Songs layout (books + chapters = song list width), so switching tabs keeps panes put. */
+/* Same boundaries as the Songs layout (books and chapters = song list width), so switching tabs keeps panes put. */
 .bible-panes {
   display: grid;
   grid-template-columns:
-    minmax(108px, calc(var(--w-list, 340px) - 72px)) 72px 1px
+    minmax(180px, var(--w-list, 340px)) 1px
     minmax(220px, 1fr) 1px minmax(240px, var(--w-right, 400px));
   min-height: 0;
 }
-.bible-panes > .pane:first-child { border-right: 1px solid var(--border); }
+.books-row { display: flex; flex: 1; min-height: 0; }
+.books-row > .pane-body { min-width: 0; }
+.book-list .row { min-height: 28px; }
+/* A second name makes the row two lines: English, then the Bible's own language. */
+.book-list .row .book-names { display: flex; flex-direction: column; line-height: 1.5; }
+.book-names > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.book-sub { font-size: 11px; font-weight: 400; opacity: 0.7; }
+.listbox.book-list.as-grid .row .book-names { align-items: center; }
+/* The testament headings sit above their first book, in room that the row makes for them. */
+.book-list .row[data-testament] { position: relative; margin-top: 24px; scroll-margin-top: 24px; }
+.book-list .row[data-testament]::before { content: attr(data-testament); position: absolute; left: 0; bottom: 100%; padding: 0 0 3px 10px; color: var(--text-dim); font-size: 11px; font-weight: 700; white-space: nowrap; pointer-events: none; }
+.listbox.book-list.as-grid .row.book-card[data-testament] { grid-column-start: 1; }
+.listbox.book-list.as-grid .row[data-testament]::before { padding-left: 0; }
+/* In the list the group's color is a bar at the start of the row; the selection colors stay as in any list. */
+.book-list:not(.as-grid) .row[data-group]:not([data-group=""]) { box-shadow: inset 3px 0 0 var(--book); }
+#book-view { margin: 0; }
+/* These outrank the slide cards' grid further down, which would give every book a line of its own. */
+.listbox.book-list.as-grid .listbox-inner { grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 4px; padding: 6px; align-items: end; }
+.listbox.book-list.as-grid .row.book-card { grid-column: auto; justify-content: center; min-height: 34px; padding: 2px; border-width: 1px; border-style: solid; border-radius: var(--radius); text-align: center; line-height: 1.6; font-weight: 500; }
+.book-list.as-grid .row { border-color: transparent; }
+/* Each group of books has its color; the selected one takes the list's own selection colors. */
+.book-list.as-grid .row[data-group]:not([data-group=""]) { border-color: color-mix(in srgb, var(--book) var(--book-edge, 60%), transparent); background: color-mix(in srgb, var(--book) var(--book-fill, 24%), var(--panel)); }
+.book-list.as-grid .row[data-group]:not([data-group=""]):hover { background: color-mix(in srgb, var(--book) calc(var(--book-fill, 24%) + 14%), var(--panel)); }
+/* The selected book must not pass for one more color: a ring, and, while the list has focus, the cell turns solid
+   in the text color. */
+.listbox.book-list.as-grid .row.book-card[aria-selected="true"] { border-color: var(--text); font-weight: 700; }
+.listbox.book-list.as-grid:focus .row.book-card[aria-selected="true"] { background: var(--text); color: var(--panel); }
+.row[data-group="law"] { --book: #c98a1b; }
+.row[data-group="history"] { --book: #c25a3c; }
+.row[data-group="poetry"] { --book: #8a5cc4; }
+.row[data-group="major"] { --book: #c2487a; }
+.row[data-group="minor"] { --book: #3f9a54; }
+.row[data-group="gospel"] { --book: #2f7fd0; }
+.row[data-group="paul"] { --book: #1f9a9a; }
+.row[data-group="letter"] { --book: #7a8a2c; }
+/* On the dark theme the same hues are lighter and fill more of the cell, or they turn muddy. */
+:root[data-theme="dark"] .book-list { --book-fill: 42%; --book-edge: 90%; }
+:root[data-theme="dark"] .row[data-group="law"] { --book: #f0a500; }
+:root[data-theme="dark"] .row[data-group="history"] { --book: #f4623a; }
+:root[data-theme="dark"] .row[data-group="poetry"] { --book: #a371f7; }
+:root[data-theme="dark"] .row[data-group="major"] { --book: #f2549a; }
+:root[data-theme="dark"] .row[data-group="minor"] { --book: #2fbf5b; }
+:root[data-theme="dark"] .row[data-group="gospel"] { --book: #2f8fff; }
+:root[data-theme="dark"] .row[data-group="paul"] { --book: #00bfc4; }
+:root[data-theme="dark"] .row[data-group="letter"] { --book: #a4c11f; }
+:root[data-theme="dark"] .book-list.as-grid .row[data-group] { color: #fff; }
+.books-row > .chapters-body { flex: 0 0 72px; border-left: 1px solid var(--border); }
 
 .row.chapter { justify-content: center; }
 .row.verse { align-items: flex-start; padding: 6px 10px; }
@@ -179,9 +225,15 @@
 .row.xref .votes { color: var(--text-dim); font-size: 11px; }
 .listbox:focus .row.xref[aria-selected="true"] .votes { color: inherit; opacity: 0.8; }
 
-.xrefs-body { flex: 0 0 var(--h-xrefs, 40%); }
-.history-body { flex: 0 0 var(--h-history, 35%); }
-.history-foot { padding: 6px 10px; border-top: 1px solid var(--border); }
+/* A height saved in a bigger window never squeezes out the list above. */
+.xrefs-body { flex: 0 0 min(var(--h-xrefs, 40%), max(120px, calc(100% - 160px))); }
+.history-body { flex: 0 0 min(var(--h-history, 35%), max(120px, calc(100% - 200px))); }
+.history-head { display: flex; align-items: center; flex: none; border-top: 1px solid var(--border); background: var(--panel-alt); }
+.history-head[hidden] { display: none; }
+.history-head .settings-toggle { flex: 1; min-width: 0; border: 0; justify-content: flex-start; gap: 10px; color: var(--text-dim); }
+.history-head .btn { flex: none; margin-right: 8px; }
+.history-body .listbox { background: var(--panel-alt); }
+.history-body .row { padding-left: 18px; }
 .input.invalid { border-color: var(--live); }
 
 .slide-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; }
