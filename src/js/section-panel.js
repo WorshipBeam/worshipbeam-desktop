@@ -88,7 +88,7 @@ export function createSectionPanel({ onChange }) {
       });
       const speedRow = row('Speed', withUnit(speed, 'milliseconds'), 'How long the change lasts, from 0 to 5000 milliseconds. Empty uses the default speed.');
       speedRow.hidden = !section.bgfx;
-      body.append(row('Effect', fx.el, 'How the background changes while an item of this section goes live. It replaces the setting in Settings > Output for this section. The background itself is chosen in the display settings on the right.'), speedRow);
+      body.append(row('Effect', fx.el, 'How the background changes while an item of this section goes live. It replaces the setting in Settings > General for this section. The background itself is chosen in the display settings on the right.'), speedRow);
     }));
   }
 

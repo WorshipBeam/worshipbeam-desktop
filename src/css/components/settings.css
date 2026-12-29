@@ -62,13 +62,18 @@
 .cp-alpha:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .input.hex { width: 76px; height: 22px; font-family: var(--font-ui); }
 
-/* Settings dialog: sections as tabs, with a page height that does not jump between them. */
-/* The tabs are fixed at the top of the dialog; only the page under them scrolls. */
-.modal-body.settings-body { display: flex; flex-direction: column; overflow: hidden; }
-.settings-tabs { flex: none; padding: 2px 0 8px; border-bottom: 1px solid var(--border); }
-.settings-page { flex: 1 1 auto; min-height: 300px; padding-bottom: 8px; overflow: auto; }
+/* Settings dialog: a sidebar of sections and the chosen page, at one height so nothing jumps between them. */
+/* The sidebar stays put; only the page beside it scrolls. */
+/* The dialog is in three parts with lines between them: the title, the sidebar and page, and the Close button. */
+.modal:has(> .settings-body) .modal-title { padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.modal:has(> .settings-body) .modal-actions { padding: 10px 14px; border-top: 1px solid var(--border); }
+.modal-body.settings-body { display: flex; height: 500px; padding: 0; overflow: hidden; }
+.settings-tabs.tabs { flex: none; flex-direction: column; width: 166px; padding: 8px; border-right: 1px solid var(--border); }
+.settings-tabs .tab { justify-content: flex-start; height: 28px; }
+.settings-page { flex: 1 1 auto; min-width: 0; padding: 4px 18px 12px; overflow: auto; }
 .settings-page .setting-row { grid-template-columns: 140px minmax(0, 1fr); }
 .settings-page .select-btn { max-width: 260px; }
+.settings-page .setting-row > .btn { justify-self: start; min-width: 140px; } /* a button keeps its own width */
 /* Roomier than the property panels: a section title stands out from its labels, and the footnote under a
    control is smaller and dimmer than both. */
 .settings-page > .form-section { margin: 26px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--border); font-size: 14px; color: var(--text); }

@@ -155,20 +155,14 @@ function settingSetter(store) {
   };
 }
 
-// The set-once output options, shown in the Settings dialog (the right pane keeps what changes during a service).
-// `section` is which ones: the 'background' ones or the 'slides' ones.
-export function createOutputSettings(store, section) {
+// How a changed background arrives, shown in the Settings dialog (the right pane keeps what changes during a service).
+export function createBackgroundSettings(store) {
   const get = (k) => () => store.get().display[k];
   const set = settingSetter(store);
-  const controls = {
-    background: [
-      ['Background change', choice('Background change', BG_CHANGES, get('bgTransition'), set('bgTransition'))],
-      ['Background speed', choice('Background change speed', [[200, 'Fast'], [400, 'Normal'], [800, 'Slow'], [1500, 'Very slow']], get('bgTransitionMs'), set('bgTransitionMs', true))],
-    ],
-    slides: [
-      ['Blank before songs', choice('Add a blank slide before each song in an event', [['no', 'No'], ['yes', 'Yes, in events']], get('blankBeforeSong'), set('blankBeforeSong'))],
-    ],
-  }[section];
+  const controls = [
+    ['Background change', choice('Background change', BG_CHANGES, get('bgTransition'), set('bgTransition'))],
+    ['Background speed', choice('Background change speed', [[200, 'Fast'], [400, 'Normal'], [800, 'Slow'], [1500, 'Very slow']], get('bgTransitionMs'), set('bgTransitionMs', true))],
+  ];
   const body = document.createElement('div');
   for (const [label, c] of controls) body.append(row(label, c.el));
   for (const [, c] of controls) c.sync();

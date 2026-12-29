@@ -419,7 +419,7 @@ export function widgetTime(w, now = Date.now()) {
 // Does the widget change by itself as time passes? (A paused timer does not need a tick.)
 const ticks = (w) => w.type === 'clock' || w.mode === 'until' || w.running;
 
-// How a changed background arrives (Settings > Output > Background change). The new background is drawn over the old one;
+// How a changed background arrives (Settings > General > Background change). The new background is drawn over the old one;
 // `in` is how it arrives, `out` how the old one leaves (it stays underneath when there is none), `through` a color to fade
 // through. Opacity and transform only. "fade" is the original, and it keeps its name because the setting is saved by it.
 const BG_EASE = 'cubic-bezier(0.45, 0, 0.2, 1)';

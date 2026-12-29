@@ -9,7 +9,7 @@ import { getThemePref, setThemePref } from './desktop.js';
 import { resetThemes, resetSettings } from './reset.js';
 import { openBibleDownloads } from './bible-library.js';
 import { createDiagnosticsSection } from './error-log.js';
-import { createOutputSettings, updateDisplay, CHORD_SIZES, CHORD_COLORS, CHORD_WEIGHTS } from './display.js';
+import { createBackgroundSettings, updateDisplay, CHORD_SIZES, CHORD_COLORS, CHORD_WEIGHTS } from './display.js';
 import { createFontSelect } from './components/font-select.js';
 import { languageName } from './components/form.js';
 import { openSongExport } from './song-export.js';
@@ -23,10 +23,10 @@ import { showError } from './components/error-dialog.js';
 import { icon } from './icons.js';
 
 // Reset options. Each asks first and says what changes and what is kept.
-function resetSection(store, themeSelect) {
+function resetSection(store, onReset) {
   const status = el('div', 'form-hint');
   const THEMES = 'All themes go back to the originals (Default, Boxed, Lower third, Lower third on green screen, Side panel). Custom themes and your edits are deleted, and events and run-sheet items that used a theme go back to the default theme.';
-  const SETTINGS = 'The default background, the background fade, the fonts by language, Live on select, the Chords toggle and how chords look, light or dark mode, pane sizes, the languages you added, and which event was used last.';
+  const SETTINGS = 'The default background and background change, theme choices, transliteration, references and book names, splitting and highlighting of verses, blank slides before songs, the fonts by language, Live on select, the Bible version chosen in Quick control, the Chords toggle and how chords look, light or dark mode, the live preview, pane sizes, the languages you added, update checks, and which event was used last.';
   const KEPT = 'Songs, the Bible, events and run sheets, and imported media are never touched. Each item\'s own background and transition stay as they are.';
 
   function entry(title, text, label, run, steps) {
@@ -51,7 +51,7 @@ function resetSection(store, themeSelect) {
       if (!ok) return;
       try {
         await run();
-        themeSelect.setValue(getThemePref());
+        onReset(); // the other pages are built again with the values as they are now
         status.textContent = 'Done.';
       } catch (e) {
         showError(e);
@@ -144,34 +144,29 @@ function updatesSection(store) {
   const auto = createSelect({ label: 'Check for updates automatically', onChange: (v) => setAutoCheck(v === 'on') });
   auto.setOptions([{ value: 'on', label: 'Once a day' }, { value: 'off', label: 'Never' }]);
   auto.setValue(autoCheckOn() ? 'on' : 'off');
-  const beta = createSelect({
-    label: 'Beta versions',
-    onChange: async (v) => {
-      if (v === 'on') {
-        const ok = await confirmDialog({
-          openModal,
-          title: 'Turn on beta versions?',
-          confirmLabel: 'Turn on',
-          danger: false,
-          build(body) {
-            body.append(el('div', 'confirm-text', 'Beta versions are still being checked and may have problems. Do not use one in a live service until you have tried it on your own setup.'));
-            body.append(el('div', 'hint', 'If you use WorshipBeam on weekends, try a beta during the week, not on Sunday morning.'));
-          },
-        });
-        if (!ok) { beta.setValue('off'); return; }
-      }
-      setBeta(v === 'on');
-      runCheck();
-    },
+  const beta = toggle('Beta versions', betaOn(), async (on) => {
+    if (on) {
+      const ok = await confirmDialog({
+        openModal,
+        title: 'Turn on beta versions?',
+        confirmLabel: 'Turn on',
+        danger: false,
+        build(body) {
+          body.append(el('div', 'confirm-text', 'Beta versions are still being checked and may have problems. Do not use one in a live service until you have tried it on your own setup.'));
+          body.append(el('div', 'hint', 'If you use WorshipBeam on weekends, try a beta during the week, not on Sunday morning.'));
+        },
+      });
+      if (!ok) { beta.setAttribute('aria-checked', 'false'); return; }
+    }
+    setBeta(on);
+    runCheck();
   });
-  beta.setOptions([{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }]);
-  beta.setValue(betaOn() ? 'on' : 'off');
   show(null);
   return [
     el('div', 'form-section', 'Updates'),
     settingRow('Version', version),
     settingRow('Automatic check', auto.el),
-    settingRow('Beta versions', beta.el),
+    settingRow('Beta versions', beta),
     el('div', 'hint', 'Get new versions early. They may still have problems, so try them during the week, not before a service.'),
     check,
     status,
@@ -186,38 +181,14 @@ function pageGeneral(store) {
     { value: 'dark', label: 'Dark' },
   ]);
   theme.setValue(getThemePref());
-  return {
-    // After "Reset settings" the controls are put back to their saved values.
-    select: { setValue(v) { theme.setValue(v); } },
-    nodes: [
-      el('div', 'form-section', 'Appearance'),
-      settingRow('Color mode', theme.el, 'How the control window looks. The output screens use their theme.'),
-      ...updatesSection(store),
-    ],
-  };
-}
-
-function pageOutput(store) {
-  const live = createSelect({ label: 'Live preview', onChange: (v) => { setPref('livePreview', v === 'on' ? '1' : '0'); window.dispatchEvent(new Event('live-preview-changed')); } });
-  live.setOptions([{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]);
-  live.setValue(livePreviewOn() ? 'on' : 'off');
-  window.addEventListener('live-preview-changed', () => live.setValue(livePreviewOn() ? 'on' : 'off')); // after Reset settings
-  const chordPick = (label, options, key) => {
-    const sel = createSelect({ label, onChange: (v) => updateDisplay(store, { [key]: v }) });
-    sel.setOptions(options.map(([value, text]) => ({ value, label: text })));
-    sel.setValue(store.get().display[key]);
-    return settingRow(label, sel.el);
-  };
+  const live = toggle('Live preview', livePreviewOn(), (on) => { setPref('livePreview', on ? '1' : '0'); window.dispatchEvent(new Event('live-preview-changed')); });
   return [
-    heading('Slides', 'Animations, their speeds and next-slide lines are set per theme, in the Themes tab.'),
-    settingRow('Live preview', live.el, 'On: the preview shows what the projector shows, including video and live feeds. Off: a still preview that uses less CPU and memory.'),
-    Object.assign(createOutputSettings(store, 'slides'), { className: 'settings-gap' }),
-    el('div', 'form-section', 'Background'),
-    createOutputSettings(store, 'background'),
-    heading('Chords', 'How the chords look above the lyrics in the control window, on the remote and on a screen set to show chords. The projector never shows them.'),
-    chordPick('Size', CHORD_SIZES, 'chordSize'),
-    chordPick('Color', CHORD_COLORS, 'chordColor'),
-    chordPick('Weight', CHORD_WEIGHTS, 'chordWeight'),
+    el('div', 'form-section', 'Appearance'),
+    settingRow('Color mode', theme.el, 'How the control window looks. The output screens use their theme.'),
+    settingRow('Live preview', live, 'On: the preview shows what the projector shows, including video and live feeds. Off: a still preview that uses less CPU and memory.'),
+    heading('Screens', 'Animations, their speeds and next-slide lines are set per theme, in the Themes tab.'),
+    createBackgroundSettings(store),
+    ...updatesSection(store),
   ];
 }
 
@@ -378,28 +349,23 @@ function pageBibles(store, versions) {
   const books = createSelect({ label: 'Book names', onChange: (v) => updateDisplay(store, { bookList: v }) });
   books.setOptions([{ value: 'english', label: 'English' }, { value: 'own', label: "Bible's language" }]);
   books.setValue(store.get().display.bookList);
-  const split = createSelect({ label: 'Split long verses', onChange: (v) => updateDisplay(store, { verseSplitOn: v === 'on' }) });
-  split.setOptions([{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }]);
-  const showSplit = (display) => split.setValue(display.verseSplitOn ? 'on' : 'off');
-  showSplit(store.get().display);
-  // Both also follow a settings reset.
-  const unsubscribe = store.subscribe((s, changed) => {
-    if (!changed.includes('display')) return;
-    books.setValue(s.display.bookList);
-    showSplit(s.display);
-  });
-  return {
-    unsubscribe,
-    nodes: [
-      heading('Bible versions', 'Download more Bibles, or remove ones you do not use.'),
-      manage,
-      settingRow('Book names', books.el, 'Used in the book list, the history and search results. The name on the screen is the Book name setting in the Bible tab\'s display settings.'),
-      settingRow('Split long verses', split.el, 'On: a long verse is shown in parts instead of in small text. How small the text may get is chosen in the Bible tab\'s display settings.'),
-    ],
-  };
+  const split = toggle('Split long verses', store.get().display.verseSplitOn, (on) => updateDisplay(store, { verseSplitOn: on }));
+  return [
+    el('div', 'form-section', 'Bibles'),
+    settingRow('Versions', manage, 'Download more Bibles, or remove ones you do not use.'),
+    settingRow('Book names', books.el, 'Used in the book list, the history and search results. The name on the screen is the Book name setting in the Bible tab\'s display settings.'),
+    settingRow('Split long verses', split, 'On: a long verse is shown in parts instead of in small text. How small the text may get is chosen in the Bible tab\'s display settings.'),
+  ];
 }
 
-function pageSongs(importSongs) {
+function pageSongs(store, importSongs) {
+  const blank = toggle('Blank slide before songs', store.get().display.blankBeforeSong === 'yes', (on) => updateDisplay(store, { blankBeforeSong: on ? 'yes' : 'no' }));
+  const chordPick = (label, options, key) => {
+    const sel = createSelect({ label: `Chord ${label.toLowerCase()}`, onChange: (v) => updateDisplay(store, { [key]: v }) });
+    sel.setOptions(options.map(([value, text]) => ({ value, label: text })));
+    sel.setValue(store.get().display[key]);
+    return settingRow(label, sel.el);
+  };
   const open = el('button', 'btn', 'Import songs');
   open.type = 'button';
   open.addEventListener('click', () => importSongs());
@@ -407,12 +373,15 @@ function pageSongs(importSongs) {
   save.type = 'button';
   save.addEventListener('click', () => openSongExport());
   return [
-    heading('Import songs'),
-    el('div', 'hint', 'Add songs from VerseView, OpenLP, OpenSong, text files or WorshipBeam. You can check them before they are added, and you choose whether songs already in your library are imported again.'),
-    open,
-    heading('Export songs'),
-    el('div', 'hint', 'Save songs from your library to a WorshipBeam file, as a backup or to import on another computer. You choose which songs go in.'),
-    save,
+    el('div', 'form-section', 'Events'),
+    settingRow('Blank before songs', blank, 'Adds a blank slide, the background only, before each song in an event.'),
+    heading('Chords', 'How the chords look above the lyrics in the control window, on the remote and on a screen set to show chords. The projector never shows them.'),
+    chordPick('Size', CHORD_SIZES, 'chordSize'),
+    chordPick('Color', CHORD_COLORS, 'chordColor'),
+    chordPick('Weight', CHORD_WEIGHTS, 'chordWeight'),
+    el('div', 'form-section', 'Import and export'),
+    settingRow('Import', open, 'Add songs from VerseView, OpenLP, OpenSong, text files or WorshipBeam. You can check them before they are added, and you choose whether songs already in your library are imported again.'),
+    settingRow('Export', save, 'Save songs from your library to a WorshipBeam file, as a backup or to import on another computer. You choose which songs go in.'),
   ];
 }
 
@@ -421,31 +390,31 @@ let settingsDialogOpen = false;
 export function showSettings({ store, versions, importSongs, page: first = 'general' }) {
   if (settingsDialogOpen) return;
   settingsDialogOpen = true;
-  let bibles = null;
   openModal({
     title: 'Settings',
     wide: true,
-    onClose: () => { settingsDialogOpen = false; bibles?.unsubscribe(); },
+    onClose: () => { settingsDialogOpen = false; },
     build(body) {
-      const general = pageGeneral(store);
+      const pages = {};
       // Each page is built the first time it is opened (the Fonts page starts reading the installed fonts).
       const builders = {
-        general: () => general.nodes,
-        output: () => pageOutput(store),
+        general: () => pageGeneral(store),
+        songs: () => pageSongs(store, importSongs),
+        bibles: () => pageBibles(store, versions),
         fonts: () => pageFonts(store, versions),
-        songs: () => pageSongs(importSongs),
-        bibles: () => (bibles = pageBibles(store, versions)).nodes,
         remote: () => pageRemote(),
-        support: () => [createDiagnosticsSection(), el('div', 'form-section', 'Reset'), ...resetSection(store, general.select)],
+        support: () => [createDiagnosticsSection(), el('div', 'form-section', 'Reset'), ...resetSection(store, () => {
+          for (const id of Object.keys(pages)) if (id !== 'support') delete pages[id];
+        })],
       };
-      const pages = {};
       const page = el('div', 'settings-page');
       const show = (id) => page.replaceChildren(...(pages[id] ??= builders[id]()));
       const tabs = createTabs({
         label: 'Settings sections',
-        tabs: [{ id: 'general', label: 'General' }, { id: 'output', label: 'Output' }, { id: 'fonts', label: 'Fonts' }, { id: 'songs', label: 'Songs' }, { id: 'bibles', label: 'Bibles' }, { id: 'remote', label: 'Remote' }, { id: 'support', label: 'Problems & reset' }],
+        tabs: [{ id: 'general', label: 'General' }, { id: 'songs', label: 'Songs' }, { id: 'bibles', label: 'Bibles' }, { id: 'fonts', label: 'Fonts' }, { id: 'remote', label: 'Remote' }, { id: 'support', label: 'Problems & reset' }],
         value: first,
         onChange: show,
+        vertical: true,
       });
       tabs.el.classList.add('settings-tabs');
       show(first);
