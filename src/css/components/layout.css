@@ -151,15 +151,17 @@
 
 .row.verse .line.tl { font-size: 0.8em; } /* a song slide shows its transliteration at the lyrics' size */
 
-/* Same boundaries as the Songs layout (books + chapters = song list width), so switching tabs keeps panes put. */
+/* Same boundaries as the Songs layout (books and chapters = song list width), so switching tabs keeps panes put. */
 .bible-panes {
   display: grid;
   grid-template-columns:
-    minmax(108px, calc(var(--w-list, 340px) - 72px)) 72px 1px
+    minmax(180px, var(--w-list, 340px)) 1px
     minmax(220px, 1fr) 1px minmax(240px, var(--w-right, 400px));
   min-height: 0;
 }
-.bible-panes > .pane:first-child { border-right: 1px solid var(--border); }
+.books-row { display: flex; flex: 1; min-height: 0; }
+.books-row > .pane-body { min-width: 0; }
+.books-row > .chapters-body { flex: 0 0 72px; border-left: 1px solid var(--border); }
 
 .row.chapter { justify-content: center; }
 .row.verse { align-items: flex-start; padding: 6px 10px; }

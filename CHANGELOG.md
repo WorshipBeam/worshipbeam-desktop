@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Typing in the Bible search box narrows the book list to the books whose names match, and other words are searched for in the verses without pressing Enter.
 - Highlight words of a Bible verse on the screen. While a verse is live, its words are listed under the Live preview: click a word or drag across several to highlight them, with a color behind them or an underline, in one of four colors, and do it again to remove the highlight. It works in the Bible tab and in events, for each version shown, and marks the same words in the transliteration. A verse shown again has its highlight again until the app is closed; Clear all removes every highlight sooner.
 - Long Bible verses are shown in parts instead of in text too small to read. It is off until you turn on Split long verses in Settings, Bibles; then the Bible display settings choose how small the words may get first. In the Bible tab the next key, or the arrow buttons under the Live preview, go through the parts before the next verse; in an event each part is a slide of its own. The verse is split at the end of a sentence or clause where it can be, and every version shown is split the same way.
 - Show a verse in one Bible version at a time: while a verse is live in two or three Bibles, buttons in the Live pane switch the screens between each version alone (larger text) and all of them side by side. Cmd/Ctrl+L switches too, and the choice is remembered.

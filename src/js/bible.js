@@ -57,6 +57,21 @@ export function createBibleView({ store, setLive, versions, initial, verseFit, s
     box.append(spacer, cols);
   }
   const bookIndex = (usfm) => books.findIndex((b) => b.usfm === usfm);
+  // The book list keeps to what is typed in the search box, by the start of a word of the book's name, in English or
+  // the Bible's language. A chapter and verse typed after the name ("john 3:16") are not part of it.
+  let bookQuery = '';
+  let listed = []; // the books in the list
+  const fold = (text) => text.normalize('NFC').toLocaleLowerCase();
+  const matching = () => {
+    const found = bookQuery ? books.filter((b) => ['own', 'english'].some((mode) => ` ${fold(nameIn(b.usfm, primary(), mode))}`.includes(` ${bookQuery}`))) : books;
+    return found.length ? found : books; // words that name no book are searched for in the verses, not here
+  };
+  function listBooks() {
+    listed = matching();
+    booksList.setItems(listed);
+    const at = listed.findIndex((b) => b.usfm === book);
+    if (at >= 0) booksList.select(at, { notify: false });
+  }
 
   const booksList = createListbox({
     label: 'Books',
@@ -152,7 +167,7 @@ export function createBibleView({ store, setLive, versions, initial, verseFit, s
       shownList = s.display.bookList;
       shownRef = s.display.bookRef;
       if (books.length) {
-        booksList.setItems(books, { keepSelection: true });
+        listBooks();
         if (book) {
           $('verses-title').textContent = `${listName(book)} ${chapter}`;
           $('verses-title').lang = listLang();
@@ -180,7 +195,8 @@ export function createBibleView({ store, setLive, versions, initial, verseFit, s
       const n = books.find((b) => b.usfm === usfm)?.chapters ?? 1;
       chaptersList.setItems(Array.from({ length: n }, (_, i) => i + 1));
     }
-    booksList.select(bookIndex(usfm), { notify: false });
+    if (!listed.some((b) => b.usfm === usfm)) { bookQuery = ''; listBooks(); } // the book opened is always in the list
+    booksList.select(listed.findIndex((b) => b.usfm === usfm), { notify: false });
     chaptersList.select(ch - 1, { notify: false });
     $('verses-title').textContent = `${listName(usfm)} ${ch}`;
     $('verses-title').lang = listLang();
@@ -316,7 +332,7 @@ export function createBibleView({ store, setLive, versions, initial, verseFit, s
       booksByT[t] = list;
     }
     books = booksByT[primary()];
-    booksList.setItems(books, { keepSelection: true });
+    listBooks();
     changed();
   }
 
@@ -338,6 +354,7 @@ export function createBibleView({ store, setLive, versions, initial, verseFit, s
       if (!list.length) { // the last Bible was removed
         ready = false;
         book = null;
+        listed = [];
         for (const l of [booksList, chaptersList, versesList, xrefsList]) l.setItems([]);
         return;
       }
@@ -376,6 +393,14 @@ export function createBibleView({ store, setLive, versions, initial, verseFit, s
     },
     step,
     resplit,
+    filterBooks(text) {
+      const query = fold(text.trim()).replace(/\s+\d[\d\s:.,–-]*$/u, '');
+      if (query !== bookQuery) {
+        bookQuery = query;
+        if (books.length) listBooks();
+      }
+      return listed.length < books.length; // the text names a book
+    },
     // Highlighted words are marked in the verse list too.
     redraw() {
       if (!verses.length) return;

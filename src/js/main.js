@@ -186,6 +186,8 @@ async function runSearch() {
 search.addEventListener('input', () => {
   search.classList.remove('invalid');
   if (store.get().tab === 'songs') runSearch();
+  // Words that name no book are searched for in the verses as they are typed.
+  else bibleSearch.type(bibleView?.filterBooks(search.value) ? '' : search.value);
 });
 search.addEventListener('keydown', async (e) => {
   if (e.isComposing) return;
@@ -1148,6 +1150,7 @@ on('escape', () => {
     search.value = '';
     search.classList.remove('invalid');
     if (songsTab) runSearch();
+    else bibleView?.filterBooks('');
     return true;
   }
   const home = songsTab ? songs : bible;
@@ -1160,7 +1163,6 @@ on('escape', () => {
 
 // Both tabs share the same width variables, set on <html>, so pane sizes stay put when switching.
 const root = document.documentElement;
-const leftWidth = () => $('pane-chapters').getBoundingClientRect().right - $('pane-books').getBoundingClientRect().left;
 const widths = {
   '--w-list': { min: 220, max: 600, storageKey: 'w-list' },
   '--w-right': { min: 240, max: 700, storageKey: 'w-right', invert: true }, // the live pane keeps its width when the others are resized
@@ -1186,10 +1188,10 @@ initSplitter($('split-m0'), { container: root, variable: '--w-folders', min: 150
 initSplitter($('split-m1'), { container: root, variable: '--w-media', min: 320, max: 1200, storageKey: 'w-media' });
 initSplitter($('split-e1'), { container: root, variable: '--w-list', ...widths['--w-list'] });
 initSplitter($('split-e2'), { container: root, variable: '--w-right', ...widths['--w-right'] });
-initSplitter($('split-b1'), { container: root, variable: '--w-list', ...widths['--w-list'], measure: leftWidth });
+initSplitter($('split-b1'), { container: root, variable: '--w-list', ...widths['--w-list'] });
 // Heights of the related verses (under the verses) and the history (under the books): the bar resizes the area below it.
 initSplitter($('split-xrefs'), { container: root, variable: '--h-xrefs', min: 60, max: () => Math.max(120, $('verses-body').parentElement.clientHeight - 160), storageKey: 'h-xrefs', axis: 'y', invert: true });
-initSplitter($('split-hist'), { container: root, variable: '--h-history', min: 60, max: () => Math.max(120, $('books-body').parentElement.clientHeight - 200), storageKey: 'h-history', axis: 'y', invert: true });
+initSplitter($('split-hist'), { container: root, variable: '--h-history', min: 60, max: () => Math.max(120, $('pane-books').clientHeight - 200), storageKey: 'h-history', axis: 'y', invert: true });
 initSplitter($('split-b2'), { container: root, variable: '--w-right', ...widths['--w-right'] });
 // The Themes and Designs panes: the list at the top, then (Designs) the slides of the design, then the layers, which take the rest.
 // The bar under the list resizes the list; the bar under the slides resizes the slides list.
