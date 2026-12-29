@@ -638,6 +638,9 @@ pub struct ItemDisplay {
     pub hide_repeats: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_lines: Option<i64>,
+    /// Long verses are shown in parts when their words would be smaller than this (pixels on a 1080-pixel-high screen); 0 never splits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verse_split: Option<i64>,
 }
 
 impl ItemDisplay {
@@ -664,6 +667,9 @@ fn display_text(display: Option<ItemDisplay>) -> Result<Option<String>, String> 
     one_of(&d.hide_repeats, &["show", "hide"], "choice")?;
     if d.max_lines.is_some_and(|n| !(0..=20).contains(&n)) {
         return Err("Lines per slide can be 0 to 20.".into());
+    }
+    if d.verse_split.is_some_and(|n| !(0..=200).contains(&n)) {
+        return Err("Choose a valid size for splitting long verses.".into());
     }
     if d.is_empty() { Ok(None) } else { serde_json::to_string(&d).map(Some).map_err(|e| e.to_string()) }
 }
@@ -1520,6 +1526,13 @@ mod tests {
         assert_eq!(list_events(&c, false).unwrap().iter().find(|e| e.id == ev).unwrap().display, None);
         // The JSON on its wire uses the names of the display settings.
         assert_eq!(serde_json::to_string(&ItemDisplay { translit_bible: Some("only".into()), max_lines: Some(0), ..Default::default() }).unwrap(), r#"{"translitBible":"only","maxLines":0}"#);
+        // How long verses are split: a size, or 0 for never.
+        set_event_display(&c, ev, Some(ItemDisplay { verse_split: Some(60), ..Default::default() })).unwrap();
+        assert_eq!(list_events(&c, false).unwrap().iter().find(|e| e.id == ev).unwrap().display.as_ref().and_then(|d| d.verse_split), Some(60));
+        assert!(set_item_display(&c, a, Some(ItemDisplay { verse_split: Some(0), ..Default::default() })).is_ok());
+        assert!(set_item_display(&c, a, Some(ItemDisplay { verse_split: Some(-1), ..Default::default() })).is_err());
+        assert!(set_item_display(&c, a, Some(ItemDisplay { verse_split: Some(500), ..Default::default() })).is_err());
+        assert_eq!(serde_json::to_string(&ItemDisplay { verse_split: Some(48), ..Default::default() }).unwrap(), r#"{"verseSplit":48}"#);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 import { createMonitor } from './monitor.js';
 import { buildColumn, modeFor, hiddenMarks } from './columns.js';
+import { withHighlight } from './verse-highlight.js';
 import { resolveTheme } from './theme.js';
 import { resolveBackground } from './background.js';
 import { thumbUrl } from './media.js';
@@ -64,7 +65,7 @@ function stateFor(slide, ctx) {
   // A plain card also replaces the theme's own background.
   const theme = previewTheme(resolveTheme(ctx.themeId ?? null, ctx.store), !plain, media);
   return {
-    columns: slide.columns.map((c) => buildColumn(c, modeFor(c, display), hiddenMarks(display))),
+    columns: slide.columns.map((c) => buildColumn(withHighlight(c, ctx.store.get().highlights), modeFor(c, display), hiddenMarks(display))),
     widget: null,
     background: plain ? { kind: 'color', color: plain } : backgroundFor(ctx, display, media),
     theme,
@@ -130,7 +131,7 @@ export function renderSlideCard(row, slide, index, ctx) {
   } else {
     const num = document.createElement('span');
     num.className = 'num';
-    num.textContent = ctx.mark ? stanzaNumber(ctx.mark) : String(slide.verse ?? index + 1);
+    num.textContent = ctx.mark ? stanzaNumber(ctx.mark) : slide.part > 1 ? `${slide.verse} (${slide.part})` : String(slide.verse ?? index + 1);
     label.append(num);
   }
   if (slide.key) {
@@ -168,7 +169,7 @@ export function renderSlideCard(row, slide, index, ctx) {
 // shows counts, and several changes in a row draw once.
 const looks = (s) => {
   const d = s.display;
-  return [s.media, s.themeList, s.designs, d.themeId, d.themeIdSongs, d.cardBg, d.bgMode, d.bg, d.bgMedia, d.bgDim, d.bgFit, d.translit, d.translitBible, d.showVersion, d.bookRef, d.hideNumbers, d.hideRepeats, JSON.stringify(d.langFonts)];
+  return [s.media, s.themeList, s.designs, d.themeId, d.themeIdSongs, d.cardBg, d.bgMode, d.bg, d.bgMedia, d.bgDim, d.bgFit, d.translit, d.translitBible, d.showVersion, d.bookRef, d.hideNumbers, d.hideRepeats, JSON.stringify(d.langFonts), d.highlightColor, d.highlightStyle, s.highlights];
 };
 let seen = [];
 let queued = false;

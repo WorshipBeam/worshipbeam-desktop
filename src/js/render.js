@@ -102,6 +102,32 @@ function chordRow(line) {
   return row;
 }
 
+// Puts a text in an element, with its highlighted parts (`marks`: [start, end] pairs) in spans of their own.
+function fillMarked(el, text, marks) {
+  if (!marks?.length) { el.textContent = text; return; }
+  let at = 0;
+  for (const [start, end] of marks) {
+    const mark = document.createElement('span');
+    mark.className = 'hl';
+    mark.textContent = text.slice(start, end);
+    el.append(text.slice(at, start), mark);
+    at = end;
+  }
+  el.append(text.slice(at));
+}
+
+// Where the highlighted parts of a drawn line are in its text (upper case can have changed the length of the words).
+function marksIn(line) {
+  let at = 0;
+  const marks = [];
+  for (const n of line.childNodes) {
+    const end = at + n.textContent.length;
+    if (n.nodeType === Node.ELEMENT_NODE && n.classList.contains('hl')) marks.push([at, end]);
+    at = end;
+  }
+  return marks;
+}
+
 // preview: the lists in the control window take the language's font and weight only, so their rows keep their size.
 export function renderLines(container, lines, { preview = false } = {}) {
   for (const line of lines) {
@@ -109,7 +135,7 @@ export function renderLines(container, lines, { preview = false } = {}) {
     const el = document.createElement('div');
     el.className = line.first ? 'line tl tl-first' : line.tl ? 'line tl' : 'line';
     el.lang = line.lang;
-    el.textContent = line.text;
+    fillMarked(el, line.text, line.marks);
     const code = String(line.lang ?? '').split('-')[0];
     const s = languageStyles[code];
     const dir = s?.dir ?? (RTL_LANGUAGES.has(code) ? 'rtl' : null);
@@ -267,6 +293,8 @@ function playStaggered(el, name, ms, delay = 0) {
   if (!pieces.length) { playTransition(el, 'fade', ms, delay); return; } // nothing to take apart (a title, a clock): fade it
   const holder = el.querySelector('.text-gradient');
   if (holder) sliceGradient(holder, pieces);
+  // The color behind highlighted words comes in while the words do.
+  if (unit !== 'lines') el.querySelectorAll('.hl').forEach((h) => h.animate([{ backgroundColor: 'transparent' }, {}], { duration: ms, delay, easing: EASE_IN, fill: 'backwards' }));
   const step = Math.min(ms * STEP[unit], Math.max(0, 1500 - ms) / pieces.length); // the whole reveal is over within 1.5 s (or one piece's own time, if longer)
   const start = delay;
   const { blur } = STAGGER[name];
@@ -316,6 +344,7 @@ function playStaggeredOut(el, name, ms) {
   const holder = el.querySelector('.text-gradient');
   if (holder) sliceGradient(holder, pieces);
   const step = Math.min(ms * STEP[unit], Math.max(0, 1500 - ms) / pieces.length);
+  if (unit !== 'lines') el.querySelectorAll('.hl').forEach((h) => h.animate([{}, { backgroundColor: 'transparent' }], { duration: ms * LEAVE, easing: EASE_OUT, fill: 'forwards' }));
   return pieces.map((p, i) => p.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms * LEAVE, delay: i * step, easing: EASE_OUT, fill: 'forwards' }));
 }
 
@@ -706,6 +735,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
         line.classList.add('bar-line');
         line._bars = bars;
         line.dataset.full = line.textContent;
+        line._marks = marksIn(line); // cutting the line into bars draws its words again
         line.style.display = 'flex';
         line.style.flexDirection = 'column';
         line.style.gap = bars.gap;
@@ -771,6 +801,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
     });
     probes.forEach(({ line, b }, n) => {
       const rows = cut[n];
+      let at = 0; // where the row starts in the whole line
       line.replaceChildren(...rows.map((t, i) => {
         // The bar is a box of its own behind the text, so it can animate apart from the words.
         const part = document.createElement('div');
@@ -780,7 +811,12 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
         bg.style.cssText = `background: ${b.paint}; border-radius: ${b.radius};`;
         const text = document.createElement('span');
         text.className = 'bar-text';
-        text.textContent = t.trim();
+        const from = at + t.length - t.trimStart().length;
+        const shown = t.trim();
+        at += t.length;
+        fillMarked(text, shown, line._marks
+          .map(([s, e]) => [Math.max(0, s - from), Math.min(shown.length, e - from)])
+          .filter(([s, e]) => e > s));
         part.append(bg, text);
         part.style.cssText = `white-space: nowrap; padding: ${b.pad};`;
         if (b.fit === 'text') { part.style.width = 'fit-content'; part.style.alignSelf = b.edge; }
@@ -841,7 +877,7 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       return true;
     }
     if (l.kind === 'translit') {
-      for (const c of onScreen) renderLines(text, c.lines.filter((x) => x.tl && x.text !== '').map((x) => ({ text: x.text, lang: x.lang })));
+      for (const c of onScreen) renderLines(text, c.lines.filter((x) => x.tl && x.text !== '').map((x) => ({ text: x.text, lang: x.lang, marks: x.marks })));
       return text.childElementCount > 0;
     }
     if (l.kind === 'reference') {
@@ -1378,6 +1414,8 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       const speed = theme.transition_ms ?? 250;
       applyThemeStyle(stage, theme);
       applyChordVars(stage, state.display, true); // for a screen that shows chords
+      stage.dataset.highlight = state.display?.highlightColor ?? 'yellow'; // the color of highlighted words (see stage.css)
+      stage.dataset.highlightStyle = state.display?.highlightStyle ?? 'fill';
       // Going to black, and back, fades the whole screen at the speed of the theme's transition.
       if (animate) stage.style.transitionDuration = transition === 'none' ? '0ms' : `${Math.max(200, Math.min(speed, 600))}ms`;
       stage.style.transitionTimingFunction = 'ease-in-out';
@@ -1400,7 +1438,8 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       const cols = shown ? state.columns : [];
       const key = JSON.stringify([theme, cols, state.labels ?? null, info, state.display?.showVersion, languageStylesKey(), stage.offsetWidth, stage.offsetHeight]);
       // Animate only when the slide itself changed (a repeated line is another slide), not when a setting did.
-      const signature = JSON.stringify([state.slide ?? null, state.columns]);
+      // Highlighting words does not make another slide either, so the marks are left out.
+      const signature = JSON.stringify([state.slide ?? null, state.columns], (k, v) => (k === 'marks' ? undefined : v));
       const changed = signature !== lastSignature;
       if (key !== lastLayerKey) {
         lastLayerKey = key;
@@ -1480,11 +1519,10 @@ export function createStage(stage, content, backdrop, { video = true, camera = f
       scheduleLive(current.black);
     },
   };
-  // A font that finishes loading changes the width of the words, so scrolling text (whose loop is measured) is drawn again.
-  const onFonts = () => {
-    if (current && (theme.layers ?? []).some((l) => l.kind === 'marquee')) { lastLayerKey = null; stageApi.render(current, { animate: false }); }
-  };
-  if (scroll) document.fonts?.addEventListener('loadingdone', onFonts);
+  // A font that finishes loading changes the size of the words, so the text is fitted again (and scrolling text, whose loop
+  // is measured, starts over). Otherwise the first verse in a script would change size at the next thing that redraws it.
+  const onFonts = () => stageApi.refit();
+  document.fonts?.addEventListener('loadingdone', onFonts);
   stageApi.dispose = () => {
     [...bgHost.children].forEach(release);
     document.removeEventListener('visibilitychange', onVisibility);

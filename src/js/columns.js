@@ -1,4 +1,5 @@
 import { transliterate, supports } from './vendor/transliterationkit/index.js';
+import { marksOf, wordsIn } from './verse-highlight.js';
 
 // Turns a live column { text, lang, ref, translit? } into display lines, applying the transliteration
 // mode: 'off' | 'both' (the whole paragraph, then its Latin transliteration below) | 'only'.
@@ -30,7 +31,34 @@ export const modeFor = (column, display) => (column.version ? display.translitBi
 // Which song markings the display settings hide.
 export const hiddenMarks = (d) => ({ numbers: d.hideNumbers === 'hide', repeats: d.hideRepeats === 'hide' });
 
-export function buildColumn({ text, lang, ref, version, translit }, mode, hide = {}) {
+// Adds the marks of a verse's highlighted words (`picked`: word numbers in the whole text) to its lines. A transliterated
+// line is marked at the same words when it has as many words as the line it was made from.
+function markLines(column, source, lang, picked) {
+  const set = new Set(picked);
+  let first = 0;
+  const own = source.map((text) => {
+    const words = wordsIn(text, lang);
+    const at = { first, count: words.length };
+    first += words.length;
+    return at;
+  });
+  let i = 0;
+  let j = 0;
+  const lines = column.lines.map((line) => {
+    const from = own[line.tl ? j++ : i++];
+    const words = from && line.text ? wordsIn(line.text, line.lang) : [];
+    const marks = words.length && words.length === from.count ? marksOf(words, set, from.first) : [];
+    return marks.length ? { ...line, marks } : line;
+  });
+  return { ...column, lines };
+}
+
+export function buildColumn(column, mode, hide = {}) {
+  const built = makeColumn(column, mode, hide);
+  return column.picked?.length ? markLines(built, column.text.split('\n'), column.lang, column.picked) : built;
+}
+
+function makeColumn({ text, lang, ref, version, translit }, mode, hide) {
   const plainRef = ref;
   const noRef = !plainRef;
   const clean = (hide.numbers || hide.repeats) && noRef ? (l) => stripMarks(l, hide) : (l) => l;

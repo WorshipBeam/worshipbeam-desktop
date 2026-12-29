@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Highlight words of a Bible verse on the screen. While a verse is live, its words are listed under the Live preview: click a word or drag across several to highlight them, with a color behind them or an underline, in one of four colors, and do it again to remove the highlight. It works in the Bible tab and in events, for each version shown, and marks the same words in the transliteration. A verse shown again has its highlight again until the app is closed; Clear all removes every highlight sooner.
+- Long Bible verses are shown in parts instead of in text too small to read. It is off until you turn on Split long verses in Settings, Output; then the Bible display settings choose how small the words may get first. In the Bible tab the next key, or the arrow buttons under the Live preview, go through the parts before the next verse; in an event each part is a slide of its own. The verse is split at the end of a sentence or clause where it can be, and every version shown is split the same way.
 - Show a verse in one Bible version at a time: while a verse is live in two or three Bibles, buttons in the Live pane switch the screens between each version alone (larger text) and all of them side by side. Cmd/Ctrl+L switches too, and the choice is remembered.
 - The Author and Tags fields of the song editor suggest what the library already uses.
 - Tempo and time signature fields in the song editor. Ones typed into a song's key, such as "F 100 4/4", move to these fields.
@@ -41,6 +43,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Reset settings takes effect at once, instead of only after the app is restarted.
+- The first verse or song shown in a script such as Malayalam no longer changes size when something else on the slide is drawn again.
 - Malayalam transliteration of old-style chillu letters and of words such as അവൻ്റെ.
 - Editing a live song, or changing lines per slide, no longer changes what is on the screen. A banner asks you to select a slide when the one on screen has changed.
 

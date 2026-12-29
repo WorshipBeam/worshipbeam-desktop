@@ -4,9 +4,23 @@
 /* The copy of the old words that fades out under the new ones: only the words stay visible. */
 .layer-host.layer-out { z-index: 1; }
 .layer-host.layer-out.over { z-index: 3; }
-.layer-out, .layer-out *:not(.bar-bg):not(.text-gradient) { background: none !important; border-color: transparent !important; box-shadow: none !important; filter: none !important; }
+.layer-out, .layer-out *:not(.bar-bg):not(.text-gradient):not(.hl) { background: none !important; border-color: transparent !important; box-shadow: none !important; filter: none !important; }
 .layer-out .layer-shape, .layer-out .layer-image, .layer-out .layer-title, .layer-out .layer-next, .layer-out .layer-key,
 .layer-out .layer-clock, .layer-out .layer-timer, .layer-out .layer.layer-text, .layer-out .layer-marquee { visibility: hidden; }
+/* Highlighted words of a verse. Nothing here changes the size of the words, so highlighting never moves the text. */
+.hl-yellow, .stage { --hl: #ffd83d; }
+.hl-green, .stage[data-highlight="green"] { --hl: #86e08a; }
+.hl-blue, .stage[data-highlight="blue"] { --hl: #8cc8ff; }
+.hl-pink, .stage[data-highlight="pink"] { --hl: #ff9ecb; }
+.stage .hl {
+  color: #14161a; -webkit-text-fill-color: #14161a; -webkit-text-stroke: 0; text-shadow: none;
+  background-color: var(--hl); border-radius: 0.06em; padding: 0 0.07em; margin: 0 -0.07em; /* the margin takes back the room of the padding */
+}
+/* Underline: the words keep the theme's own color and the line has the chosen one. Descenders cross the line, so it stays unbroken under Indic scripts. */
+.stage[data-highlight-style="underline"] .hl {
+  color: inherit; -webkit-text-fill-color: inherit; -webkit-text-stroke: inherit; text-shadow: inherit; background: none;
+  text-decoration-line: underline; text-decoration-color: var(--hl); text-decoration-thickness: 0.16em; text-underline-offset: 0.2em; text-decoration-skip-ink: none;
+}
 /* margin:auto centers without clipping the start edge when content overflows. */
 .stage .content { width: 100%; display: flex; }
 /* The theme's layers: groups and text layers are flex boxes; the members of a group flow inside it. */

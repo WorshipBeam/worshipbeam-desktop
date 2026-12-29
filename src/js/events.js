@@ -20,6 +20,8 @@ import { openMediaItemDialog } from './media-item-dialog.js';
 import { resolveTheme, designRef } from './theme.js';
 import { openDesignPicker } from './design-picker.js';
 import { remoteDisplay, remoteText, remoteChords, clip } from './columns.js';
+import { verseId } from './verse-highlight.js';
+import { partAt } from './verse-split.js';
 import { fromSongSlide, renderSlideRow, slidesHaveChords, stanzaMarks } from './slide-view.js';
 import { followLive, createChangedBanner } from './live-slide.js';
 import { renderSlideCard, cardable, slidesAsGrid, onSlideView } from './slide-cards.js';
@@ -35,7 +37,7 @@ const KIND_TAG = { song: ['Song', 'verse'], bible: ['Bible', 'bridge'], slide: [
 // Events tab: events list, the selected event's run sheet, and the slides of the selected run-sheet item.
 // Presenting steps through the slides of an item and then on to the next item.
 // editSong(songId, onChanged) opens the song editor (lyrics, chords, tags) and calls onChanged after a save or delete.
-export function createEventsView({ store, setLive, versions, defaultTranslations, editSong }) {
+export function createEventsView({ store, setLive, versions, defaultTranslations, editSong, verseFit = null, shownColumns }) {
   const $ = (id) => document.getElementById(id);
   const langOfVersion = (t) => versions.find((v) => v.id === t)?.lang ?? '';
 
@@ -182,7 +184,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       if (slide.design) row.classList.add('single-card'); // one preview, not stretched across the row
       if (slidesAsGrid() && (slide.media || slide.audio)) renderMediaGridCard(row, slide, n, { store });
       else if ((slide.design || slidesAsGrid()) && cardable(slide)) renderSlideCard(row, slide, n, { store, overrides: () => displayOfItem(item), themeId: themeOf(item, i), bg: item?.eff ?? null, first: i === 0, title: item?.title, eventName: event?.name, eventDate: event?.date, songKey: item?.kind === 'song' ? songMeta.get(item.id)?.line : null, mark });
-      else renderSlideRow(row, slide, n, display, showChords, mark);
+      else renderSlideRow(row, slide, n, display, showChords, mark, store.get().highlights);
     },
     onPick: (_, i) => { if (store.get().autoLive && !slides[i]?.audio) goLive(i); }, // audio never starts by itself
     onActivate: (_, i) => goLive(i),
@@ -341,8 +343,11 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
 
   async function slidesFor(i) {
     const item = items[i];
-    if (!cache.has(item.id)) cache.set(item.id, await resolve(item));
-    return cache.get(item.id);
+    if (cache.has(item.id)) return cache.get(item.id);
+    const age = splits;
+    const list = await resolve(item);
+    if (age === splits) cache.set(item.id, list); // unless the way verses are split changed meanwhile
+    return list;
   }
 
   // ----- clock and timer items -----
@@ -406,19 +411,33 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     }
     const verses = await api.biblePassage(item.translations, item.book, item.chapter, item.verse_start, item.verse_end, store.get().display.bookRef);
     const langs = item.translations.map(langOfVersion);
-    return verses.map((v) => {
-      const columns = v.texts.map((text, k) => ({ text, lang: langs[k], ref: v.refs[k], version: versions.find((x) => x.id === item.translations[k])?.abbr ?? item.translations[k], translit: null })).filter((c) => c.text);
-      return { tag: null, verse: v.num, key: null, lang: langs[0], song: null, columns };
-    });
+    // A long verse becomes a slide for each of its parts (see verse-split.js), measured with the item's theme and settings.
+    const context = { kind: 'event', theme: item.theme_eff ?? null, display: displayOfItem(item) };
+    const slidesOfVerses = [];
+    let busySince = performance.now();
+    for (const v of verses) {
+      const columns = v.texts.map((text, k) => ({ text, lang: langs[k], ref: v.refs[k], verse: verseId(item.book, item.chapter, v.num), version: versions.find((x) => x.id === item.translations[k])?.abbr ?? item.translations[k], translit: null })).filter((c) => c.text);
+      const parts = verseFit ? verseFit.split(columns, context) : [columns];
+      parts.forEach((cols, k) => slidesOfVerses.push({ tag: null, verse: v.num, ...(parts.length > 1 ? { part: k + 1, parts: parts.length } : {}), key: null, lang: langs[0], song: null, columns: cols, source: { id: item.id, columns, context } }));
+      // Measuring a long passage takes a while: let the window take input in between.
+      if (performance.now() - busySince > 40) {
+        await new Promise((done) => setTimeout(done));
+        busySince = performance.now();
+      }
+    }
+    return slidesOfVerses;
   }
 
   // A slide with nothing on it: the screen shows only the background, so the next slide appears out of a clean gap.
   const blankSlide = (lang) => ({ tag: { text: 'Blank', kind: 'custom' }, key: null, lang, song: null, columns: [], blank: true, summary: 'Nothing on the screen, only the background.' });
 
+  let showing = 0; // only the item asked for last is shown, however long each one takes
   async function showItem(i) {
     if (i < 0 || i >= items.length) return;
     reveal(i);
+    const mine = ++showing;
     const list = await slidesFor(i);
+    if (mine !== showing) return;
     shown = i;
     slides = list;
     runList.select(i, { notify: false });
@@ -431,6 +450,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     sectionPanel.el.hidden = !isSection;
     if (isSection) sectionPanel.show(items[i]);
     followLiveSong();
+    followLiveVerse();
     refreshMarks();
     syncButtons();
     syncTimerButtons();
@@ -532,9 +552,86 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   // The key of a song item (and how long stanzas are split) changes what its slides look like.
   const songKey = createTransposeControl({ onChange: () => refreshSlides() });
   $('transpose-slot-ev').append(songKey.el);
+  let splits = 0; // counts the times the slides became outdated
   async function refreshSlides() {
+    splits++;
     cache.clear();
     if (shown >= 0) await showItem(shown);
+  }
+
+  // The slide of `list` that carries on from what is live: the same verse, at the words on the screen. -1 when none does.
+  function verseSlideAt(list, live) {
+    const verse = live.columns[0]?.verse;
+    const places = list.map((s, n) => (verse && s.columns[0]?.verse === verse ? n : -1)).filter((n) => n >= 0);
+    return places.length ? places[partAt(places.map((n) => list[n].columns), shownColumns(live)[0])] : -1;
+  }
+
+  // The shown passage was made again (split another way, or with other versions): the live verse moves to its new slide.
+  function followLiveVerse() {
+    const { live } = store.get();
+    const it = items[shown];
+    if (it?.kind !== 'bible' || live?.kind !== 'event' || !live.key.startsWith(`${it.id}:`)) return;
+    const n = verseSlideAt(slides, live);
+    if (n < 0) return;
+    const next = slideLive(n);
+    if (JSON.stringify(next) !== JSON.stringify(live)) store.set({ live: next }); // not setLive: a blank stays
+    slidesList.select(n, { notify: false });
+  }
+
+  // What the live verse was made from, so it can be split again while its event is not open.
+  let liveSource = null; // { id (of its item), columns (every version, whole), context }
+
+  // The way long verses are split may have changed: the slides of Bible passages are made again. The selected slide stays
+  // at its verse, and the live one at the words it showed.
+  async function refreshVerses() {
+    const age = ++splits; // only the latest of several changes in a row is applied
+    for (const it of items) if (it.kind === 'bible') cache.delete(it.id);
+    if (items[shown]?.kind === 'bible') {
+      const at = slides[slidesList.selectedIndex];
+      const { live } = store.get();
+      const onLive = live?.kind === 'event' && live.key === liveKey(shown, slidesList.selectedIndex);
+      await showItem(shown);
+      if (age !== splits) return;
+      const same = slides.findIndex((s) => s.verse === at?.verse && (s.part ?? 1) === (at?.part ?? 1));
+      const sameVerse = slides.findIndex((s) => s.verse === at?.verse);
+      if (!onLive && sameVerse >= 0) slidesList.select(same >= 0 ? same : sameVerse, { notify: false });
+    }
+    const { live } = store.get();
+    if (live?.kind !== 'event') return;
+    const i = items.findIndex((it) => live.key.startsWith(`${it.id}:`));
+    if (i < 0) return resplitAway(live);
+    if (i === shown || items[i].kind !== 'bible') return; // the shown one was moved by followLiveVerse
+    const list = await slidesFor(i);
+    const index = verseSlideAt(list, live);
+    if (index < 0) return;
+    const slide = list[index];
+    const after = list[index + 1] ?? (items[i + 1] ? (await slidesFor(i + 1)).find((s) => !s.blank) : null);
+    if (age !== splits || store.get().live !== live) return; // something else went live meanwhile
+    store.set({ live: {
+      ...live,
+      key: liveKey(i, index),
+      index,
+      columns: slide.columns,
+      part: slide.parts > 1 ? slide.part : undefined,
+      parts: slide.parts > 1 ? slide.parts : undefined,
+      next: nextLinesOf(after),
+    } });
+    refreshMarks();
+  }
+
+  // A live verse whose event is not open: only its words and part change. Its slide is found again when the event is opened.
+  function resplitAway(live) {
+    const source = liveSource;
+    if (!source || !live.key.startsWith(`${source.id}:`) || source.columns[0]?.verse !== live.columns[0]?.verse) return;
+    const parts = verseFit.split(source.columns, source.context);
+    const k = partAt(parts, shownColumns(live)[0]);
+    store.set({ live: {
+      ...live,
+      columns: parts[k],
+      part: parts.length > 1 ? k + 1 : undefined,
+      parts: parts.length > 1 ? parts.length : undefined,
+      next: parts[k + 1] ? nextLinesOf({ columns: parts[k + 1] }) : live.next,
+    } });
   }
 
   // ----- going live -----
@@ -574,12 +671,14 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   function slideLive(slideIndex) {
     const slide = slides[slideIndex];
     const key = liveKey(shown, slideIndex);
+    if (slide.source) liveSource = slide.source;
     const upNext = nextAfter(slideIndex);
     return {
       kind: 'event',
       key,
       index: slideIndex,
       columns: slide.columns,
+      ...(slide.parts > 1 ? { part: slide.part, parts: slide.parts } : {}),
       chords: items[shown].kind === 'song' && slide.song ? slide.song.lines.map((l) => l.segments) : null,
       title: items[shown].title,
       eventName: event?.name ?? '',
@@ -609,9 +708,6 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
   async function changeVersions(list) {
     const it = items[shown];
     if (!it || it.kind !== 'bible') return;
-    const { live } = store.get();
-    const wasLive = live?.kind === 'event' && live.key.startsWith(`${it.id}:`);
-    const at = live?.index ?? 0;
     await api.updateEventItem(it.id, {
       kind: 'bible',
       translations: list,
@@ -620,8 +716,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       verse_start: it.verse_start,
       verse_end: it.verse_end,
     });
-    await loadItems(it.id);
-    if (wasLive) goLive(at); // keep what is on screen in step with the new versions
+    await loadItems(it.id); // what is on screen follows the new versions (see followLiveVerse)
   }
 
   // ----- timer controls (Slides pane header) -----
@@ -710,7 +805,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       if (steppable(next, slideIndex)) break;
     }
     if (itemIndex !== shown) await showItem(itemIndex);
-    goLive(slideIndex);
+    if (itemIndex === shown) goLive(slideIndex);
   }
 
   // Hotkeys from stanza tags (1-9, c, b ...): next slide of the shown item with that key.
@@ -1437,10 +1532,19 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
       },
       async live(i, slide) {
         if (i !== shown) await showItem(i);
-        goLive(slide);
+        if (i === shown) goLive(slide);
       },
     },
     refreshSlides,
+    refreshVerses,
+    // Whether what is live belongs to the open event.
+    holds: (live) => items.some((it) => live.key.startsWith(`${it.id}:`)),
+    // Highlighted words are marked in the slides of a Bible passage too.
+    redrawVerses() {
+      if (items[shown]?.kind !== 'bible' || !slides.length) return;
+      slidesList.setItems(slides, { keepSelection: true });
+      refreshMarks();
+    },
     toggleTimer,
     edit: editItem,
     eventDisplay: {
@@ -1455,6 +1559,7 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
           await api.setEventDisplay(event.id, stored);
           event.display = stored;
           await refreshSlides(); // lines per slide changes the slides themselves
+          await refreshVerses(); // also a live passage of another item
           refreshLiveDisplay();
           notifyBackground();
         } catch (e) {

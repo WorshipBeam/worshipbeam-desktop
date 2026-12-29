@@ -97,13 +97,17 @@
   border-radius: var(--radius);
 }
 /* A full-size stage (see monitor.js) scaled down to fit, so it matches the output exactly. */
-.live-monitor .stage, .theme-monitor .stage, .card-preview .stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.live-monitor .stage, .theme-monitor .stage, .card-preview .stage, .verse-probe .stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+/* The hidden screen long verses are measured on (see verse-split.js): laid out, never seen. */
+.verse-probe { position: fixed; left: -10000px; top: 0; width: 192px; overflow: hidden; visibility: hidden; pointer-events: none; contain: layout paint; }
 .pane-live { overflow: hidden; }
-/* Which Bible version a live verse shows on the screens, under the Live status line. */
-.pane-live .verse-only { flex: none; margin: 2px 10px 10px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius); }
-.pane-live .verse-only .form-section { margin: 0 0 6px; }
+/* Quick control, first in the Live pane's scrolling part: which Bible version the screens show, and the words to highlight.
+   It takes no room while neither has anything to offer. */
+.quick-control { flex: none; margin: 8px 10px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius); }
+.quick-control:not(:has(> :not(.form-section):not([hidden]))) { display: none; }
+.quick-control .form-section { margin: 0 0 6px; }
 .verse-only-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
-.pane-live .verse-only .seg { margin-right: 0; }
+.verse-only-row .seg { margin-right: 0; }
 /* The live monitor and status stay put; only the sections below them scroll. */
 .live-scroll { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--border); }
 .live-status { display: flex; align-items: center; gap: 6px; padding: 0 10px 4px; min-width: 0; color: var(--text); }
@@ -116,6 +120,34 @@
 .live-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--live); }
 .live-dot.black { background: var(--text-dim); }
 .live-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The part of a long verse that is live, with buttons to the part before and after (see main.js). */
+.part-nav { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: auto; }
+.part-nav[hidden] { display: none; }
+.part-nav .btn.icon-only { width: 24px; }
+.part-count { color: var(--text-dim); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* The words of the live verse, to highlight (see highlight-panel.js). */
+.verse-only-row:not([hidden]) + .highlight-panel { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--border); }
+.highlight-panel[hidden] { display: none; }
+.highlight-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
+.highlight-title { margin-right: auto; } /* the same size and color as the Show label above */
+.highlight-head .swatch { background: var(--hl); }
+.highlight-head .btn { margin-left: 4px; }
+.highlight-head .seg { margin-right: 0; }
+.highlight-head .swatch + .btn { margin-left: auto; }
+.highlight-words { max-height: 132px; overflow: auto; font-size: 14px; user-select: none; -webkit-user-select: none; }
+.highlight-text { white-space: pre-wrap; line-height: 1.7; }
+.highlight-text + .highlight-text { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+.highlight-version { margin-right: 6px; color: var(--text-dim); font-size: 11px; }
+.highlight-word { padding: 2px 0; border-radius: 2px; }
+.highlight-word:hover { background: var(--hover); }
+.highlight-word[aria-pressed="true"] { background: var(--hl); color: #14161a; }
+.highlight-words.underline .highlight-word[aria-pressed="true"] { background: none; color: inherit; text-decoration-line: underline; text-decoration-color: var(--hl, currentColor); text-decoration-thickness: 2px; text-underline-offset: 4px; text-decoration-skip-ink: none; }
+.highlight-words.underline .highlight-word[aria-pressed="true"]:hover { background: var(--hover); }
+/* Highlighted words in the verse and slide lists. */
+.row .hl { background: var(--hl); color: #14161a; border-radius: 2px; }
+.marks-underline .row .hl { background: none; color: inherit; text-decoration-line: underline; text-decoration-color: var(--hl); text-decoration-thickness: 2px; text-underline-offset: 4px; text-decoration-skip-ink: none; }
+.highlight-word:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 .row.verse .line.tl { font-size: 0.8em; } /* a song slide shows its transliteration at the lyrics' size */
 

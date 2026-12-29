@@ -7,6 +7,7 @@ import { createWarning } from './components/help.js';
 import * as api from './api.js';
 import { getJson, setJson } from './prefs.js';
 import { CHORD_SIZES, CHORD_COLORS, CHORD_WEIGHTS, applyChordVars } from './chord-style.js';
+import { VERSE_SPLIT_CHOICES } from './verse-split.js';
 
 export const DEFAULT_DISPLAY = {
   bg: '#000000',         // background color (when bgMode is 'color')
@@ -30,6 +31,10 @@ export const DEFAULT_DISPLAY = {
   bookList: 'english',  // 'english' | 'own': Bible book names in the control window and the history (English, or the Bible's language); set in Settings, Bibles
   bookRef: 'own',       // 'own' | 'english' | 'both': the book name in the reference on the screen ("both": John (യോഹന്നാൻ) 3:16)
   maxLines: 0,         // 0 = every line of a stanza on one slide; otherwise longer stanzas are split into slides of at most this many lines
+  verseSplitOn: false, // show long verses in parts (Settings, Output); the size below is offered only while this is on
+  verseSplit: 72,      // then: a verse whose words would be smaller than this (pixels on a 1080-pixel-high screen) is shown in parts; 0 = never
+  highlightStyle: 'fill', // 'fill' (a color behind the words) | 'underline' (a line under them)
+  highlightColor: 'yellow', // 'yellow' | 'green' | 'blue' | 'pink': the color of the highlighted words of a verse
   bgTransition: 'fade', // 'fade' | 'none': how a changed background appears
   bgTransitionMs: 400,
   chordSize: 'medium',   // 'small' | 'medium' | 'large' | 'xlarge': chords above the lyrics, in the control window and on the remote
@@ -162,6 +167,7 @@ export function createOutputSettings(store, section) {
     ],
     slides: [
       ['Blank before songs', choice('Add a blank slide before each song in an event', [['no', 'No'], ['yes', 'Yes, in events']], get('blankBeforeSong'), set('blankBeforeSong'))],
+      ['Split long verses', choice('Show long Bible verses in parts; the size is chosen in the Bible display settings', [['off', 'Off'], ['on', 'On']], () => (store.get().display.verseSplitOn ? 'on' : 'off'), (v) => updateDisplay(store, { verseSplitOn: v === 'on' }))],
     ],
   }[section];
   const body = document.createElement('div');
@@ -179,6 +185,7 @@ const ONLY_ON = {
   'Stanza numbers': ['songs', 'events'],
   'Repeat marks': ['songs', 'events'],
   'Lines per slide': ['songs', 'events'],
+  'Split long verses': ['bible', 'events'],
   'Item animation': ['events'],
 };
 
@@ -192,15 +199,18 @@ const ITEM_DISPLAY = [
   ['hideNumbers', 'Stanza numbers', SHOW_HIDE, ['song', 'slide']],
   ['hideRepeats', 'Repeat marks', SHOW_HIDE, ['song', 'slide']],
   ['maxLines', 'Lines per slide', [[0, 'All lines'], [1, '1 line'], [2, '2 lines'], [3, '3 lines'], [4, '4 lines'], [6, '6 lines']], ['song']],
+  ['verseSplit', 'Split long verses', VERSE_SPLIT_CHOICES, ['bible']],
 ];
+const NUMERIC = new Set(['maxLines', 'verseSplit']);
 
 // Rows for the display settings that an item or an event can have of its own, each with a "same as" choice first.
 // `kind`: the kind of item they are for (null: every setting, for an event). `set(key, value | null)` saves a choice.
-export function displaySettingRows({ values, kind = null, sameLabel, set }) {
+export function displaySettingRows({ values, kind = null, sameLabel, set, splitOn = false }) {
   const box = document.createElement('div');
   for (const [key, label, options, kinds, eventLabel] of ITEM_DISPLAY) {
     if (kind != null && !kinds.includes(kind)) continue;
-    const sel = createSelect({ label, onChange: (v) => set(key, v === '' ? null : key === 'maxLines' ? Number(v) : v) });
+    if (key === 'verseSplit' && !splitOn) continue;
+    const sel = createSelect({ label, onChange: (v) => set(key, v === '' ? null : NUMERIC.has(key) ? Number(v) : v) });
     sel.setOptions([{ value: '', label: sameLabel }, ...options.map(([value, text]) => ({ value: String(value), label: text }))]);
     sel.setValue(values[key] == null ? '' : String(values[key]));
     box.append(row(kind == null ? eventLabel ?? label : label, sel.el));
@@ -219,6 +229,7 @@ export function createDisplayPanel(store, { tab = 'songs', background = null, ba
     ['Stanza numbers', choice('Stanza numbers', [['show', 'Show'], ['hide', 'Hide']], get('hideNumbers'), set('hideNumbers'))],
     ['Repeat marks', choice('Repeat marks such as (2) or x2', [['show', 'Show'], ['hide', 'Hide']], get('hideRepeats'), set('hideRepeats'))],
     ['Lines per slide', choice('Lines per slide', [[0, 'All lines'], [1, '1 line'], [2, '2 lines'], [3, '3 lines'], [4, '4 lines'], [6, '6 lines']], get('maxLines'), set('maxLines', true))],
+    ['Split long verses', choice('Show a verse in parts when its words would be smaller than this, on a 1080-pixel-high screen', VERSE_SPLIT_CHOICES.filter(([v]) => v), get('verseSplit'), set('verseSplit', true))],
   ];
   // Songs and the Bible each have their own transliteration. The Events tab holds both, so it shows both.
   const TRANSLIT = [['off', 'Original only'], ['both', 'Original + Latin'], ['only', 'Latin only']];
@@ -277,7 +288,7 @@ export function createDisplayPanel(store, { tab = 'songs', background = null, ba
     const own = document.createElement('div');
     itemBox.append(own);
     drawItemDisplay = () => {
-      own.replaceChildren(displaySettingRows({ values: itemDisplay?.get() ?? {}, kind: itemDisplay?.kind() ?? 'none', sameLabel: 'Same as the event', set: (k, v) => itemDisplay.set(k, v) }));
+      own.replaceChildren(displaySettingRows({ values: itemDisplay?.get() ?? {}, kind: itemDisplay?.kind() ?? 'none', sameLabel: 'Same as the event', set: (k, v) => itemDisplay.set(k, v), splitOn: store.get().display.verseSplitOn }));
     };
     // The defaults for every item are not repeated here: they are in the Songs and Bible tabs' display settings.
     noItem = document.createElement('div');
@@ -296,7 +307,10 @@ export function createDisplayPanel(store, { tab = 'songs', background = null, ba
       itemHeading.textContent = title ?? '';
       drawItemDisplay();
     }
-    for (const [, c] of shown) c.sync();
+    for (const [label, c] of shown) {
+      c.sync();
+      if (label === 'Split long verses' && c.el.parentElement) c.el.parentElement.hidden = !store.get().display.verseSplitOn;
+    }
   };
   store.subscribe((_, changed) => { if (changed.includes('display') || changed.includes('media') || changed.includes('themeList')) sync(); });
   background?.onChange(sync);
