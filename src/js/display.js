@@ -31,7 +31,7 @@ export const DEFAULT_DISPLAY = {
   bookList: 'english',  // 'english' | 'own': Bible book names in the control window and the history (English, or the Bible's language); set in Settings, Bibles
   bookRef: 'own',       // 'own' | 'english' | 'both': the book name in the reference on the screen ("both": John (യോഹന്നാൻ) 3:16)
   maxLines: 0,         // 0 = every line of a stanza on one slide; otherwise longer stanzas are split into slides of at most this many lines
-  verseSplitOn: false, // show long verses in parts (Settings, Output); the size below is offered only while this is on
+  verseSplitOn: false, // show long verses in parts (Settings, Bibles); the size below is offered only while this is on
   verseSplit: 72,      // then: a verse whose words would be smaller than this (pixels on a 1080-pixel-high screen) is shown in parts; 0 = never
   highlightStyle: 'fill', // 'fill' (a color behind the words) | 'underline' (a line under them)
   highlightColor: 'yellow', // 'yellow' | 'green' | 'blue' | 'pink': the color of the highlighted words of a verse
@@ -155,21 +155,14 @@ function settingSetter(store) {
   };
 }
 
-// The set-once output options, shown in the Settings dialog (the right pane keeps what changes during a service).
-// `section` is which ones: the 'background' ones or the 'slides' ones.
-export function createOutputSettings(store, section) {
+// How a changed background arrives, shown in the Settings dialog (the right pane keeps what changes during a service).
+export function createBackgroundSettings(store) {
   const get = (k) => () => store.get().display[k];
   const set = settingSetter(store);
-  const controls = {
-    background: [
-      ['Background change', choice('Background change', BG_CHANGES, get('bgTransition'), set('bgTransition'))],
-      ['Background speed', choice('Background change speed', [[200, 'Fast'], [400, 'Normal'], [800, 'Slow'], [1500, 'Very slow']], get('bgTransitionMs'), set('bgTransitionMs', true))],
-    ],
-    slides: [
-      ['Blank before songs', choice('Add a blank slide before each song in an event', [['no', 'No'], ['yes', 'Yes, in events']], get('blankBeforeSong'), set('blankBeforeSong'))],
-      ['Split long verses', choice('Show long Bible verses in parts; the size is chosen in the Bible display settings', [['off', 'Off'], ['on', 'On']], () => (store.get().display.verseSplitOn ? 'on' : 'off'), (v) => updateDisplay(store, { verseSplitOn: v === 'on' }))],
-    ],
-  }[section];
+  const controls = [
+    ['Background change', choice('Background change', BG_CHANGES, get('bgTransition'), set('bgTransition'))],
+    ['Background speed', choice('Background change speed', [[200, 'Fast'], [400, 'Normal'], [800, 'Slow'], [1500, 'Very slow']], get('bgTransitionMs'), set('bgTransitionMs', true))],
+  ];
   const body = document.createElement('div');
   for (const [label, c] of controls) body.append(row(label, c.el));
   for (const [, c] of controls) c.sync();

@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Highlight words of a Bible verse on the screen. While a verse is live, its words are listed under the Live preview: click a word or drag across several to highlight them, with a color behind them or an underline, in one of four colors, and do it again to remove the highlight. It works in the Bible tab and in events, for each version shown, and marks the same words in the transliteration. A verse shown again has its highlight again until the app is closed; Clear all removes every highlight sooner.
-- Long Bible verses are shown in parts instead of in text too small to read. It is off until you turn on Split long verses in Settings, Output; then the Bible display settings choose how small the words may get first. In the Bible tab the next key, or the arrow buttons under the Live preview, go through the parts before the next verse; in an event each part is a slide of its own. The verse is split at the end of a sentence or clause where it can be, and every version shown is split the same way.
+- Long Bible verses are shown in parts instead of in text too small to read. It is off until you turn on Split long verses in Settings, Bibles; then the Bible display settings choose how small the words may get first. In the Bible tab the next key, or the arrow buttons under the Live preview, go through the parts before the next verse; in an event each part is a slide of its own. The verse is split at the end of a sentence or clause where it can be, and every version shown is split the same way.
 - Show a verse in one Bible version at a time: while a verse is live in two or three Bibles, buttons in the Live pane switch the screens between each version alone (larger text) and all of them side by side. Cmd/Ctrl+L switches too, and the choice is remembered.
 - The Author and Tags fields of the song editor suggest what the library already uses.
 - Tempo and time signature fields in the song editor. Ones typed into a song's key, such as "F 100 4/4", move to these fields.
@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Settings have a sidebar of sections and a new arrangement: the live preview and background changes are under General, and blank slides before songs and chords are under Songs. The Output section is gone, and settings that are on or off are switches.
 - In the song editor, a slide's automatic transliteration is now in the transliteration box, ready to correct. Only what you type is saved; clearing the box goes back to automatic.
 - Song import has tabs for all, new, repeated and rejected songs. Songs repeated within the chosen files are now told apart from songs already in the library, the preview names the copy that is kept, and a copy with transliteration is preferred.
 - The video and audio players in the grid view of an event have the Repeat button again.

@@ -19,7 +19,7 @@ export function setPref(key, value) {
 }
 
 
-// Live preview (Settings > Output). On: the control window's small screen shows what the projector shows (transitions,
+// Live preview (Settings > General). On: the control window's small screen shows what the projector shows (transitions,
 // background video, scrolling text, a camera feed). Off: a plain still preview, which costs the least. Whoever had
 // switched the old Preview animation off keeps a still preview.
 export const livePreviewOn = () => {

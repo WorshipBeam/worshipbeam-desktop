@@ -30,5 +30,5 @@ export function resetSettings(store) {
   for (const name of SIZE_VARIABLES) document.documentElement.style.removeProperty(name);
   setThemePref('system');
   window.dispatchEvent(new Event('live-preview-changed')); // the preview is back to its default
-  store.set({ display: { ...DEFAULT_DISPLAY }, autoLive: true, verseOnly: null, showChords: false, settingsOpen: false, timerOpen: false });
+  store.set({ display: { ...DEFAULT_DISPLAY }, autoLive: true, verseOnly: null, showChords: false, settingsOpen: false, timerOpen: false, update: null });
 }

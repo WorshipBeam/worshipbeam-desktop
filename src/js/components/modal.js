@@ -30,7 +30,7 @@ export function openModal({ title, build, actions, onClose = () => {}, wide = fa
   };
 
   // Parts made inert (while work runs, say) cannot take focus, so Tab must not count them.
-  const focusables = () => [...box.querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [tabindex="0"]')].filter((e) => !e.closest('[inert]'));
+  const focusables = () => [...box.querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [tabindex="0"]')].filter((e) => !e.closest('[inert]') && e.getAttribute('tabindex') !== '-1'); // nor do the unchosen tabs
   for (const a of actions) {
     const b = document.createElement('button');
     b.className = 'btn' + (a.primary ? ' primary' : '') + (a.danger ? ' danger' : '') + (a.left ? ' left' : '');
