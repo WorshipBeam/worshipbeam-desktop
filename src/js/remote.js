@@ -156,7 +156,7 @@ function translitKind() {
 
 // The size, color and weight chosen in the app's Settings for chords.
 const CHORD_SIZE = { small: '0.65em', medium: '0.75em', large: '0.9em', xlarge: '1.05em' }; // the same as chord-style.js
-const CHORD_COLOR = { accent: 'var(--accent)', text: 'inherit', blue: 'var(--chord-blue)', green: 'var(--chord-green)', red: 'var(--chord-red)' };
+const CHORD_COLOR = { accent: 'var(--accent-fg)', text: 'inherit', blue: 'var(--chord-blue)', green: 'var(--chord-green)', red: 'var(--chord-red)' };
 const CHORD_WEIGHT = { bold: '700', medium: '500', regular: '400' };
 function applyChordStyle(cs) {
   const root = document.documentElement.style;

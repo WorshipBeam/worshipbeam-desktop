@@ -65,7 +65,7 @@
 /* Chords above the words: in the control window's slide rows, and on a screen that shows chords for the band. */
 .chord-line { display: flex; flex-wrap: wrap; align-items: flex-end; }
 .cw { display: inline-flex; flex-direction: column; }
-.chord { min-height: 1.2em; font-size: var(--chord-size, 0.75em); font-weight: var(--chord-weight, 700); line-height: 1.2; color: var(--chord-color, var(--accent)); white-space: pre; }
+.chord { min-height: 1.2em; font-size: var(--chord-size, 0.75em); font-weight: var(--chord-weight, 700); line-height: 1.2; color: var(--chord-color, var(--accent-fg)); white-space: pre; }
 .ct { white-space: pre; }
 .ct:empty::before { content: "\200b"; } /* a chord after the last word has no text: keep the line's height so the chord stays level with the others */
 /* On a screen the chords sit on the theme's background, so they use a bright color of their own. */

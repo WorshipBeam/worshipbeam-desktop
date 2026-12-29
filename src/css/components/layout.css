@@ -596,9 +596,12 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .btn.icon-btn[hidden] { display: none; }
 .folder-icon { display: inline-grid; place-items: center; flex: none; color: var(--text-dim); }
 .folder-icon .icon { fill: currentColor; fill-opacity: 0.35; } /* a filled folder */
-.folder-icon.folder .icon, .folder-icon.theme .icon { color: var(--accent); fill-opacity: 0.55; }
-.folder-icon.linked .icon { color: var(--accent); fill-opacity: 0.25; }
+.folder-icon.folder .icon, .folder-icon.theme .icon { color: var(--accent-fg); fill-opacity: 0.55; }
+.folder-icon.linked .icon { color: var(--accent-fg); fill-opacity: 0.25; }
 .folder-icon.all .icon { fill: none; }
+/* On the focused selected row, colored and dimmed marks take the row's text color, or they are lost in its blue. */
+.listbox:focus .row[aria-selected="true"] :is(.folder-icon, .folder-icon .icon, .slide-num, .layer-toggle, .playing-mark),
+.listbox:focus .row.run-item.missing[aria-selected="true"] .grow { color: inherit; }
 .folder-icon.none .icon { fill: none; }
 .row.offline { opacity: 0.55; }
 .row.droppable.drop-over, .row.drop-over { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--hover); }

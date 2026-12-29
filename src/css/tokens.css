@@ -14,14 +14,15 @@
   --border: #d3d7de;
   --text: #1b1f26;
   --text-dim: #5b6572;
-  --accent: #2f6fdc;
+  --accent: #1f6feb;
+  --accent-fg: var(--accent); /* blue for text and icons; --accent is for fills behind white text */
   --accent-text: #ffffff;
   --hover: rgba(20, 30, 50, 0.06);
   --pressed: rgba(20, 30, 50, 0.13);
   --sel-muted: #dadde4;
   --sel-strong: var(--accent);
   --sel-text: var(--accent-text);
-  --focus-ring: #2f6fdc;
+  --focus-ring: #1f6feb;
   --live: #d6402f;
   --chord-blue: #1f5fbf;
   --chord-green: #1f7a45;
@@ -56,14 +57,15 @@
   --border: #2b2c2d;
   --text: #c6c8ca;
   --text-dim: #868a8e;
-  --accent: #0e639c;
+  --accent: #0058d0; /* the blue behind selected rows in macOS's dark mode */
+  --accent-fg: #419cff; /* macOS's dark mode link blue: the fill blue is too dim to read on dark surfaces */
   --accent-text: #ffffff;
   --hover: rgba(255, 255, 255, 0.05);
   --pressed: rgba(255, 255, 255, 0.10);
   --sel-muted: #262829;
-  --sel-strong: #094771;
+  --sel-strong: var(--accent);
   --sel-text: #ffffff;
-  --focus-ring: #3794d6;
+  --focus-ring: #419cff;
   --live: #f14c4c;
   --chord-blue: #6aa7ff;
   --chord-green: #5fc88a;

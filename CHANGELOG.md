@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Buttons and selections have a clearer blue. On the dark theme, blue text and icons, such as chords, are brighter and easier to read.
 - Settings have a sidebar of sections and a new arrangement: the live preview and background changes are under General, and blank slides before songs and chords are under Songs. The Output section is gone, and settings that are on or off are switches.
 - In the song editor, a slide's automatic transliteration is now in the transliteration box, ready to correct. Only what you type is saved; clearing the box goes back to automatic.
 - Song import has tabs for all, new, repeated and rejected songs. Songs repeated within the chosen files are now told apart from songs already in the library, the preview names the copy that is kept, and a copy with transliteration is preferred.
