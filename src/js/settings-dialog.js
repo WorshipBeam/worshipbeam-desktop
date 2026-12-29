@@ -378,13 +378,23 @@ function pageBibles(store, versions) {
   const books = createSelect({ label: 'Book names', onChange: (v) => updateDisplay(store, { bookList: v }) });
   books.setOptions([{ value: 'english', label: 'English' }, { value: 'own', label: "Bible's language" }]);
   books.setValue(store.get().display.bookList);
-  const unsubscribe = store.subscribe((s, changed) => { if (changed.includes('display')) books.setValue(s.display.bookList); }); // also follows a settings reset
+  const split = createSelect({ label: 'Split long verses', onChange: (v) => updateDisplay(store, { verseSplitOn: v === 'on' }) });
+  split.setOptions([{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }]);
+  const showSplit = (display) => split.setValue(display.verseSplitOn ? 'on' : 'off');
+  showSplit(store.get().display);
+  // Both also follow a settings reset.
+  const unsubscribe = store.subscribe((s, changed) => {
+    if (!changed.includes('display')) return;
+    books.setValue(s.display.bookList);
+    showSplit(s.display);
+  });
   return {
     unsubscribe,
     nodes: [
       heading('Bible versions', 'Download more Bibles, or remove ones you do not use.'),
       manage,
       settingRow('Book names', books.el, 'Used in the book list, the history and search results. The name on the screen is the Book name setting in the Bible tab\'s display settings.'),
+      settingRow('Split long verses', split.el, 'On: a long verse is shown in parts instead of in small text. How small the text may get is chosen in the Bible tab\'s display settings.'),
     ],
   };
 }

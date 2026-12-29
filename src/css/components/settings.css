@@ -79,6 +79,8 @@
 .settings-page > .hint, .settings-page > .form-hint { margin-top: 8px; max-width: 62ch; font-size: 12px; line-height: 1.5; color: var(--text-dim); opacity: 0.85; }
 .settings-page > .setting-row + .hint { margin-top: 10px; }
 .settings-page > .btn { margin-top: 14px; }
+.settings-page > .form-section + .btn { margin-top: 0; } /* the heading's own space is enough */
+.settings-page > .btn + .setting-row { margin-top: 14px; }
 
 /* Fonts page: one card per language, with a sample line drawn the way the output draws it. */
 .lang-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px 4px; margin-bottom: 10px; }
