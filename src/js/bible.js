@@ -90,7 +90,7 @@ export function createBibleView({ store, setLive, versions, initial, verseFit, s
   const booksList = createListbox({
     label: 'Books',
     // English names, with the Bible's own name under each in the list (Settings, Bibles). The grid has short names only.
-    getLabel: (b) => listName(b.usfm),
+    getLabel: (b) => [listName(b.usfm), ...translations.map((t) => nameIn(b.usfm, t, 'own'))], // typing finds either name
     renderRow(row, b) {
       row.classList.add('book-card');
       const short = shortByBook.get(b.usfm); // grid only
@@ -252,8 +252,10 @@ export function createBibleView({ store, setLive, versions, initial, verseFit, s
       const n = books.find((b) => b.usfm === usfm)?.chapters ?? 1;
       chaptersList.setItems(Array.from({ length: n }, (_, i) => i + 1));
     }
-    if (bookChanged && !listed.some((b) => b.usfm === usfm)) { bookQuery = ''; listBooks(); } // a book just opened is always in the list
-    booksList.select(listed.findIndex((b) => b.usfm === usfm), { notify: false });
+    // A filtered list can leave the open book out: then nothing in it is selected, and the typed filter stays.
+    const at = listed.findIndex((b) => b.usfm === usfm);
+    if (at >= 0) booksList.select(at, { notify: false });
+    else if (booksList.selectedIndex >= 0) booksList.setItems(listed);
     chaptersList.select(ch - 1, { notify: false });
     $('verses-title').textContent = `${listName(usfm)} ${ch}`;
     $('verses-title').lang = 'en';
@@ -401,6 +403,8 @@ export function createBibleView({ store, setLive, versions, initial, verseFit, s
         await loadBooks();
         await openChapter(books[0].usfm, 1);
       }
+      // The book may have changed while the tab was hidden, when the list could not scroll to it.
+      if (booksList.selectedIndex >= 0) booksList.select(booksList.selectedIndex, { notify: false });
       versesList.focus();
     },
     async setTranslations(list) {

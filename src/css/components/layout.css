@@ -225,8 +225,9 @@
 .row.xref .votes { color: var(--text-dim); font-size: 11px; }
 .listbox:focus .row.xref[aria-selected="true"] .votes { color: inherit; opacity: 0.8; }
 
-.xrefs-body { flex: 0 0 var(--h-xrefs, 40%); }
-.history-body { flex: 0 0 var(--h-history, 35%); }
+/* A height saved in a bigger window never squeezes out the list above. */
+.xrefs-body { flex: 0 0 min(var(--h-xrefs, 40%), max(120px, calc(100% - 160px))); }
+.history-body { flex: 0 0 min(var(--h-history, 35%), max(120px, calc(100% - 200px))); }
 .history-head { display: flex; align-items: center; flex: none; border-top: 1px solid var(--border); background: var(--panel-alt); }
 .history-head[hidden] { display: none; }
 .history-head .settings-toggle { flex: 1; min-width: 0; border: 0; justify-content: flex-start; gap: 10px; color: var(--text-dim); }
