@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Song search lists title matches before songs that only have the words in their lyrics.
 - Buttons and selections have a clearer blue. On the dark theme, blue text and icons, such as chords, are brighter and easier to read.
 - Settings have a sidebar of sections and a new arrangement: the live preview and background changes are under General, and blank slides before songs and chords are under Songs. The Output section is gone, and settings that are on or off are switches.
 - In the song editor, a slide's automatic transliteration is now in the transliteration box, ready to correct. Only what you type is saved; clearing the box goes back to automatic.

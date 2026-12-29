@@ -590,6 +590,16 @@ pub fn build_fts_query(input: &str) -> Option<String> {
     Some(q)
 }
 
+/// The searches for `input`, best kind of match first, so that a title always comes before lyrics that merely repeat
+/// its words: the title begins with the text, the title has every word, the lyrics (or their transliteration) have
+/// the words together, and then any song with every word.
+fn ranked_queries(input: &str) -> Vec<String> {
+    let Some(all) = build_fts_query(input) else { return Vec::new() };
+    let words: Vec<String> = nfc(input).split_whitespace().map(|t| format!("\"{}\"", t.replace('"', "\"\""))).collect();
+    let together = format!("{} *", words.join(" + "));
+    vec![format!("title : ^ {together}"), format!("title : ({all})"), together, all]
+}
+
 /// Search by title and lyrics (a number in the text matches like any other word).
 pub fn search(conn: &Connection, input: &str, lang: Option<&str>, limit: usize) -> rusqlite::Result<Vec<SongHit>> {
     search_tagged(conn, input, lang, None, limit)
@@ -603,16 +613,26 @@ pub fn search_tagged(conn: &Connection, input: &str, lang: Option<&str>, tag: Op
     let tag = tag.unwrap_or("");
     // Left out of the query without a tag, so that the plain search stays as it was.
     let tagged = |column: &str| if tag.is_empty() { "?4=''".to_string() } else { format!("instr(lower(',' || IFNULL({column}, '') || ','), lower(',' || ?4 || ',')) > 0") };
-    if let Some(q) = build_fts_query(input) {
+    let queries = ranked_queries(input);
+    if !queries.is_empty() {
         let mut st = conn.prepare(&format!(
             "SELECT s.id, s.title, s.lang FROM songs_fts f JOIN songs s ON s.id=f.rowid
              WHERE songs_fts MATCH ?1 AND (?2='' OR s.lang=?2) AND {}
              ORDER BY bm25(songs_fts, 5.0, 1.0) LIMIT ?3",
             tagged("s.tags")
         ))?;
-        let rows = st.query_map(params![q, lang, limit as i64, tag], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-        for r in rows {
-            ids.push(r?);
+        let mut seen = std::collections::HashSet::new();
+        for q in queries {
+            if ids.len() >= limit {
+                break;
+            }
+            let rows = st.query_map(params![q, lang, limit as i64, tag], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            for r in rows {
+                let row: (i64, String, String) = r?;
+                if ids.len() < limit && seen.insert(row.0) {
+                    ids.push(row);
+                }
+            }
         }
     } else {
         let mut st = conn.prepare(&format!("SELECT id, title, lang FROM songs WHERE (?1='' OR lang=?1) AND {} ORDER BY title LIMIT ?2", tagged("tags").replace("?4", "?3")))?;
@@ -690,6 +710,21 @@ mod tests {
         migrate(&c).unwrap();
         let song = get(&c, 1).unwrap();
         assert_eq!((song.key.as_deref(), song.tempo, song.time_signature.as_deref()), (Some("Gm"), None, Some("4/4")));
+    }
+
+    #[test]
+    fn a_title_comes_before_lyrics_that_repeat_its_words() {
+        let c = Connection::open_in_memory().unwrap();
+        create_empty(&c).unwrap();
+        let add = |title: &str, body: &str| create(&c, input(title, "en", body)).unwrap();
+        let repeats = add("Morning", &"amazing grace ".repeat(20));
+        let scattered = add("Evening", "grace that is amazing");
+        let inside = add("The Amazing Grace Song", "other words");
+        let title = add("Amazing Grace", "other words");
+        let found = |q: &str| search(&c, q, None, 10).unwrap().iter().map(|h| h.id).collect::<Vec<_>>();
+        assert_eq!(found("amazing gra"), vec![title, inside, repeats, scattered]);
+        assert_eq!(search(&c, "amazing grace", None, 1).unwrap()[0].id, title);
+        assert!(found("\"amazing OR (").len() <= 4); // search syntax typed by the user is just text
     }
 
     #[test]
