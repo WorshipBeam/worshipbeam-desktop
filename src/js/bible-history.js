@@ -17,19 +17,21 @@ export function recordLive(entry) {
   window.dispatchEvent(new Event('bible-history'));
 }
 
-// The History section under the book list: a toggle, a list that can be resized, and a button to clear it.
+// The History section under the book list: a heading that opens it, with a Clear button, and a list that can be resized.
 // onPick(entry) runs when one is chosen (click or Enter).
 export function createHistoryPanel({ versions, onPick }) {
   const $ = (id) => document.getElementById(id);
   const toggle = $('history-toggle');
   let open = getPref('historyOpen') === '1';
+  let repeated = new Set(); // passages listed more than once, which only their versions tell apart
 
   const list = createListbox({
     label: 'Bible history',
     getLabel: (e) => e.label,
     renderRow(row, e) {
       row.title = e.translations.map((t) => versions.find((v) => v.id === t)?.abbr ?? t).join(', ');
-      row.append(el('span', 'grow', e.label), el('span', 'dim', e.translations.length > 1 ? `${e.translations.length} versions` : (versions.find((v) => v.id === e.translations[0])?.abbr ?? '')));
+      row.append(el('span', 'grow', e.label));
+      if (repeated.has(e.label)) row.append(el('span', 'dim', row.title));
     },
     onPick,
     onActivate: onPick,
@@ -46,10 +48,12 @@ export function createHistoryPanel({ versions, onPick }) {
 
   function sync() {
     const entries = loadHistory();
-    toggle.hidden = entries.length === 0;
+    $('history-head').hidden = entries.length === 0;
+    $('btn-history-clear').hidden = !open;
+    repeated = new Set(entries.map((e) => e.label).filter((label, i, all) => all.indexOf(label) !== i));
     toggle.textContent = `History (${entries.length})`;
     toggle.setAttribute('aria-expanded', String(open));
-    for (const id of ['history-body', 'split-hist', 'history-foot']) $(id).hidden = entries.length === 0 || !open;
+    for (const id of ['history-body', 'split-hist']) $(id).hidden = entries.length === 0 || !open;
     list.setItems(entries);
   }
   toggle.addEventListener('click', () => { open = !open; setPref('historyOpen', open ? '1' : '0'); sync(); });

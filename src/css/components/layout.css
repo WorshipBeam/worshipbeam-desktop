@@ -183,7 +183,12 @@
 
 .xrefs-body { flex: 0 0 var(--h-xrefs, 40%); }
 .history-body { flex: 0 0 var(--h-history, 35%); }
-.history-foot { padding: 6px 10px; border-top: 1px solid var(--border); }
+.history-head { display: flex; align-items: center; flex: none; border-top: 1px solid var(--border); background: var(--panel-alt); }
+.history-head[hidden] { display: none; }
+.history-head .settings-toggle { flex: 1; min-width: 0; border: 0; justify-content: flex-start; gap: 10px; color: var(--text-dim); }
+.history-head .btn { flex: none; margin-right: 8px; }
+.history-body .listbox { background: var(--panel-alt); }
+.history-body .row { padding-left: 18px; }
 .input.invalid { border-color: var(--live); }
 
 .slide-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; }
