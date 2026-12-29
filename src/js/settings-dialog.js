@@ -26,7 +26,7 @@ import { icon } from './icons.js';
 function resetSection(store, onReset) {
   const status = el('div', 'form-hint');
   const THEMES = 'All themes go back to the originals (Default, Boxed, Lower third, Lower third on green screen, Side panel). Custom themes and your edits are deleted, and events and run-sheet items that used a theme go back to the default theme.';
-  const SETTINGS = 'The default background and background change, theme choices, transliteration, references and book names, splitting and highlighting of verses, blank slides before songs, the fonts by language, Live on select, the Bible version chosen in Quick control, the Chords toggle and how chords look, light or dark mode, the live preview, pane sizes, the languages you added, update checks, and which event was used last.';
+  const SETTINGS = 'The default background and background change, theme choices, transliteration, references and book names, splitting and highlighting of verses, stanza numbers, repeat marks, lines per slide, blank slides before songs, the fonts by language, Live on select, the Bible version chosen in Quick control, the Chords toggle and how chords look, light or dark mode, the live preview, list or grid view and preview size, pane sizes, the languages you added, update checks, and which event was used last.';
   const KEPT = 'Songs, the Bible, events and run sheets, and imported media are never touched. Each item\'s own background and transition stay as they are.';
 
   function entry(title, text, label, run, steps) {
@@ -414,7 +414,10 @@ export function showSettings({ store, versions, importSongs, page: first = 'gene
         })],
       };
       const page = el('div', 'settings-page');
-      const show = (id) => page.replaceChildren(...(pages[id] ??= builders[id]()));
+      const show = (id) => {
+        if (id === 'remote') delete pages.remote; // it follows the remote only while it is on screen, so it is made fresh
+        page.replaceChildren(...(pages[id] ??= builders[id]()));
+      };
       const tabs = createTabs({
         label: 'Settings sections',
         tabs: [{ id: 'general', label: 'General', icon: 'sliders' }, { id: 'songs', label: 'Songs', icon: 'music' }, { id: 'bibles', label: 'Bibles', icon: 'book' }, { id: 'fonts', label: 'Fonts', icon: 'type' }, { id: 'remote', label: 'Remote', icon: 'smartphone' }, { id: 'support', label: 'Problems & reset', icon: 'wrench' }],

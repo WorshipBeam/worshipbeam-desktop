@@ -1505,7 +1505,7 @@ export function createThemeView({ store, mode = 'theme' }) {
     const B = () => draft.background;
     const mode = B().mode;
     const rows = [
-      row('Background', choice('Background', B, 'mode', [['inherit', 'Use the current background'], ['color', 'Color'], ['gradient', 'Gradient'], ['image', 'Picture or video']], { rebuild: true }), 'The background that is chosen outside the theme shows behind it: the item\'s, section\'s or event\'s in a run sheet, else the default in Settings > Output. Choose another option to give the theme a background of its own, which replaces it. A plain green color is for a lower third keyed over video.'),
+      row('Background', choice('Background', B, 'mode', [['inherit', 'Use the current background'], ['color', 'Color'], ['gradient', 'Gradient'], ['image', 'Picture or video']], { rebuild: true }), 'The background that is chosen outside the theme shows behind it: the item\'s, section\'s or event\'s in a run sheet, else the default background chosen in the display settings. Choose another option to give the theme a background of its own, which replaces it. A plain green color is for a lower third keyed over video.'),
     ];
     if (mode === 'inherit') return rows;
     if (mode === 'color' || mode === 'gradient') {
