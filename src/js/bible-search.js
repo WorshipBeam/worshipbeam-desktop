@@ -5,9 +5,18 @@ import { placePopup } from './components/popup.js';
 import { el } from './components/form.js';
 import { showError } from './components/error-dialog.js';
 
+// "1 story, 3 verses for “david goliath”".
+function summary(hits, query) {
+  const parts = [['story', 'story', 'stories'], ['verse', 'verse', 'verses'], ['chapter', 'chapter', 'chapters']].flatMap(([kind, one, many]) => {
+    const n = hits.filter((h) => h.kind === kind).length;
+    return n ? [`${kind === 'verse' && n === 100 ? 'first 100' : n} ${n === 1 ? one : many}`] : [];
+  });
+  return `${parts.join(', ')} for “${query}”`;
+}
+
 // Search the Bible by the words in its verses. The results open in a list under the search box; choosing one
 // opens that chapter at the verse. getTranslation() says which version to search (the first one chosen).
-export function createBibleSearch({ input, getTranslation, getNames = () => 'own', onPick }) {
+export function createBibleSearch({ input, getTranslation, getNames = () => 'own', getLang = () => '', onPick }) {
   const popup = el('div', 'select-popup search-popup');
   popup.hidden = true;
   const head = el('div', 'search-head hint');
@@ -17,12 +26,19 @@ export function createBibleSearch({ input, getTranslation, getNames = () => 'own
 
   const list = createListbox({
     label: 'Verses found',
-    getLabel: (h) => h.label,
+    getLabel: (h) => h.title ?? h.label,
     renderRow(row, h) {
+      row.lang = getLang(); // the verse text, here and in the tooltip
       row.title = h.text;
       row.append(el('span', 'ref', h.label));
-      const text = el('span', 'grow dim', h.text);
-      row.append(text);
+      const main = el('span', h.kind === 'story' ? 'grow' : 'grow dim', h.kind === 'story' ? h.title : h.text);
+      if (h.kind === 'story') main.lang = 'en';
+      row.append(main);
+      if (h.kind !== 'verse') {
+        const kind = el('span', 'kind dim', h.kind === 'story' ? 'Story' : 'Chapter');
+        kind.lang = 'en';
+        row.append(kind);
+      }
     },
     onActivate: (h) => choose(h),
   });
@@ -95,7 +111,7 @@ export function createBibleSearch({ input, getTranslation, getNames = () => 'own
         return false;
       }
       if (mine !== token) return false;
-      head.textContent = hits.length ? `${hits.length === 100 ? 'First 100' : hits.length} verse${hits.length === 1 ? '' : 's'} with “${query}”` : `No verse has all of “${query}”.`;
+      head.textContent = hits.length ? summary(hits, query) : `Nothing found for “${query}”.`;
       list.setItems(hits);
       if (hits.length) list.select(0, { notify: false });
       placePopup(popup, input, list.el);

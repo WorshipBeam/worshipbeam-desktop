@@ -1283,6 +1283,7 @@ bibleView = bible;
 const bibleSearch = createBibleSearch({
   input: search,
   getTranslation: () => bible.current().translations[0],
+  getLang: () => versions.find((v) => v.id === bible.current().translations[0])?.lang ?? '',
   getNames: () => 'english',
   onPick: (hit) => bible.showVerse(hit.book, hit.chapter, hit.verse),
 });

@@ -167,6 +167,27 @@ pub fn chapter(conn: &Connection, book: &str, chapter: i64) -> rusqlite::Result<
     rows.collect()
 }
 
+/// The words of these verses, by (book, chapter, verse); a verse the Bible does not have is left out. The table has no
+/// index by book and chapter, so reading one chapter goes through the whole Bible: many verses are asked for at once.
+pub fn verse_texts(conn: &Connection, wanted: &[(String, i64, i64)]) -> rusqlite::Result<HashMap<(String, i64, i64), String>> {
+    let chapters: Vec<String> = wanted.iter().map(|(b, c, _)| format!("{b}.{c}")).collect();
+    let keys = serde_json::to_string(&chapters).unwrap_or_default();
+    let mut st = conn.prepare_cached(
+        "SELECT book, chapter, verseid, COALESCE(versetexts, '') FROM verses
+         WHERE book || '.' || chapter IN (SELECT value FROM json_each(?1))",
+    )?;
+    let mut rows = st.query([keys])?;
+    let mut found = HashMap::new();
+    while let Some(r) = rows.next()? {
+        let (book, chapter, id): (String, i64, String) = (r.get(0)?, r.get(1)?, r.get(2)?);
+        let verse = id.rsplit('.').next().and_then(|n| n.parse().ok()).unwrap_or(0);
+        if wanted.iter().any(|(b, c, v)| *b == book && *c == chapter && *v == verse) {
+            found.insert((book, chapter, verse), clean_verse(&r.get::<_, String>(3)?));
+        }
+    }
+    Ok(found)
+}
+
 #[derive(Serialize, Debug)]
 pub struct MultiVerse {
     pub id: String,
@@ -329,6 +350,38 @@ mod tests {
     fn parse(input: &str) -> Option<Reference> {
         let c = open("engkjv.sqlite")?;
         parse_reference(&c, input).unwrap()
+    }
+
+    /// `WB_TEST_BIBLE=/path/to/x.sqlite cargo test -- --ignored verse_lookup --nocapture`.
+    #[test]
+    #[ignore]
+    fn verse_lookup_times_on_a_local_bible() {
+        let Ok(path) = std::env::var("WB_TEST_BIBLE") else { return };
+        let c = Connection::open(path).unwrap();
+        let wanted: Vec<(String, i64, i64)> = (1..=100).map(|n| ("PSA".to_string(), n, 1)).collect();
+        let began = std::time::Instant::now();
+        for (book, ch, _) in &wanted {
+            chapter(&c, book, *ch).unwrap();
+        }
+        println!("one chapter at a time: {:?}", began.elapsed());
+        let began = std::time::Instant::now();
+        assert_eq!(verse_texts(&c, &wanted).unwrap().len(), 100);
+        println!("all at once: {:?}", began.elapsed());
+    }
+
+    #[test]
+    fn many_verses_are_read_at_once() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE verses (canon_order TEXT, book TEXT, chapter INTEGER, verseid TEXT, versetexts TEXT);
+             INSERT INTO verses VALUES ('1', 'JHN', 3, 'JHN.3.16', '¶ For God so loved'), ('2', 'JHN', 3, 'JHN.3.17', 'For God sent'),
+                                       ('3', 'PSA', 23, 'PSA.23.1', 'The LORD is my shepherd');",
+        )
+        .unwrap();
+        let wanted = [("JHN".to_string(), 3, 16), ("PSA".to_string(), 23, 1), ("PSA".to_string(), 23, 9)];
+        let found = verse_texts(&c, &wanted).unwrap();
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[&wanted[0]], "For God so loved");
     }
 
     #[test]

@@ -19,6 +19,7 @@ mod run_sheet;
 mod song_file;
 mod song_import;
 mod songs;
+mod stories;
 mod theme_file;
 mod themes;
 mod updates;
@@ -1000,6 +1001,10 @@ struct BibleHit {
     /// "John 3:16", with the book name of that version.
     label: String,
     text: String,
+    /// "verse", "chapter" (the words are spread over it) or "story" (found by its name).
+    kind: &'static str,
+    /// The story's name.
+    title: Option<&'static str>,
 }
 
 /// Verses that contain the words typed, in one Bible. The first search of a Bible builds its index (a moment), after
@@ -1026,14 +1031,129 @@ fn find_in_bible(app: &tauri::AppHandle, translation: &str, query: &str, limit: 
             chapter: h.chapter,
             verse: h.verse,
             text: h.text,
+            kind: "verse",
+            title: None,
         })
         .collect())
+}
+
+fn is_english(s: &Dbs, translation: &str) -> bool {
+    s.versions.read().map(|v| v.iter().any(|v| v.id == translation && v.lang == "en")).unwrap_or(false)
+}
+
+/// Whether every letter typed is an English one.
+fn typed_in_latin(query: &str) -> bool {
+    query.chars().any(|c| c.is_ascii_alphabetic()) && query.chars().all(|c| !c.is_alphabetic() || c.is_ascii())
+}
+
+/// What the Bible search box lists: stories with that name, the verses with the words and, when those are few, the
+/// chapters that have the words spread over them.
+fn search_passages(app: &tauri::AppHandle, translation: &str, query: &str, names: &str) -> Result<Vec<BibleHit>, String> {
+    let s = app.state::<Dbs>();
+    let handle = bible(&s, translation)?;
+    let mut verses = find_in_bible(app, translation, query, 100, names)?; // also builds the index the rest needs
+    // Most people type in English whichever Bible is open. When its words are not in that Bible, an English one is
+    // searched instead, and the verses found are shown from the Bible that is open.
+    let english = s.versions.read().map_err(err)?.iter().find(|v| v.lang == "en").map(|v| v.id.clone());
+    let source = match english {
+        Some(id) if verses.is_empty() && id != translation && typed_in_latin(query) && !is_english(&s, translation) => {
+            verses = find_in_bible(app, &id, query, 100, names)?;
+            id
+        }
+        _ => translation.to_string(),
+    };
+    let index = s.search_dir.join(format!("{source}.fts"));
+    let few = verses.len() < 5;
+    let chapters = if few { bible_search::chapters(&index, query, 30)? } else { Vec::new() };
+    let found_stories = stories::find(query, 6);
+    // A story whose name was typed in another language or other words than the verses use still lists its verses.
+    let named = match found_stories.first() {
+        Some(t) if few => bible_search::naming(&index, &t.name_words(is_ml(&s, &source)), t.book, (t.chapter, t.verse), (t.last_chapter, t.last_verse), 8)?,
+        _ => Vec::new(),
+    };
+    let conn = handle.lock().map_err(err)?;
+    let labels: HashMap<String, String> =
+        bible::books(&conn, is_ml(&s, translation)).map_err(err)?.into_iter().map(|b| (b.usfm.clone(), b.label(names))).collect();
+    let mut hits = Vec::new();
+    for h in named {
+        if !verses.iter().any(|v| v.book == h.book && v.chapter == h.chapter && v.verse == h.verse) {
+            verses.push(BibleHit {
+                label: format!("{} {}:{}", labels.get(&h.book).unwrap_or(&h.book), h.chapter, h.verse),
+                book: h.book,
+                chapter: h.chapter,
+                verse: h.verse,
+                text: h.text,
+                kind: "verse",
+                title: None,
+            });
+        }
+    }
+    // Every verse whose words are wanted from the open Bible, read in one go.
+    let mut wanted: Vec<(String, i64, i64)> = found_stories.iter().map(|t| (t.book.to_string(), t.chapter, t.verse)).collect();
+    if source != translation {
+        wanted.extend(verses.iter().map(|v| (v.book.clone(), v.chapter, v.verse)));
+        wanted.extend(chapters.iter().map(|c| (c.book.clone(), c.chapter, c.verse)));
+    }
+    let here = bible::verse_texts(&conn, &wanted).map_err(err)?;
+    if source != translation {
+        verses.retain_mut(|v| {
+            let Some(text) = here.get(&(v.book.clone(), v.chapter, v.verse)) else { return false };
+            v.label = format!("{} {}:{}", labels.get(&v.book).unwrap_or(&v.book), v.chapter, v.verse);
+            v.text = text.clone();
+            true
+        });
+    }
+    for story in found_stories {
+        // A Bible without that book (a New Testament only) does not list it.
+        let Some(label) = labels.get(story.book) else { continue };
+        // Some versions join verses or leave a number out: the story is still listed, at its first verse's number.
+        let text = here.get(&(story.book.to_string(), story.chapter, story.verse)).cloned().unwrap_or_default();
+        let end = if story.last_chapter == story.chapter { story.last_verse.to_string() } else { format!("{}:{}", story.last_chapter, story.last_verse) };
+        hits.push(BibleHit {
+            label: format!("{label} {}:{}\u{2013}{end}", story.chapter, story.verse),
+            book: story.book.to_string(),
+            chapter: story.chapter,
+            verse: story.verse,
+            text,
+            kind: "story",
+            title: Some(story.title),
+        });
+    }
+    let mut listed = 0;
+    for c in chapters {
+        if verses.iter().any(|v| v.book == c.book && v.chapter == c.chapter) || hits.iter().any(|h| h.book == c.book && h.chapter == c.chapter) {
+            continue;
+        }
+        if listed == 5 {
+            break;
+        }
+        let text = if source == translation {
+            c.text
+        } else {
+            let Some(text) = here.get(&(c.book.clone(), c.chapter, c.verse)) else { continue };
+            text.clone()
+        };
+        listed += 1;
+        hits.push(BibleHit {
+            label: format!("{} {}", labels.get(&c.book).unwrap_or(&c.book), c.chapter),
+            book: c.book,
+            chapter: c.chapter,
+            verse: c.verse,
+            text,
+            kind: "chapter",
+            title: None,
+        });
+    }
+    // Stories first, then verses, then chapters.
+    let after = hits.iter().position(|h| h.kind == "chapter").unwrap_or(hits.len());
+    hits.splice(after..after, verses);
+    Ok(hits)
 }
 
 /// Verses that contain the words typed.
 #[tauri::command]
 async fn search_bible(app: tauri::AppHandle, translation: String, query: String, names: Option<String>) -> Result<Vec<BibleHit>, String> {
-    tauri::async_runtime::spawn_blocking(move || find_in_bible(&app, &translation, &query, 100, names.as_deref().unwrap_or("own"))).await.map_err(err)?
+    tauri::async_runtime::spawn_blocking(move || search_passages(&app, &translation, &query, names.as_deref().unwrap_or("own"))).await.map_err(err)?
 }
 
 #[tauri::command]
@@ -1287,6 +1407,19 @@ pub fn run() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod search_tests {
+    #[test]
+    fn english_typing_is_told_from_other_scripts() {
+        for q in ["love your enemies", "david & goliath", "john 3"] {
+            assert!(super::typed_in_latin(q), "{q}");
+        }
+        for q in ["സ്നേഹം", "God സ്നേഹം", "3:16", ""] {
+            assert!(!super::typed_in_latin(q), "{q}");
+        }
+    }
 }
 
 #[cfg(test)]

@@ -240,6 +240,9 @@
 .search-popup .row { white-space: nowrap; }
 .search-popup .row .ref { flex: none; font-weight: 700; min-width: 96px; }
 .search-popup .row .grow { min-width: 0; }
+/* Long verse text gives way, so that what follows it (the "Chapter" label) stays in sight. */
+.search-popup .row .grow.dim { flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; }
+.search-popup .row .kind { flex: none; font-size: 11px; }
 
 .btn-present { display: inline-flex; align-items: center; gap: 6px; }
 .btn-present .ico { width: 11px; height: 11px; fill: currentColor; flex: none; }
