@@ -5,7 +5,7 @@ import { colorControl, BG_PRESETS } from './components/color-control.js';
 import { el } from './components/form.js';
 import { thumbUrl, mediaUrl, loadMedia } from './media.js';
 import { createMediaPicker } from './media-picker.js';
-import { toPayload } from './background.js';
+import { colorOr, toPayload } from './background.js';
 import { cameraOf } from './camera-item-dialog.js';
 import { listVideoSources } from './camera-source.js';
 import { resolveTheme } from './theme.js';
@@ -29,7 +29,7 @@ function lyricsColor(layers = []) {
 export function openBackgroundPicker({ store, title = 'Background', current, theme = resolveTheme(null, store), inheritLabel = null, onPick }) {
   let mode = current.mode === 'inherit' && !inheritLabel ? 'color' : current.mode;
   const wasCamera = current.mode === 'camera';
-  let color = wasCamera ? '#000000' : current.color ?? '#000000';
+  let color = colorOr(current.color); // a camera's id and name are not a color
   let source = wasCamera ? cameraOf({ body: current.color }) : null; // { id, label } of the camera or capture card
   let mediaId = current.media_id ?? null;
   let dim = current.dim ?? 0;

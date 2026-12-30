@@ -2,7 +2,7 @@ import { createSelect } from './components/select.js';
 import { openBackgroundPicker } from './background-picker.js';
 import { themeSwatch } from './theme-swatch.js';
 import { resolveTheme } from './theme.js';
-import { coveredBackground, describeBackground, paintSwatch } from './background.js';
+import { colorOr, coveredBackground, describeBackground, paintSwatch } from './background.js';
 import { createWarning } from './components/help.js';
 import * as api from './api.js';
 import { getJson, setJson } from './prefs.js';
@@ -60,11 +60,14 @@ export function loadDisplay() {
   const saved = getJson('display', {});
   // Before the Bible had its own setting, one choice covered both: keep it for the Bible.
   if (saved.translit && saved.translitBible === undefined) saved.translitBible = saved.translit;
-  return { ...DEFAULT_DISPLAY, ...saved };
+  return withColor({ ...DEFAULT_DISPLAY, ...saved });
 }
 
+// Leaving live video for a picture leaves the camera in `bg`: outside live video it must be a color again.
+const withColor = (d) => (d.bgMode === 'camera' ? d : { ...d, bg: colorOr(d.bg) });
+
 export function updateDisplay(store, patch) {
-  const display = { ...store.get().display, ...patch };
+  const display = withColor({ ...store.get().display, ...patch });
   saveDisplay(display);
   store.set({ display });
 }

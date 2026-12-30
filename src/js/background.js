@@ -3,6 +3,10 @@ import { thumbUrl } from './media.js';
 import { cameraOf } from './camera-item-dialog.js';
 import { themeBackground } from './render.js';
 
+// `value` when it is a color code, else black. The default color's setting also holds a camera (its id and name as JSON)
+// while live video is chosen, and that must never be shown or drawn as a color.
+export const colorOr = (value, fallback = '#000000') => (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value ?? '') ? value : fallback);
+
 // The background the output should draw, from a setting { mode, color, media_id, dim } that may be
 // null (use the live/default background from the display settings). Missing images fall back to color.
 export function resolveBackground(bg, display, media) {
@@ -20,7 +24,7 @@ export function resolveBackground(bg, display, media) {
       return m.kind === 'video' ? { kind: 'video', poster: thumbUrl(m), ...look } : { kind: 'image', ...look };
     }
   }
-  return { kind: 'color', color: src.color ?? display.bg ?? '#000000' };
+  return { kind: 'color', color: colorOr(src.color ?? display.bg) };
 }
 
 // Small description for chips and buttons: { color, image (thumbnail url or null), label }.
@@ -31,7 +35,7 @@ export function describeBackground(bg, display, media) {
     const m = media[src.media_id];
     return { color: '#000000', image: convertFileSrc(m.thumb ?? m.path), label: m.name };
   }
-  const color = src.color ?? display.bg ?? '#000000';
+  const color = colorOr(src.color ?? display.bg);
   return { color, image: null, label: `Color ${color}` };
 }
 
