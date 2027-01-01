@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.2] - 2027-01-01
+
 ### Added
 
 - Download songs: get a whole language of songs (Malayalam first) from the empty song list or Import, Download songs. They work offline and can be edited, and a later update keeps the songs you have changed.
