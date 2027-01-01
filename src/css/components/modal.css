@@ -139,6 +139,8 @@
 .bible-toolbar .input { flex: 1; min-width: 0; }
 .bible-toolbar .select-btn { min-width: 150px; }
 .bible-list { height: 320px; }
+.song-library-list { height: 180px; }
+.progress[hidden] { display: none; }
 .bible-actions .grow { flex: 1; }
 .row-acts { display: flex; gap: 4px; flex: none; min-width: 0; }
 .row-acts:empty { display: none; }

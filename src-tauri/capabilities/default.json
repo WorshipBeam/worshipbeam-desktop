@@ -43,6 +43,8 @@
     "allow-search-online-songs",
     "allow-online-song",
     "allow-add-online-song",
+    "allow-song-libraries",
+    "allow-download-song-library",
     "allow-cross-refs",
     "allow-delete-event",
     "allow-delete-media",

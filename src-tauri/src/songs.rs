@@ -95,6 +95,7 @@ fn create_empty(conn: &Connection) -> rusqlite::Result<()> {
     add_cloud_id(&tx)?;
     add_tags(&tx)?;
     add_meter(&tx)?;
+    add_downloads(&tx)?;
     tx.execute_batch(&fts_ddl())?;
     tx.commit()
 }
@@ -111,7 +112,22 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     rename_video_url(conn)?;
     add_tags(conn)?;
     add_meter(conn)?;
-    split_keys(conn)
+    split_keys(conn)?;
+    add_downloads(conn)
+}
+
+/// For downloaded song libraries (`song_library`): the file each language came from, and `pristine` on a song that
+/// is still as downloaded. Any change to what the song says clears it, so a later download leaves the song alone.
+/// The trigger is kept in the file, so it also works when an older version of the app edits the song.
+fn add_downloads(conn: &Connection) -> rusqlite::Result<()> {
+    if !conn.prepare("SELECT 1 FROM pragma_table_info('songs') WHERE name='pristine'")?.exists([])? {
+        conn.execute_batch("ALTER TABLE songs ADD COLUMN pristine INTEGER")?;
+    }
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS downloads (code TEXT PRIMARY KEY, etag TEXT NOT NULL);
+         CREATE TRIGGER IF NOT EXISTS songs_edited AFTER UPDATE OF title, lang, body, author, key, tags, tempo, time_signature, media_url ON songs
+           WHEN old.pristine = 1 BEGIN UPDATE songs SET pristine = 0 WHERE id = new.id; END;",
+    )
 }
 
 /// `video_url` became `media_url`, as it holds links to audio as well.
@@ -454,7 +470,7 @@ pub fn authors(conn: &Connection) -> rusqlite::Result<Vec<String>> {
 }
 
 /// Trims, NFC-normalizes and validates editor input.
-fn clean(input: SongInput) -> Result<SongInput, Invalid> {
+pub(crate) fn clean(input: SongInput) -> Result<SongInput, Invalid> {
     let blank = |s: Option<String>| s.map(|s| nfc(s.trim())).filter(|s| !s.is_empty());
     let title = nfc(input.title.trim());
     let raw_body = match &input.stanzas {
@@ -489,7 +505,7 @@ pub fn check(title: &str, lang: &str, body: &str) -> Result<(), Invalid> {
 }
 
 /// What the search index holds for a song: its lyrics, any hand-written transliteration, then the automatic one.
-fn search_text(s: &SongInput) -> String {
+pub(crate) fn search_text(s: &SongInput) -> String {
     let plain = lyrics::plain_text(&s.body);
     match &s.search_extra {
         Some(extra) => format!("{plain}\n\n{extra}"),
@@ -551,13 +567,58 @@ pub fn cloud_ids(conn: &Connection, cloud_ids: &[i64]) -> rusqlite::Result<std::
 
 pub fn update(conn: &Connection, id: i64, input: SongInput) -> Result<(), String> {
     let s = clean(input).map_err(|e| e.to_string())?;
-    let n = conn
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let before = untouched(&tx, id).map_err(|e| e.to_string())?;
+    let n = tx
         .execute(
             "UPDATE songs SET title=?1, lang=?2, body=?3, author=?4, key=?5, search_text=?6, tags=?7, tempo=?8, time_signature=?9, media_url=CASE WHEN ?11 IS NULL THEN media_url ELSE NULLIF(?11, '') END, updated_at=datetime('now') WHERE id=?10",
             params![s.title, s.lang, s.body, s.author, s.key, search_text(&s), s.tags, s.tempo, s.time_signature, id, s.links],
         )
         .map_err(|e| e.to_string())?;
-    if n == 0 { Err("Song not found".into()) } else { Ok(()) }
+    if n == 0 {
+        return Err("Song not found".into());
+    }
+    // Saving a downloaded song without changing it must not stop later downloads from updating it. The editor may
+    // lay the same lyrics out differently, so what is compared is what the song says.
+    if let Some((old, search, updated_at)) = before {
+        if content(&tx, id).map_err(|e| e.to_string())? == old {
+            tx.execute("UPDATE songs SET pristine=1, search_text=?2, updated_at=?3 WHERE id=?1", params![id, search, updated_at]).map_err(|e| e.to_string())?;
+        }
+    }
+    tx.commit().map_err(|e| e.to_string())
+}
+
+/// What a song says, for telling whether a save changed it.
+type Said = (Option<String>, Option<String>, String, Option<String>); // label, key, lines, transliteration
+/// A song as it was before a save: what it says, its search text and its date.
+type Before = (Content, Option<String>, Option<String>);
+
+#[derive(PartialEq)]
+struct Content {
+    fields: [Option<String>; 7],
+    tempo: Option<i64>,
+    slides: Vec<Said>,
+}
+
+fn content(conn: &Connection, id: i64) -> rusqlite::Result<Content> {
+    conn.query_row("SELECT title, lang, author, key, tags, time_signature, media_url, tempo, body FROM songs WHERE id=?", [id], |r| {
+        let mut fields: [Option<String>; 7] = Default::default();
+        for (i, field) in fields.iter_mut().enumerate() {
+            *field = r.get::<_, Option<String>>(i)?.filter(|v| !v.is_empty());
+        }
+        let slides = lyrics::slides(&r.get::<_, String>(8)?)
+            .into_iter()
+            // The editor numbers verses itself.
+            .map(|s| (s.label.map(|l| l.trim_end_matches(|c: char| c.is_ascii_digit() || c == ' ').to_lowercase()), s.custom_key, s.raw, s.translit))
+            .collect();
+        Ok(Content { fields, tempo: r.get(7)?, slides })
+    })
+}
+
+/// A still untouched downloaded song: what it says, and what a save would otherwise replace.
+fn untouched(conn: &Connection, id: i64) -> rusqlite::Result<Option<Before>> {
+    let kept = conn.query_row("SELECT search_text, updated_at FROM songs WHERE id=? AND pristine=1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    kept.map(|(search, updated_at)| Ok((content(conn, id)?, search, updated_at))).transpose()
 }
 
 pub fn delete(conn: &Connection, id: i64) -> rusqlite::Result<()> {
@@ -567,11 +628,31 @@ pub fn delete(conn: &Connection, id: i64) -> rusqlite::Result<()> {
 /// Deletes several songs at once: all of them, or none if one fails.
 pub fn delete_many(conn: &Connection, ids: &[i64]) -> rusqlite::Result<()> {
     let tx = conn.unchecked_transaction()?;
-    for &id in ids {
-        delete(&tx, id)?;
+    // Taking songs out of the search index one at a time takes seconds for a whole library. For many songs it is
+    // far quicker to delete them without the trigger and build the index again from what is left.
+    let trigger: Option<String> = if ids.len() < REINDEX_AT {
+        None
+    } else {
+        tx.query_row("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='songs_ad'", [], |r| r.get(0)).optional()?
+    };
+    if trigger.is_some() {
+        tx.execute_batch("DROP TRIGGER songs_ad")?;
+    }
+    {
+        let mut st = tx.prepare("DELETE FROM songs WHERE id=?")?;
+        for id in ids {
+            st.execute([id])?;
+        }
+    }
+    if let Some(sql) = trigger {
+        tx.execute_batch("INSERT INTO songs_fts(songs_fts) VALUES('rebuild')")?;
+        tx.execute_batch(&sql)?;
     }
     tx.commit()
 }
+
+/// From this many songs, `delete_many` rebuilds the search index instead of updating it.
+const REINDEX_AT: usize = 500;
 
 /// Builds an FTS5 query: every whitespace-separated term is quoted (so user input
 /// can't inject FTS syntax) and the last one is a prefix match, for search-as-you-type.
@@ -789,6 +870,18 @@ mod tests {
         create(&c, other).unwrap();
         assert_eq!(tags(&c).unwrap().len(), 2);
         assert_eq!(search_tagged(&c, "", None, Some("Funeral"), 10).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn deleting_very_many_songs_keeps_the_search_index_right() {
+        let c = open_user_library(Path::new(":memory:"), Path::new("/nowhere")).unwrap();
+        let ids: Vec<i64> = (0..REINDEX_AT + 1).map(|n| create(&c, input(&format!("Song {n}"), "ml", "ദൈവം")).unwrap()).collect();
+        delete_many(&c, &ids[1..]).unwrap();
+        assert_eq!(search(&c, "ദൈവം", None, 10).unwrap().len(), 1);
+        // The trigger is back: a later delete still leaves the index.
+        delete(&c, ids[0]).unwrap();
+        assert!(search(&c, "ദൈവം", None, 10).unwrap().is_empty());
+        c.execute_batch("INSERT INTO songs_fts(songs_fts, rank) VALUES('integrity-check', 1)").unwrap();
     }
 
     #[test]

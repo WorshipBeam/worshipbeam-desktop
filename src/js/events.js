@@ -1493,6 +1493,16 @@ export function createEventsView({ store, setLive, versions, defaultTranslations
     },
     step,
     jump,
+    // Songs were updated: the shown song gets its new words, on the same slide.
+    async songsChanged() {
+      const before = JSON.stringify(slides);
+      cache.clear();
+      if (items[shown]?.kind !== 'song' || JSON.stringify(await slidesFor(shown)) === before) return;
+      const at = slidesList.selectedIndex;
+      await refreshSlides();
+      const { live } = store.get();
+      if (at >= 0 && slides.length && !(live?.kind === 'event' && live.key.startsWith(`${items[shown].id}:`))) slidesList.select(Math.min(at, slides.length - 1), { notify: false });
+    },
     // What the remote control shows and does. It works on the event open in this tab, whichever tab is showing.
     remote: {
       currentSongId: () => (items[shown]?.kind === 'song' ? items[shown].song_id ?? null : null),

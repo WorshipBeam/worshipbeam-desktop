@@ -13,6 +13,7 @@ import { createMonitor } from './monitor.js';
 import { createInkMemory } from './ink.js';
 import { openSongEditor } from './song-editor.js';
 import { openOnlineSongs, closeOnlineSongs } from './online-songs.js';
+import { openSongDownloads, createNoSongsNotice } from './song-download.js';
 import { openSongImport } from './song-import.js';
 import { showError } from './components/error-dialog.js';
 import { createEventsView } from './events.js';
@@ -219,9 +220,22 @@ function loadSongTags() {
     $('tag-select').hidden = !tags.length;
   });
 }
+// An empty library offers every way to get songs (the actions are defined further down).
+const noSongs = createNoSongsNotice({ onFilled: () => songs.focus(), onNew: () => newSong(), onImport: () => importSongs(), onSearchOnline: () => searchOnline() });
+$('songs-body').append(noSongs);
+// The list is covered while the notice shows, so focus moves to what can be seen.
+function showNoSongs(empty) {
+  const onList = document.activeElement === songs.el;
+  const onNotice = noSongs.contains(document.activeElement);
+  noSongs.hidden = !empty;
+  songs.el.inert = empty;
+  if (empty && onList) noSongs.querySelector('button').focus();
+  else if (!empty && onNotice) songs.focus();
+}
 function loadSongLanguages() {
   loadSongTags();
   return api.songLanguages().then((codes) => {
+    showNoSongs(!codes.length);
     langSelect.setOptions([
       { value: '', label: 'All languages' },
       ...codes.map((code) => ({ value: code, label: languageName(code) })),
@@ -231,7 +245,29 @@ function loadSongLanguages() {
 }
 loadSongLanguages();
 // Songs were added from a file (Settings > Data): show them in the list.
-window.addEventListener('songs-changed', () => { loadSongLanguages(); runSearch(); });
+// This can arrive long after a download was started, so what the user is looking at stays where it is.
+window.addEventListener('songs-changed', async () => {
+  loadSongLanguages();
+  eventsView?.songsChanged();
+  const selected = songs.selectedItem?.id;
+  const { scrollTop } = songs.el;
+  await runSearch();
+  const at = songs.items.findIndex((s) => s.id === selected);
+  if (at >= 0) songs.select(at, { notify: false });
+  songs.el.scrollTop = scrollTop;
+  reloadOpenSong();
+});
+// Loads the open song again only if it changed, keeping the slide that was selected.
+async function reloadOpenSong() {
+  const open = store.get().song;
+  if (!open) return;
+  const fresh = await api.getSong(open.id, songOptions(store, open.id, store.get().display.themeIdSongs));
+  if (store.get().song?.id !== open.id || JSON.stringify(fresh) === JSON.stringify(store.get().song)) return;
+  const at = slides.selectedIndex;
+  await loadSong(open.id);
+  const { live } = store.get();
+  if (at >= 0 && slides.length && !(live?.kind === 'song' && live.key === open.id)) slides.select(Math.min(at, slides.length - 1), { notify: false });
+}
 
 runSearch();
 loadMedia(store).then(() => refreshLinked(store, { force: true })).catch(() => {}); // the library, for backgrounds and the Media tab; then the linked folders are looked at again
@@ -782,7 +818,7 @@ function clearOutput() { store.set({ live: null, cleared: true }); }
 
 // ---------- Song editing ----------
 async function revealSong(id) {
-  await loadSongTags();
+  await loadSongLanguages(); // it may be the first song, or the first in its language
   await runSearch();
   if (!songs.items.some((s) => s.id === id)) {
     // Hidden by the current filter: show everything so the saved song is visible.
@@ -803,7 +839,7 @@ function newSong() {
 }
 
 function removeDeleted(...ids) {
-  loadSongTags(); // the last song with a tag may be gone
+  loadSongLanguages(); // the last song (or the last with a tag) may be gone
   const { live, song } = store.get();
   if (live?.kind === 'song' && ids.includes(live.key)) store.set({ live: null });
   if (ids.includes(song?.id)) {
@@ -841,8 +877,10 @@ async function editSongById(id, onChanged) {
 }
 
 function confirmDeleteSongs(targets) {
+  let busy = false;
   openModal({
     title: 'Delete songs',
+    canClose: () => !busy,
     build(body) {
       const p = document.createElement('div');
       p.className = 'confirm-text';
@@ -853,18 +891,30 @@ function confirmDeleteSongs(targets) {
       body.append(p);
     },
     actions: [
-      { label: 'Cancel', onClick: (close) => close() },
+      { label: 'Cancel', onClick: (close) => { if (!busy) close(); } },
       {
         label: 'Delete',
         danger: true,
         async onClick(close) {
+          if (busy) return;
+          busy = true;
+          const button = document.querySelector('.modal-actions .btn.danger');
+          button.textContent = 'Deleting…';
+          button.setAttribute('aria-busy', 'true');
+          const cancel = button.previousElementSibling;
+          cancel.disabled = true;
           const ids = targets.map((s) => s.id);
           try {
             await api.deleteSongs(ids);
           } catch (e) {
+            busy = false;
+            button.textContent = 'Delete';
+            button.removeAttribute('aria-busy');
+            cancel.disabled = false;
             showError(e);
             return;
           }
+          busy = false;
           close();
           removeDeleted(...ids);
           songs.focus();
@@ -980,6 +1030,7 @@ importButton.addEventListener('click', () => {
     items: [
       { label: 'From this computer…', onClick: () => importSongs() },
       { label: 'Search online…', onClick: searchOnline },
+      { label: 'Download songs…', onClick: () => openSongDownloads() },
     ],
   });
 });

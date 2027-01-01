@@ -75,6 +75,8 @@ export const checkForUpdates = (beta = false) => invoke('check_for_updates', { b
 export const searchOnlineSongs = (query, lang) => invoke('search_online_songs', { query, lang });
 export const onlineSong = (id) => invoke('online_song', { id });
 export const addOnlineSong = (id, searchExtra) => invoke('add_online_song', { id, searchExtra });
+export const songLibraries = () => invoke('song_libraries');
+export const downloadSongLibrary = (code) => invoke('download_song_library', { code });
 export const openWebBrowser = (query) => invoke('open_web_browser', { query });
 export const installUpdate = (channel = 'stable') => invoke('install_update', { channel });
 export const openDownload = (url) => invoke('open_download', { url });

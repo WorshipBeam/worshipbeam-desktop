@@ -18,6 +18,7 @@ mod remote;
 mod run_sheet;
 mod song_file;
 mod song_import;
+mod song_library;
 mod songs;
 mod stories;
 mod theme_file;
@@ -1322,6 +1323,8 @@ pub fn run() {
             search_online_songs,
             online_song,
             add_online_song,
+            song_library::song_libraries,
+            song_library::download_song_library,
             open_download,
             list_system_fonts,
             create_theme,

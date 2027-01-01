@@ -26,6 +26,8 @@ const COMMANDS: &[&str] = &[
     "search_online_songs",
     "online_song",
     "add_online_song",
+    "song_libraries",
+    "download_song_library",
     "cross_refs",
     "delete_event",
     "delete_media",

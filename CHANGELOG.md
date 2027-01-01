@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Download songs: get a whole language of songs (Malayalam first) from the empty song list or Import, Download songs. They work offline and can be edited, and a later update keeps the songs you have changed.
+- An empty song list now offers Download songs, New song, Import and Search online.
 - Bible search finds well-known stories and passages by name, in English or Malayalam, such as David and Goliath or Prodigal son, and chapters where the words you typed are spread over several verses. English words typed while another Bible is open are looked up in an installed English Bible and shown in the open one.
 - The Bible book list shows each book's name in the Bible's own language under the English one. It can be turned off in Settings.
 - The Bible books can be shown as a list, or as a grid of short names, with a color for each group of books and the Old and New Testament under their own headings.

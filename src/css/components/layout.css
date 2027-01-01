@@ -464,6 +464,13 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .bible-panes.no-bible > .pane { visibility: hidden; }
 .no-bible-notice { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 24px; background: var(--bg); }
 .no-bible-notice[hidden] { display: none; }
+.no-songs-notice { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 24px 12px; overflow-y: auto; background: var(--bg); }
+.no-songs-notice[hidden] { display: none; }
+/* Centered while there is room, and scrollable from the top when the pane is short. */
+.no-songs-notice > :first-child { margin-top: auto; }
+.no-songs-notice > :last-child { margin-bottom: auto; }
+.no-songs-notice > * { flex: none; max-width: 100%; }
+.no-songs-notice .btn { width: 220px; }
 .empty-title { font-size: 15px; font-weight: 700; }
 
 /* The card of an image, video or audio item: a preview on a 16:9 screen, its settings, then the player. */
