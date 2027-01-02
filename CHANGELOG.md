@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.3] - 2027-01-02
+
 ### Fixed
 
 - On macOS 12 with an older Safari, the app opened but nothing responded, not even the tabs.
