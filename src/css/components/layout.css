@@ -187,6 +187,15 @@
    in the text color. */
 .listbox.book-list.as-grid .row.book-card[aria-selected="true"] { border-color: var(--text); font-weight: 700; }
 .listbox.book-list.as-grid:focus .row.book-card[aria-selected="true"] { background: var(--text); color: var(--panel); }
+/* Safari before 16.2 (macOS 12) has no color-mix(): the group's color is a see-through layer behind the name instead. */
+@supports not (color: color-mix(in srgb, red 50%, blue)) {
+  .book-list.as-grid .row[data-group]:not([data-group=""]) { position: relative; z-index: 0; border-color: var(--book); background: var(--panel); }
+  .book-list.as-grid .row[data-group]:not([data-group=""])::after { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--book); opacity: 0.24; pointer-events: none; }
+  .book-list.as-grid .row[data-group]:not([data-group=""]):hover::after { opacity: 0.38; }
+  :root[data-theme="dark"] .book-list.as-grid .row[data-group]:not([data-group=""])::after { opacity: 0.42; }
+  :root[data-theme="dark"] .book-list.as-grid .row[data-group]:not([data-group=""]):hover::after { opacity: 0.56; }
+  .listbox.book-list.as-grid:focus .row.book-card[aria-selected="true"]::after { display: none; }
+}
 .row[data-group="law"] { --book: #c98a1b; }
 .row[data-group="history"] { --book: #c25a3c; }
 .row[data-group="poetry"] { --book: #8a5cc4; }
@@ -384,6 +393,9 @@ body.dragging-files .drop-zone { outline: 2px dashed var(--accent); outline-offs
 .canvas-text-edit { position: absolute; inset: 0; z-index: 3; box-sizing: border-box; display: flex; overflow: visible; cursor: text; }
 .canvas-text-input { flex: 1; min-width: 0; outline: 0; white-space: pre-wrap; overflow-wrap: anywhere; caret-color: currentColor; user-select: text; cursor: text; }
 .canvas-marquee { position: absolute; pointer-events: none; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+@supports not (color: color-mix(in srgb, red 50%, blue)) {
+  .canvas-marquee { background: rgba(31, 111, 235, 0.18); }
+}
 .canvas-marquee[hidden] { display: none; }
 .canvas-item:hover { outline: 1px solid var(--accent); }
 .canvas-item.selected { outline: 2px solid var(--accent); cursor: move; }

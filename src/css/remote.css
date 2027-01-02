@@ -282,6 +282,10 @@ body { user-select: none; -webkit-user-select: none; touch-action: manipulation;
 .preview[hidden] { display: none; }
 .screen-wrap { --aspect: 1.7778; flex: 1; min-height: 0; display: grid; place-items: center; margin: 0 8px; container-type: size; }
 .screen { position: relative; width: min(100cqw, 100cqh * var(--aspect)); overflow: hidden; background: #000; color: #fff; touch-action: none; }
+/* Phones before iOS 16 have no container units: the width of the page, but never so wide that it gets too tall. */
+@supports not (width: 1cqw) {
+  .screen { width: min(100%, calc(50vh * var(--aspect))); aspect-ratio: var(--aspect); }
+}
 .screen .stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
 .ink-note { min-height: 18px; padding: 0 var(--r-pad); color: var(--text-dim); font-size: var(--r-small); text-align: center; }
 .preview .ink-mode { grid-template-columns: 1fr 1fr 1fr; margin-top: 0; }

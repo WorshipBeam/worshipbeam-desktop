@@ -34,7 +34,8 @@ function gapPenalty(gap, spaced) {
 }
 
 // Quotes and brackets that open what follows: they come after a space, which closing ones never do.
-const OPENING = /(?<=\s)(?:[\p{Ps}\p{Pi}"'„‚]\s?)+$/u;
+// The space is part of the match: a lookbehind would stop the whole app loading on WebKit before Safari 16.4 (macOS 12).
+const OPENING = /\s(?:[\p{Ps}\p{Pi}"'„‚]\s?)+$/u;
 
 const segmenters = new Map();
 const wordsOf = (lang) => {
@@ -57,7 +58,7 @@ export function splitText(text, n, lang = '') {
     if (!s.isWordLike) continue;
     if (lastWordEnd >= 0) {
       const open = source.slice(lastWordEnd, s.index).match(OPENING);
-      const at = open ? lastWordEnd + open.index : s.index;
+      const at = open ? lastWordEnd + open.index + 1 : s.index; // + 1: past the space
       cuts.push({ at, penalty: gapPenalty(source.slice(lastWordEnd, at), spaced) });
     }
     lastWordEnd = s.index + s.segment.length;

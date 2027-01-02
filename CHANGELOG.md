@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS 12 with an older Safari, the app opened but nothing responded, not even the tabs.
+- On an older Safari, the book grid keeps its group colors.
+- The screen preview in the phone remote has its size on phones before iOS 16.
+
 ## [1.0.2] - 2027-01-01
 
 ### Added
